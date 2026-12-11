@@ -1,5 +1,7 @@
 # OpenAppUI
 
+Website and documentation: [openappui.com](https://openappui.com)
+
 Thank you for learning more about OpenAppUI. Started as a “small side-project” because I wanted a proper Rust UI library, OpenAppUI has since morphed into an ambitious project trying to help streamline software development and decrease developer complexity and time; with cross platform, speed, and reliability as core goals. Instead of being a framework for Rust, OpenAppUI has the wishful goal of creating a framework that is considered on equal footing with more established names in the space for applications.
 
 Targeting specifically desktop applications and in the future complex web applications, OpenAppUI will have significant impacts on the space.
