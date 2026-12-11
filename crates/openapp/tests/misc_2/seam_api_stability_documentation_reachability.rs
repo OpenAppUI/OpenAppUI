@@ -205,8 +205,11 @@ fn read_all_rs(root: &Path) -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
     fn walk(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
         let Ok(rd) = fs::read_dir(dir) else { return };
-        for entry in rd.flatten() {
-            let p = entry.path();
+        // Sorted: the first file that defines a name decides which doc comment is
+        // checked, and `read_dir` order differs between file systems.
+        let mut paths: Vec<PathBuf> = rd.flatten().map(|entry| entry.path()).collect();
+        paths.sort();
+        for p in paths {
             if p.is_dir() {
                 walk(&p, out);
             } else if p.extension().and_then(|s| s.to_str()) == Some("rs") {

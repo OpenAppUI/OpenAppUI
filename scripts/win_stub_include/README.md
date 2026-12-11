@@ -8,6 +8,9 @@ compile dies on `#include <assert.h>`. These four headers plus the fake
 archiver let that build script SUCCEED for a check-only run: the objects are
 never linked (`fakelib.sh` writes an empty archive at `-out:PATH`).
 
+`windows.h` is for `stacker`, whose build script compiles one C file that calls
+`GetCurrentFiber`; the stub declares that function and nothing else.
+
 They are a cross-host convenience and nothing else. NEVER use them for a real
 build or test — the script refuses any cargo subcommand other than `check` /
 `clippy` for exactly that reason. On a real Windows box `ring` builds natively

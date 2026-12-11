@@ -145,6 +145,9 @@ jobs:
         nextest: 'true'
         cache-target: 'false'
         free-disk: 'true'
+    - name: Test fonts for every step
+      run: |
+        scripts/with_linux_test_fonts.sh env | grep -E '^(FONTCONFIG_FILE|FONTCONFIG_PATH|OPENAPP_TEST_FONT_HINTING)=' >> "$GITHUB_ENV"
     - if: ${{ !cancelled() }}
       name: feature leg — openapp-devtools (devtools overlay; devtools-only RUN)
       run: |
@@ -345,8 +348,6 @@ jobs:
     name: nextest, macOS-host test targets only (macOS)
     runs-on: macos-14
     timeout-minutes: 90
-    needs:
-    - lint-linux
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup-rust
@@ -360,8 +361,6 @@ jobs:
     name: real AppKit (IME, real-winit) + macOS-only legs (macOS)
     runs-on: macos-14
     timeout-minutes: 90
-    needs:
-    - lint-linux
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup-rust
@@ -422,8 +421,6 @@ jobs:
     name: openapp-text coverage floor + mutation spot-check (macOS)
     runs-on: macos-14
     timeout-minutes: 45
-    needs:
-    - lint-linux
     steps:
     - uses: actions/checkout@v4
     - uses: ./.github/actions/setup-rust
@@ -448,8 +445,6 @@ jobs:
     name: lint + test (Windows)
     runs-on: windows-latest
     timeout-minutes: 120
-    needs:
-    - lint-linux
     env:
       CARGO_INCREMENTAL: '0'
       LLVM_HOME: C:\Program Files\LLVM
@@ -563,6 +558,9 @@ jobs:
         nextest: 'true'
         cache-target: 'false'
         free-disk: 'true'
+    - name: Test fonts for every step
+      run: |
+        scripts/with_linux_test_fonts.sh env | grep -E '^(FONTCONFIG_FILE|FONTCONFIG_PATH|OPENAPP_TEST_FONT_HINTING)=' >> "$GITHUB_ENV"
     - name: native PDF owning packages
       run: |
         cargo nextest run -p openapp-text -p openapp-paint -p openapp-widgets -p openapp --features openapp/pdf --no-fail-fast --retries 0 --test-threads 2

@@ -518,14 +518,17 @@ fn proportional_width_preserved_under_depth_stacking() {
                                                       // budget-boundary x (band-aid-immune; never a recomputed geometry).
         let budget_marker_fraction = |dur_ns: u64| -> f32 {
             let mut harness = new_pane_harness(2);
-            let _ = harness.tick();
-            let _ = harness.tick();
-            let injected = harness.tick_with_injected_frame_duration(dur_ns);
+            // w5-207: every judged frame advances only the harness clock, so a
+            // slow host cannot stretch the frame the marker is measured on.
+            let _ = harness.tick_with_budget_duration(std::time::Duration::from_millis(5));
+            let _ = harness.tick_with_budget_duration(std::time::Duration::from_millis(5));
+            let injected =
+                harness.tick_with_budget_duration(std::time::Duration::from_nanos(dur_ns));
             assert!(
                 injected.is_some(),
                 "[P4.4.1 #4] injection needs a real frame"
             );
-            let _ = harness.tick();
+            common::flame_witness::draw_inspector_frame(&mut harness);
             // Sanity: the injected frame still renders a WIDE depth-0 `frame`
             // root (the classic-flame + data-bearing render is intact).
             let rows = wide_rows_by_depth(&harness);

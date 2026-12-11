@@ -45,6 +45,9 @@ STUB="$PWD/scripts/win_stub_include"
 TARGET=x86_64-pc-windows-msvc
 
 export SKIA_BINARIES_URL="${SKIA_BINARIES_URL:-https://github.com/rust-skia/skia-binaries/releases/download/0.97.2/skia-binaries-da8fc6731fc439bc3b6a-x86_64-pc-windows-msvc-jpegd-jpege-pdf-textlayout-vulkan.tar.gz}"
+# The C in build scripts (`ring`, `stacker`, `psm`) needs clang: it takes the msvc target, and gcc,
+# the default `cc` on Linux, does not. On macOS `cc` is clang already.
+export CC_x86_64_pc_windows_msvc="${CC_x86_64_pc_windows_msvc:-clang}"
 export CFLAGS_x86_64_pc_windows_msvc="-ffreestanding -isystem $STUB -Wno-everything"
 export AR_x86_64_pc_windows_msvc="$STUB/fakelib.sh"
 # Check-only builds gain nothing from incremental compilation, and the

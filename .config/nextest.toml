@@ -158,13 +158,14 @@ threads-required = "num-cpus"
 test-threads = "num-cpus"
 # Match the Linux CI bound: report genuinely hung tests instead of waiting
 # indefinitely for native thread teardown or a stuck subprocess.
-slow-timeout = { period = "120s", terminate-after = 5 }
+slow-timeout = { period = "120s", terminate-after = 15 }
 
 # Linux-first CI (nextest-linux job): GitHub's ubuntu-24.04 runners are small, so
 # heavy e2e tests get the same longer slow-timeout as the Windows profile.
 # test-threads stays at the host's CPU count. Everything else is inherited.
-# A test still running after 5 slow periods (10 min; the whole suite takes about
-# 4) is hung: nextest kills it and reports TIMEOUT, instead of the job stalling
-# until GitHub's 6 h job cap.
+# A test still running after 15 slow periods (30 min) is hung: nextest kills it
+# and reports TIMEOUT, instead of the job stalling until GitHub's 6 h job cap.
+# The bound was 10 min; on GitHub's 4-core runners the heaviest tests (the
+# whole-roster text-phase checks, the DevTools random walks) take 8 to 11 min.
 [profile.ci-linux]
-slow-timeout = { period = "120s", terminate-after = 5 }
+slow-timeout = { period = "120s", terminate-after = 15 }
