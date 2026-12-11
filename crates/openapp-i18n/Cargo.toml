@@ -1,0 +1,282 @@
+[package]
+name          = "openapp-i18n"
+description = "Internationalization for OpenApp: Fluent messages, ICU4X formatting, locale negotiation and `tr!`. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+# w5-211: optional lower-layer wake door for channel-poll reload producers.
+openapp-async = { workspace = true, optional = true }
+
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+# p5i18n-06 (C3): the `tr!` proc-macro sub-crate. Path dep (CRATES.md:3094) —
+# `openapp-i18n` re-exports `openapp_i18n_macros::tr` so apps write
+# `openapp_i18n::tr!(...)` and never name the macro crate directly (the
+# `openapp-model` / `openapp-model-derive` precedent). The macro's expansion names
+# `::openapp_i18n::{translate, TranslationArgs}` via THIS crate, so the edge is
+# one-way (no cycle).
+openapp-i18n-macros = { path = "../openapp-i18n-macros", version = "=0.2.5" }
+# `openapp-geo` carries the canonical std-only `Locale` carrier (homed there per
+# Q1 — bottom of the dep graph). `openapp-i18n` re-exports it (`src/lib.rs`:
+# `pub use openapp_geo::Locale;`), so this edge is required for the crate to
+# compile from clean.
+openapp-geo = { workspace = true }
+# Heat 2 / U6-1: the civil date family (`CalendarDate`, `Time`, `DateTime`,
+# `Weekday`) and its one day arithmetic, re-exported by `format::date`.
+openapp-civil = { workspace = true }
+# p5i18n-18 (C6/B1) BiDi re-export edge (R4). The UAX-9 first-strong
+# `paragraph_direction` inference is HOMED in `openapp-text` (Layer 4, where the
+# `build_skia_paragraph` consumer lives); `openapp-i18n` (Layer 3) re-exports it
+# as `openapp_i18n::bidi::paragraph_direction` to satisfy the CRATES.md surface
+# WITHOUT the forbidden Layer-4 → Layer-3 edge (this downward i18n → text
+# re-export is the legal direction; openapp-text never depends on openapp-i18n).
+#
+# OPTIONAL behind the default-on `bidi` feature (docs/WEB_PORT.md §3.5 shim 4):
+# openapp-text is Skia-backed and cannot compile on wasm32, and this re-export
+# is i18n's ONLY text edge — so a wasm build takes `--no-default-features`
+# (dropping the `bidi` module, nothing else) while every native consumer keeps
+# the default surface unchanged.
+openapp-text = { workspace = true, optional = true }
+# p5i18n-03 (C1) behavior edges. `openapp-signals` backs the `LocaleService`
+# `Signal<Locale>` + derived `layout_direction()`; `openapp-trace`/`log` are the
+# observability edges per CRATES.md:3091 dep block + D3. `unic-langid` (0.9) is
+# the validation/negotiation parser + the `to_langid` bridge target; `icu_locale`
+# (2.2) is the `to_icu_locale` bridge target the C4 formatters consume (Q4).
+openapp-signals = { workspace = true }
+openapp-trace   = { workspace = true }
+log             = { workspace = true }
+unic-langid     = { workspace = true }
+icu_locale      = { workspace = true }
+# p5i18n-09 (C5 data story): the build-time-filtered data provider seam
+# (`src/data_provider.rs`). `icu_provider` is the `DataProvider` trait surface;
+# `icu_provider_blob` carries `BlobDataProvider::try_new_from_static_blob`, the
+# buffer-provider the committed `.postcard` blob deserializes through (Q2 — the
+# `compiled_data` baked path is FORBIDDEN; the lockfile fence
+# `spec_c5_no_compiled_data_in_lockfile` enforces it). Both inherit p5i18n-01's
+# `"2.2"` workspace pins (R7); neither enables `compiled_data`.
+# `serde` gates `AsDeserializingBufferProvider::as_deserializing()`, which turns
+# the blob `BufferProvider` into a typed `DataProvider`. `format::currency` needs
+# it to read the SINGLETON `CurrencyFractionsV1` marker directly (the per-ISO-code
+# default fraction digits — JPY 0 / USD 2 / BHD 3). ICU's `CurrencyFormatter` does
+# NOT consult that marker itself, so reading it is the only way to make
+# `CurrencyOptions::default()` correct per-currency instead of hard-coding 2.
+# `serde` pulls no `*_data` crate, so the lockfile fence is unaffected.
+icu_provider      = { workspace = true, features = ["serde"] }
+icu_provider_blob = { workspace = true }
+# p5i18n-10 (C4 number formatter): `icu_decimal`'s `DecimalFormatter` +
+# `icu_plurals`'s cardinal `PluralRules`, both constructed over the committed
+# blob via `try_new*_with_buffer_provider` (Q2 — NEVER `compiled_data`). Both
+# inherit p5i18n-01's `"2.2"` + `default-features = false` workspace pins (R7);
+# `serde` gates the buffer-provider deserialization path (D-C5-4) and is the SAME
+# shape the C5 blob-content dev-dep already carries. `icu_decimal`'s `ryu` feature
+# is the ONLY safe path for the `Decimal::try_from_f64(_, FloatPrecision::RoundTrip)`
+# shortest-round-tripping conversion `format::number::format` owes (it gates only
+# `fixed_decimal/ryu`, pulling NO `icu_decimal_data` — the lockfile fence stays
+# GREEN; `compiled_data` is the only feature that materializes a `*_data` crate).
+# The `fixed_decimal::Decimal` input type is reached via `icu_decimal::input::Decimal`
+# (re-exported at 2.2 — D-C4-2: NO separate `fixed_decimal` root pin is added).
+icu_decimal       = { workspace = true, features = ["serde", "ryu"] }
+icu_plurals       = { workspace = true, features = ["serde"] }
+# Direct edge for the CLDR half-away-from-zero rounding-mode enums
+# (`SignedRoundingMode` / `UnsignedRoundingMode`) `format::number::format` applies
+# on the `Decimal` — `icu_decimal` re-exports the `Decimal` input type but NOT the
+# rounding modes (D-C4-2). Pinned to the SAME `"0.7.2"` `icu_decimal` resolves so
+# `icu_decimal::input::Decimal` and `fixed_decimal::Decimal` are the same type.
+fixed_decimal     = { workspace = true }
+# p5i18n-11 (C4 date formatter): `icu_datetime`'s `DateTimeFormatter` (the
+# `DateStyle`→fieldset preset path) + `icu_calendar`'s `Date` (the wall-clock
+# date input) + `icu_time`'s `Time` / `ZonedDateTime` / `UtcOffset` /
+# `TimeZone` (the `format_timestamp` zone path). All construct over the committed
+# blob via `try_new_with_buffer_provider` (Q2 — NEVER `compiled_data`). They
+# inherit p5i18n-01's `"2.2"` + `default-features = false` workspace pins (R7);
+# `serde` gates the buffer-provider deserialization path (D-C5-4), the SAME shape
+# the number formatters above carry. NONE enables `compiled_data`, so no
+# `*_data` crate materializes in `Cargo.lock` (the `spec_c5_no_compiled_data_in_lockfile`
+# fence stays GREEN). `icu_calendar`'s `alloc` is on by default-features-off+the
+# transitive needs; the date input types (`Date<Iso>` / `Time`) need no extra feature.
+icu_datetime      = { workspace = true, features = ["serde"] }
+writeable         = { workspace = true }
+icu_calendar      = { workspace = true, features = ["serde"] }
+icu_time          = { workspace = true, features = ["serde"] }
+# The currency / measurement-unit / relative-time formatter trio (`src/format/
+# {currency,unit,relative_time}.rs`). ICU4X 2.x homes all three in
+# `icu_experimental` — there is no stable `icu_currency` / `icu_units` /
+# `icu_relativetime` at 2.2. It depends on `icu_decimal ~2.2` / `icu_plurals ~2.2`
+# / `fixed_decimal 0.7.2`, the SAME versions pinned above, so `Decimal` +
+# `PluralRules` unify with the number formatter's and all three formatters resolve
+# their markers out of the SAME committed blob (Q5 — one CLDR source of truth).
+#
+# These three were parked as "v0.2" by DECISIONS.md D2; that deferral was ruled
+# invalid and reversed, so they now ship. The datagen FILTER_SPEC bakes their
+# markers into the blob (xtask/src/i18n_datagen.rs) — without that they would
+# compile but panic at runtime on `Missing data`.
+#
+# `default-features = false` is LOAD-BEARING (Q2): `default = ["compiled_data"]`
+# would pull the `icu_experimental_data` baked-CLDR sidecar. `serde` gates the
+# buffer-provider deserialization path — the SAME shape every formatter pin above
+# carries. `spec_c5_no_compiled_data_in_lockfile` names `icu_experimental_data` in
+# its forbidden list, so a slip back to defaults trips the fence.
+icu_experimental  = { workspace = true, features = ["serde"] }
+# `icu_experimental`'s `CurrencyCode` is a `TinyAsciiStr<3>` newtype, so building
+# one from a caller's ISO-4217 `&str` names `tinystr` directly. Same version
+# `icu_experimental` / `icu_locale_core` resolve, so the type unifies. `tinystr`
+# has no `*_data` crate — the lockfile fence is unaffected.
+tinystr           = { workspace = true }
+# p5i18n-05 (C2b FluentTranslator backend): the `.ftl` catalog loader + resolver.
+# `fluent` is the FIRST inheritor of p5i18n-01's rewritten `"0.17"` workspace pin
+# (R7 — this card adds only the `{ workspace = true }` inheriting edge, never the
+# root pin). It re-exports `fluent-bundle`'s `FluentBundle`/`FluentResource`/
+# `FluentArgs`/`FluentValue` that `src/fluent_translator.rs` builds catalogs over.
+# The transitive `fluent-bundle` pluralizer does not own `.ftl` `{ $n -> }`
+# selection — `src/fluent_select.rs` rewrites every plural
+# select onto `format::number::plural_category` (one plural source). `unic-langid` (above) is
+# the `LanguageIdentifier` key the Q4 `to_langid(&Locale)` bridge produces for each
+# locale's `FluentBundle::new`.
+fluent            = { workspace = true }
+# w5-109: the `.ftl` parser the load-time plural-select rewrite reads
+# (`src/fluent_select.rs`) — the same `fluent-syntax` 0.12 `fluent-bundle` already
+# brings in (and `openapp-i18n-macros` parses with), so the lock gains nothing.
+fluent-syntax     = "0.12"
+# The `.ftl` watch is the one hot-reload engine's (`openapp_async::hot_reload`),
+# which `hot-reload` below switches on.
+
+[dev-dependencies]
+openapp-layout = { path = "../openapp-layout", features = ["default", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-test-worker = { workspace = true }
+openapp-widget = { path = "../openapp-widget", default-features = false, features = ["devtools-bridge", "default", "hot-reload", "__runtime-internal", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-text = { path = "../openapp-text", default-features = false, features = ["default", "skia", "spellcheck", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-style = { path = "../openapp-style", features = ["hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-platform-services = { path = "../openapp-platform-services", default-features = false, features = ["serde", "default", "fs-watch", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["default", "skia", "__test-mock-os", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-model = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-paint = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# p5i18n-07 (C3) witness edge (R15): the `tr!` compile-outcome driver
+# (`tests/ui_tr.rs`) shells the REAL rustc over the pass + two `compile_fail`
+# fixtures and matches their pinned `.stderr` snapshots. Crate-local dev-only —
+# the EXACT `crates/openapp-model/Cargo.toml:60` / `crates/openapp-widget/Cargo.toml:174`
+# precedent (already resolved in `Cargo.lock`, so this adds a dev-edge, not a
+# package). The snapshots carry the DD-C3-1 span-pointed diagnostics from the
+# landed `openapp-i18n-macros` macro — real-compiler-emitted, never hand-asserted.
+trybuild        = "1"
+# Airtight pass (i18n-airtight): property-based testing for the negotiation
+# determinism invariant, the bridge round-trip, the date civil⇄unix / DST
+# arithmetic, and the TranslationArgs ordered-map oracle. Workspace pin (1.x);
+# the openapp-model airtight suite (`prop_s3_*`) is the precedent.
+proptest        = { workspace = true }
+# p5i18n-03 (C1) witness edges (R15): the signal-switch witness drives the
+# service across `Signal::set`/`flush` and reads the geo `Locale`/`LayoutDirection`.
+openapp-signals = { workspace = true, features = ["__test-support"] }
+openapp-geo     = { workspace = true }
+# p5i18n-04 (C2a) witness edges (R15): the SHARED conformance witness
+# (`spec_i18n_c2_translator_install_and_conformance`) installs a real `log::Log`
+# capture sink for the drift-G `log::error` assertion (3) and writes a real
+# on-disk `i18n/en-US/app.ftl` into a `tempfile` tempdir for the FluentTranslator
+# parse leg (greens at p5i18n-05; the dep is added here so the witness COMPILES
+# once C2a's symbols land).
+log             = { workspace = true }
+tempfile        = { workspace = true }
+# p5i18n-09 (C5 data story) witness edges (R15): the blob-content witness's
+# behavioral leg constructs a `BlobDataProvider` over the committed blob and
+# loads real `DecimalSymbols` for the five locales (the `ar` payload carrying
+# the unfakeable arab numbering-system digits). `icu_decimal` MUST carry the
+# SAME `default-features = false` + `features = ["serde"]` shape as the runtime
+# formatter pins (R7 / D-C5-4) — `serde` gates the buffer-provider
+# deserialization path, while disabling defaults keeps `compiled_data` (and thus
+# `icu_decimal_data`) OUT of the dev build graph so the lockfile fence
+# `spec_c5_no_compiled_data_in_lockfile` stays GREEN.
+icu_provider_blob = { workspace = true }
+icu_decimal       = { workspace = true, features = ["serde"] }
+# w5-87 (World English) witness edge: the leg that keeps English's own-region
+# constant honest asks the DATA — a `LocaleExpander` over the committed blob —
+# which needs `icu_locale`'s `serde`. DEV-ONLY: production never deserializes
+# likely subtags (+23.5 KB measured if it did); it holds the one constant.
+icu_locale        = { workspace = true, features = ["serde"] }
+# p5i18n-14 (C9) witness edge (R15): the three `seam_i18n_hot_reload_*.rs`
+# round-trips touch the real filesystem (write `.ftl` into a tempdir), and the
+# installed-translator + locale-signal slots are process-global, so the
+# integration tests run `#[serial]`. Pinned directly (matching the openapp-style
+# hot-reload seams' `serial_test = "3"` dev-dep — there is no workspace pin).
+serial_test     = "3"
+# Self-edge with `__test-support` AND `hot-reload` enabled so the integration
+# witnesses (separate test crates, compiled against the library WITHOUT
+# `#[cfg(test)]`) can reach the `__test-support`-gated
+# `bridge::{to_langid, to_icu_locale}` re-exposures AND the `hot-reload`-gated
+# `hot_reload::{watch_translator, watch_bundles}` (the C9
+# seams drive the live pump). Matches the house `*_for_test_support` precedent
+# (`openapp-signals` enables its own `__test-support` for the ship-gate tests that
+# read `id_for_test_support`); the openapp-style hot-reload seams enable
+# `hot-reload` on their self dev-dep the same way (R15).
+# audit-2026-09 A5-11: `bidi` is added here now that it is no longer a DEFAULT
+# feature — the crate's own integration tests (e.g. misc_4 UAX-9 paragraph
+# direction, misc_3 seam_bidi_*) exercise `openapp_i18n::bidi`, and this self
+# dev-dep is where the test build opts into it (matching the --workspace world).
+openapp-i18n    = { path = ".", features = ["bidi", "__test-support", "hot-reload"] }
+# The root-discovery witness includes openapp-i18n-macros/src/root.rs, which
+# parses manifests with `toml`.
+toml = { workspace = true }
+# Heat-3 follow-up: the bundled-tzdata witness re-runs itself as a child and
+# reads its child flag through the one zero-aware env parser (seam_8 w611).
+openapp-env = { workspace = true }
+
+[features]
+# audit-2026-09 A5-11: `bidi` is OPT-IN, NOT default. The `bidi` module is this
+# crate's SOLE `openapp-text` edge, and openapp-text sits at Layer 4 (it depends
+# on openapp-widget/paint/skia). A default-on `bidi` therefore inverted this
+# crate's documented Layer-3 position — every default build of openapp-i18n
+# pulled Layer-4 openapp-text. Making it opt-in keeps the DEFAULT build Layer-3
+# clean (the documented position holds); consumers that need the base-direction
+# re-export request `features = ["bidi"]` explicitly (the umbrella + the widget
+# stack already do). The proper fix — rehoming the first-strong classifier to a
+# leaf crate — remains the D7 follow-up. A wasm32 build stays clean by simply
+# not enabling `bidi` (previously it had to `--no-default-features` to drop it).
+default = []
+bidi    = ["dep:openapp-text"]
+# p5i18n-14 (C9): the `.ftl` hot-reload watch (`src/hot_reload.rs`), on the one
+# hot-reload engine (`openapp-async/hot-reload`). Forwarded by the umbrella's
+# `hot-reload`; dev-only — the release build gates it out entirely.
+hot-reload = ["dep:openapp-async", "openapp-async/hot-reload"]
+# p5i18n-03 (C1): re-expose the crate-internal Q4 bridges (`bridge::to_langid`,
+# `bridge::to_icu_locale`) as `pub` for the Q4 roundtrip witness. House
+# `*_for_test_support` precedent — adds no stable v0.1 public surface on a normal
+# build (the bridges stay `pub(crate)` without this feature).
+__test-support = ["openapp-trace/__test-support"]
+
+[lints]
+workspace = true
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+openapp-paint = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+openapp-paint = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }

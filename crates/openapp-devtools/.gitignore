@@ -1,0 +1,7 @@
+# Live input-recorder traces the DevTools toolbar's PRODUCTION default record
+# path writes to std::env::current_dir()/devtools-input-<ts>.trace. Under
+# `cargo test` cwd is this crate dir, so any Cmd+R-driven capture that the
+# harness cannot redirect (the toolbar default path) drops one here. Tests
+# remove the files they write; this net keeps a stray from ever being
+# git-add-swept into the tree.
+devtools-input-*.trace

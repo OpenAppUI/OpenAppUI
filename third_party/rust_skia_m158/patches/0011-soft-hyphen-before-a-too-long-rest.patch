@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Fri, 4 Dec 2026 03:47:50 +0100
+Subject: [PATCH] [skparagraph] Break at a soft hyphen before a too long rest
+ of the word
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+When the next word does not fit a whole line, TextWrapper fills the
+current line with its first letters. After a soft hyphen, that word is the
+rest of the same word, so "co­operate" at a width that fits "co-" but
+not "operate" became "co­ope|rate", splitting between letters next to
+the hyphenation point the text provides. If the line's words end at a
+soft hyphen that fits with its hyphen, the line now breaks there
+("co-|operate"); the rest is wrapped on the next line as before.
+---
+ modules/skparagraph/src/TextWrapper.cpp       | 13 +++++++++++--
+ modules/skparagraph/tests/SkParagraphTest.cpp | 19 +++++++++++++++++++
+ 2 files changed, 30 insertions(+), 2 deletions(-)
+
+diff --git a/modules/skparagraph/src/TextWrapper.cpp b/modules/skparagraph/src/TextWrapper.cpp
+index b481ba5..132999c 100644
+--- a/modules/skparagraph/src/TextWrapper.cpp
++++ b/modules/skparagraph/src/TextWrapper.cpp
+@@ -194,8 +194,17 @@ void TextWrapper::lookAhead(SkScalar maxWidth,
+                 // If the word is too long we can break it right now and hope it's enough
+                 fMinIntrinsicWidth =
+                         std::max(fMinIntrinsicWidth, nextWordLength + nextWordHyphenWidth);
+-                if (fClusters.endPos() - fClusters.startPos() > 1 ||
+-                    fWords.empty()) {
++                // When the line's words end at a soft hyphen that fits with its hyphen, the
++                // too long word is the rest of the same word: break at the soft hyphen
++                // rather than between its letters, and deal with the rest on the next line.
++                const SkScalar hyphenBefore =
++                        !fWords.empty() && fWords.endOfCluster()
++                                ? softHyphenWidth(softHyphen, fWords.endCluster())
++                                : 0;
++                const bool breakAtSoftHyphen =
++                        hyphenBefore > 0 && !breaker.breakLine(fWords.width() + hyphenBefore);
++                if (!breakAtSoftHyphen &&
++                    (fClusters.endPos() - fClusters.startPos() > 1 || fWords.empty())) {
+                     fTooLongWord = true;
+                 } else {
+                     // Even if the word is too long there is a very little space on this line.
+diff --git a/modules/skparagraph/tests/SkParagraphTest.cpp b/modules/skparagraph/tests/SkParagraphTest.cpp
+index 7bcbc96..1d96c86 100644
+--- a/modules/skparagraph/tests/SkParagraphTest.cpp
++++ b/modules/skparagraph/tests/SkParagraphTest.cpp
+@@ -9790,6 +9790,25 @@ UNIX_ONLY_TEST(SkParagraph_SoftHyphenFollowsItsRunInRtl, reporter) {
+     }
+ }
+ 
++UNIX_ONLY_TEST(SkParagraph_SoftHyphenBeforeATooLongRest, reporter) {
++    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>(true);
++    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
++
++    // "inter-" fits the line but "nationalization" does not: the line breaks at
++    // the soft hyphen instead of filling it with the first letters of the rest.
++    auto prefix = layoutSoftHyphenText(fontCollection, "inter-", TestCanvasWidth);
++    const SkScalar width = prefix->getMaxIntrinsicWidth() + 2;
++    auto rest = layoutSoftHyphenText(fontCollection, "nationalization", TestCanvasWidth);
++    REPORTER_ASSERT(reporter, rest->getMaxIntrinsicWidth() > width);
++
++    auto paragraph = layoutSoftHyphenText(fontCollection,
++                                          "inter\xC2\xAD"
++                                          "nationalization",
++                                          width);
++    REPORTER_ASSERT(reporter, paragraph->getActualTextRange(0, false) == TextRange(0, 7));
++    REPORTER_ASSERT(reporter, anyLineHasHyphen(paragraph.get()));
++}
++
+ UNIX_ONLY_TEST(SkParagraph_SoftHyphenAtEndOfParagraph, reporter) {
+     sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>(true);
+     SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)

@@ -1,0 +1,21 @@
+error[E0277]: the trait bound `CellValue: From<char>` is not satisfied
+  --> tests/ui/cell_value_unsupported_char_no_from.rs:14:28
+   |
+14 |     let _: CellValue = 'x'.into();
+   |                            ^^^^ the trait `From<char>` is not implemented for `CellValue`
+   |
+   = help: `CellValue` implements trait `From<T>`:
+             From<&String>
+             From<&str>
+             From<String>
+             From<bool>
+             From<f32>
+             From<f64>
+             From<i16>
+             From<i32>
+             From<i64>
+             From<i8>
+             From<u16>
+             From<u32>
+             From<u8>
+   = note: required for `char` to implement `Into<CellValue>`

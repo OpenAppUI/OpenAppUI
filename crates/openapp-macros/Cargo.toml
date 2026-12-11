@@ -1,0 +1,22 @@
+[package]
+name          = "openapp-macros"
+publish = false  # audit decision: the empty placeholder is not part of the release
+description = "Placeholder for OpenApp's declarative proc macros; not published."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+# Phase 0 placeholder — empty. Subsequent cards add deps via
+# `{ workspace = true }` inheritance.
+
+[dev-dependencies]
+# Phase 0 placeholder — empty.
+
+[lints]
+workspace = true

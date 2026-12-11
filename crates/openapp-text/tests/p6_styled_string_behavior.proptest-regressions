@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 019196897fa0e01bd72c3a953618fdc624ffcfcff89726683c0dbb69a6072752 # shrinks to mid = "X"
+cc 7598c14da01d9ff2ff750f7ee0c2b2935690b43b017d0d41efc85df10913de89 # shrinks to from = 0, span = 1, tag = 128
+cc 97786e6f540e582141bde0b4917e0bbe0b59d5edcc1fd4cb1a8870af654001bd # shrinks to ops = [(0, 0, 162, "a"), (1, 0, 174, "a")]
+cc 05a7932e439b176a44b2c066fcaa33075e046a61c3a18f415292f3ae9f87650d # shrinks to atoms = ["🇺🇸", "a", "👨\u{200d}👩\u{200d}👧\u{200d}👦", "a"], restyles = [(0, 1, 4)]
+cc 1428e2c5fe5eec19832a12984519209ea99f5eb4343cd8072176e1c34625a255 # shrinks to ops = [(0, 0, 72, "q"), (1, 0, 4, "q")]

@@ -1,0 +1,83 @@
+# cargo-deny configuration. Phase 0 is intentionally permissive on the
+# `licenses` allowlist (the framework is Apache-2.0; only permissive and
+# weak-copyleft deps are shipped — no GPL/LGPL in the framework tree. The
+# allowlist below is the canonical set per CRATES.md §"Cross-Cutting
+# Workspace Configuration" license-comment block).
+#
+# DEVIATION FROM CARD: the card's deny.toml uses keys (`unlicensed`,
+# `allow-osi-fsf-free`, `copyleft`, `default`, `vulnerability`, `unmaintained`,
+# `notice`) that were removed from cargo-deny in v0.14 — see
+# https://github.com/EmbarkStudios/cargo-deny/pull/611. The CI workflow pins
+# cargo-deny 0.19.4 (floor-not-ceiling per CRATES.md / Q22), which already
+# enforces the new schema, so this file follows the new schema. Behaviour is preserved: only the SPDX licenses in
+# `[licenses].allow` are accepted; everything else is denied. Vulnerabilities
+# default to `deny`; cargo-deny 0.19.4 defaults yanked crates to `warn`.
+
+[licenses]
+# Confidence threshold for license-text detection. The card's old-schema
+# value (0.93) carries through unchanged.
+confidence-threshold = 0.93
+allow = [
+    # Permissive BSD Zero Clause: interprocess transitives doctest-file/recvmsg.
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    # BSL-1.0 — the Boost Software License (permissive; NOT the Business Source
+    # License). Pulled in by `arboard` (Linux clipboard, openapp-platform) via its
+    # Windows backend `clipboard-win` + `error-code`.
+    "BSL-1.0",
+    "CC0-1.0",
+    # CDLA-Permissive-2.0 — Linux Foundation permissive DATA license. Carried by
+    # `webpki-roots` / `webpki-root-certs` (Mozilla's CA root bundle), pulled in
+    # by `ureq` for `openapp-net`.
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    # NCSA — University of Illinois/NCSA Open Source License. OSI-approved
+    # + FSF-free; required by `libfuzzer-sys` ("(MIT OR Apache-2.0) AND
+    # NCSA"; the NCSA portion covers the libfuzzer C++ source bundled in
+    # the crate's build artifacts). Pulled into the dep tree by P2.14's
+    # `fuzz/` workspace member; NCSA is a permissive license.
+    "NCSA",
+    "Unicode-DFS-2016",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Every workspace crate inherits `license = "Apache-2.0"` from
+# [workspace.package] (relicensed from GPL-3.0-or-later on 2026-10-15), so no
+# per-crate exception is needed.
+
+[advisories]
+# Use the default RustSec advisory-db. Vulnerabilities default to `deny`;
+# yanked crates default to `warn` in cargo-deny 0.19.4.
+db-urls = ["https://github.com/RustSec/advisory-db"]
+ignore = []
+
+[bans]
+multiple-versions = "warn"
+wildcards         = "deny"
+# Allow `path = "."` self-ref wildcards in dev-dependencies of private
+# (publish = false) workspace members. Several Phase-1 crates
+# (`openapp-widget`, `openapp-widgets`, `openapp-layout`) declare
+# `<crate-name> = { path = ".", features = ["__test-support"] }` under
+# their own `[dev-dependencies]` so their integration tests can
+# activate the __test-support feature on themselves (the canonical
+# Phase-1 pattern; mirrors P0.10's per-crate __test-support gating).
+# These self-refs only ever surface in the dep tree when a downstream
+# crate (e.g. `openapp` umbrella, or P1.16's workspace-tests crate)
+# transitively pulls one of the affected crates through a chain that
+# activates `__test-support` (`openapp-layout`'s production dep on
+# `openapp-widget/__test-support`). cargo-deny treats the missing
+# version on `path = "."` as a wildcard. Per
+# `https://github.com/EmbarkStudios/cargo-deny` 0.19.4 this knob
+# specifically allows path-deps for private packages — `crates.io`
+# rejects path deps so this can never affect a published artifact.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git      = "deny"
+allow-registry   = ["https://github.com/rust-lang/crates.io-index"]

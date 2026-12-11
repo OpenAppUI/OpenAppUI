@@ -1,0 +1,25 @@
+{
+  "app-id": "com.openapp.HelloWindow",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "24.08",
+  "sdk": "org.freedesktop.Sdk",
+  "sdk-extensions": ["org.freedesktop.Sdk.Extension.rust-stable"],
+  "command": "hello-window",
+  "finish-args": ["--socket=wayland", "--socket=fallback-x11", "--device=dri"],
+  "build-options": {"append-path": "/usr/lib/sdk/rust-stable/bin", "env": {"RUSTUP_TOOLCHAIN": "stable", "CARGO_NET_OFFLINE": "true"}},
+  "modules": [{
+    "name": "hello-window",
+    "buildsystem": "simple",
+    "build-commands": [
+      "SKIA_BINARIES_URL=file://${PWD}/skia-binaries.tar.gz cargo build --release --locked --offline -p hello-window",
+      "install -Dm755 target/release/hello-window /app/bin/hello-window",
+      "install -Dm644 metadata/com.openapp.HelloWindow.desktop /app/share/applications/com.openapp.HelloWindow.desktop",
+      "install -Dm644 metadata/com.openapp.HelloWindow.metainfo.xml /app/share/metainfo/com.openapp.HelloWindow.metainfo.xml",
+      "install -Dm644 packaging/linux/openapp.svg /app/share/icons/hicolor/scalable/apps/com.openapp.HelloWindow.svg"
+    ],
+    "sources": [
+      {"type": "archive", "path": "openapp-flatpak-source.tar.gz", "strip-components": 0},
+      {"type": "file", "path": "skia-binaries.tar.gz", "sha256": "4eddf7ba5ca5db965b4cec9553057d88aec71580d17d20a60ce771652fa1cf4a"}
+    ]
+  }]
+}

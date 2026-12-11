@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Fri, 4 Dec 2026 01:58:22 +0100
+Subject: [PATCH] [skparagraph] Visit reports one glyph for a soft hyphen at a
+ line break
+
+When a line breaks at a soft hyphen, the line's hyphen run draws the
+hyphen and the clip hides the U+00AD glyph of the text run, but that
+glyph stayed in the line's text blob. Paragraph::visit, which walks the
+blobs, reported two glyphs for the soft hyphen's byte. buildTextBlob now
+leaves the hidden glyph out; what is painted does not change.
+
+The hyphen run also kept the cluster indexes of the shaped hyphen string,
+so visit gave its glyph the byte range of "-" inside the soft hyphen's two
+bytes. Its glyphs now map to the whole U+00AD source range.
+---
+ modules/skparagraph/src/TextLine.cpp          | 36 +++++++++++++++++++++++++--
+ modules/skparagraph/tests/SkParagraphTest.cpp | 29 +++++++++++++++++++++
+ 2 files changed, 63 insertions(+), 2 deletions(-)
+
+diff --git a/modules/skparagraph/src/TextLine.cpp b/modules/skparagraph/src/TextLine.cpp
+index 85a05f6..fc042ce 100644
+--- a/modules/skparagraph/src/TextLine.cpp
++++ b/modules/skparagraph/src/TextLine.cpp
+@@ -384,11 +384,34 @@ SkRect TextLine::extendHeight(const ClipContext& context) const {
+     return result;
+ }
+ 
+-void TextLine::buildTextBlob(TextRange textRange, const TextStyle& style, const ClipContext& context) {
+-    if (context.run->placeholderStyle() != nullptr) {
++void TextLine::buildTextBlob(TextRange textRange, const TextStyle& style, const ClipContext& clipContext) {
++    if (clipContext.run->placeholderStyle() != nullptr) {
+         return;
+     }
+ 
++    // When the line breaks at a soft hyphen, fHyphen draws the hyphen and the clip
++    // hides the U+00AD glyph. Leave that glyph out of the blob too, so that
++    // Paragraph::visit reports one glyph for the soft hyphen, as painted.
++    ClipContext context = clipContext;
++    if (fHyphen != nullptr && !context.run->isEllipsis()) {
++        const auto& softHyphen = fOwner->cluster(fClusterRange.end - 1);
++        if (&softHyphen.run() == context.run) {
++            const size_t start = std::max(context.pos, softHyphen.startPos());
++            const size_t end = std::min(context.pos + context.size, softHyphen.endPos());
++            if (start < end) {
++                if (end == context.pos + context.size) {
++                    context.size = start - context.pos;
++                } else if (start == context.pos) {
++                    context.size -= end - context.pos;
++                    context.pos = end;
++                }
++            }
++            if (context.size == 0) {
++                return;
++            }
++        }
++    }
++
+     fTextBlobCache.emplace_back();
+     TextBlobRecord& record = fTextBlobCache.back();
+ 
+@@ -705,6 +728,15 @@ void TextLine::createSoftHyphen() {
+         // lastCluster maps fHyphen directly to the U+00AD source range regardless of
+         // hyphenStr's UTF-8 byte length and removes the need for Run::isHyphen()
+         fHyphen->fTextRange = TextRange(0, lastCluster.textRange().width());
++        // Each hyphen glyph stands for the whole U+00AD cluster, so map them all to its
++        // start and end the run at its end: Paragraph::visit reports the soft hyphen's
++        // source range, not the byte range of the shaped hyphen string.
++        const size_t glyphs = fHyphen->size();
++        for (size_t i = 0; i < glyphs; ++i) {
++            fHyphen->fClusterIndexes[i] = 0;
++        }
++        fHyphen->fClusterIndexes[glyphs] =
++                fHyphen->leftToRight() ? lastCluster.textRange().width() : 0;
+     }
+ }
+ 
+diff --git a/modules/skparagraph/tests/SkParagraphTest.cpp b/modules/skparagraph/tests/SkParagraphTest.cpp
+index f0ee390..9176934 100644
+--- a/modules/skparagraph/tests/SkParagraphTest.cpp
++++ b/modules/skparagraph/tests/SkParagraphTest.cpp
+@@ -9726,6 +9726,35 @@ UNIX_ONLY_TEST(SkParagraph_SoftHyphenMinIntrinsicWidth, reporter) {
+     REPORTER_ASSERT(reporter, anyLineHasHyphen(hyphenated.get()));
+ }
+ 
++UNIX_ONLY_TEST(SkParagraph_SoftHyphenVisitsOneGlyph, reporter) {
++    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>(true);
++    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
++
++    // Broken at the soft hyphen, the first line paints the hyphen in place of the
++    // U+00AD glyph; visit reports that one glyph for the soft hyphen's byte.
++    auto paragraph = layoutSoftHyphenText(fontCollection,
++                                          "inter\xC2\xAD"
++                                          "national",
++                                          TestCanvasWidth);
++    paragraph->layout(paragraph->getMinIntrinsicWidth());
++    REPORTER_ASSERT(reporter, anyLineHasHyphen(paragraph.get()));
++    int softHyphenGlyphs = 0;
++    paragraph->visit([&](int lineNumber, const Paragraph::VisitorInfo* info) {
++        if (lineNumber != 0 || info == nullptr) {
++            return;
++        }
++        for (int i = 0; i < info->count; ++i) {
++            if (info->utf8Starts[i] == 5) {
++                ++softHyphenGlyphs;
++                // The hyphen glyph covers the soft hyphen's two bytes, [5, 7).
++                REPORTER_ASSERT(reporter, info->utf8Starts[i + 1] == 7,
++                                "ends at %u", info->utf8Starts[i + 1]);
++            }
++        }
++    });
++    REPORTER_ASSERT(reporter, softHyphenGlyphs == 1, "%d glyphs", softHyphenGlyphs);
++}
++
+ UNIX_ONLY_TEST(SkParagraph_SoftHyphenAtEndOfParagraph, reporter) {
+     sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>(true);
+     SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)

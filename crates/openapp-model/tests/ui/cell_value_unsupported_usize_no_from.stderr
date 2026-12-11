@@ -1,0 +1,21 @@
+error[E0277]: the trait bound `CellValue: From<usize>` is not satisfied
+  --> tests/ui/cell_value_unsupported_usize_no_from.rs:14:31
+   |
+14 |     let _: CellValue = 1usize.into();
+   |                               ^^^^ the trait `From<usize>` is not implemented for `CellValue`
+   |
+   = help: `CellValue` implements trait `From<T>`:
+             From<&String>
+             From<&str>
+             From<String>
+             From<bool>
+             From<f32>
+             From<f64>
+             From<i16>
+             From<i32>
+             From<i64>
+             From<i8>
+             From<u16>
+             From<u32>
+             From<u8>
+   = note: required for `usize` to implement `Into<CellValue>`

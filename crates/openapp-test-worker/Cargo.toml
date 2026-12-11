@@ -1,0 +1,11 @@
+[package]
+name = "openapp-test-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "One std-only worker for thread-affine OpenApp tests (the engine of the umbrella's `ui-testing` feature)"
+
+[lints]
+workspace = true

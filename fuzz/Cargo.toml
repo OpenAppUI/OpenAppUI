@@ -1,0 +1,231 @@
+# OpenApp fuzz workspace member (P2.14 / ARCH §15.8c).
+#
+# This crate ships three `cargo-fuzz` targets covering the Phase-2 text
+# engine + IME + clipboard surfaces:
+#
+# - `text_model_replace`     — exercises `openapp_text::TextModel::replace`
+#                              with arbitrary byte ranges + replacement
+#                              bytes (lossily UTF-8-decoded).
+# - `ime_state_machine`      — drives `openapp_platform::ImeStateMachine`
+#                              with arbitrary `on_preedit` / `on_commit` /
+#                              `on_disabled` event sequences.
+# - `clipboard_html_paste`   — stages arbitrary HTML byte payloads into
+#                              the test-mocked `Clipboard`, then drives the
+#                              v0.1 production Paste path
+#                              (`Clipboard::get_text` → `TextModel::replace`).
+#
+# Build / run requires nightly Rust:
+#
+#     cargo +nightly fuzz build
+#     cargo +nightly fuzz run <target> -- -max_total_time=60
+#
+# `cargo-fuzz` itself is a separate cargo subcommand:
+#
+#     cargo install cargo-fuzz
+#
+# This crate is BOTH a workspace member AND listed under the workspace's
+# `exclude` key in `$REPO/Cargo.toml` — `cargo build
+# --workspace` therefore skips it on stable, while `cargo +nightly fuzz
+# build` (which addresses the package directly) compiles all three targets.
+# Pattern blessed by SA18 §5 + ARCH §15.8c.
+
+[package]
+# Per the workspace-root Cargo.toml, `fuzz/` is listed under
+# `[workspace] exclude` (cargo's `members` would otherwise win and pull
+# `libfuzzer-sys`'s nightly-only intrinsics into stable workspace
+# builds). Excluded packages do NOT inherit from `[workspace.package]`,
+# so these fields are spelled out verbatim — they MUST stay in lockstep
+# with the workspace-root values.
+name         = "openapp-fuzz"
+version      = "0.1.0"
+edition      = "2021"
+rust-version = "1.89"
+license      = "Apache-2.0"
+repository   = "https://github.com/TBD/openapp"
+publish      = false
+description  = "OpenApp fuzz targets (cargo-fuzz; PLAN §8.3 text + IME + clipboard coverage)."
+
+[package.metadata]
+cargo-fuzz = true
+
+# Standalone workspace root. The fuzz crate is `exclude`d from the repo-root
+# `Cargo.toml` workspace, but when this checkout is a git WORKTREE nested under the
+# main repo (e.g. `.claude/worktrees/<branch>/fuzz`), cargo's workspace discovery
+# climbs PAST the worktree root to the MAIN repo's `Cargo.toml` (whose `exclude =
+# ["fuzz"]` names `<main>/fuzz`, not the worktree's) and errors out. An explicit
+# empty `[workspace]` pins this crate as its own root so `cargo +nightly fuzz build`
+# works identically from the main checkout OR any worktree. (Standard cargo-fuzz
+# pattern; transparent for the main-repo build, which already resolved fuzz as a
+# standalone via the parent `exclude`.)
+[workspace]
+
+# Library target — hosts the `#[path]`-imported SUTs (`crate::error`,
+# `crate::grapheme`, `crate::model`, `crate::gap_buffer`, `crate::ime`)
+# that the fuzz binaries import. The SUT files contain `use crate::*`
+# imports that only resolve when the modules are mounted at the crate
+# root; a lib target gives them a crate root to mount under without
+# forking the source. See `src/lib.rs` for the rationale.
+[lib]
+name = "openapp_fuzz"
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+# `libfuzzer-sys` provides the `fuzz_target!` macro + the `#[no_mangle] pub
+# extern "C" fn rust_fuzzer_test_input` shim cargo-fuzz expects. Pinned
+# loosely (0.4) — the `cargo-fuzz` family pins matching versions inside
+# its own template; deviating risks ABI mismatches.
+libfuzzer-sys = "0.4"
+
+# `arbitrary` provides typed, structured fuzz inputs via the `Arbitrary`
+# derive. v1 is workspace-canonical and well-behaved with our MSRV (1.86).
+arbitrary = { version = "1", features = ["derive"] }
+
+# Crates under fuzz — INTENTIONALLY EMPTY of framework crates.
+#
+# Background: pulling either `openapp-text` or `openapp-platform` (path
+# deps) into this crate transitively activates `openapp-paint/skia`
+# (openapp-text's unconditional dep on openapp-paint;
+# openapp-platform's unconditional dep on `openapp-paint/skia`). Under
+# cargo-fuzz's RUSTFLAGS (`-Cpasses=sancov-module
+# -Cllvm-args=-sanitizer-coverage-level=4 ... -Zsanitizer=address
+# -Cdebug-assertions -Ccodegen-units=1`), the linker fails to drop
+# dead skia-bindings C++ symbols (`SkPathOps::Op`,
+# `SkJpegDecoder::Decode`, `SkOpBuilder::resolve`, `AsWinding` —
+# all from skia-safe 0.93's `pathops` / `jpeg` modules) and reports
+# `Undefined symbols for architecture arm64` against the prebuilt
+# skia archive. The workspace's stable `cargo build --release` link
+# succeeds because `-Ccodegen-units=auto + lto = "thin"` drops the
+# unused C++ symbols; cargo-fuzz's flags retain them. This is a
+# host-environment skia-safe limitation, not an issue our card can
+# fix.
+#
+# Workaround: the three SUTs under fuzz are all PURE-RUST (`String` impl
+# of `TextModel::replace`, `ImeStateMachine`, the v0.1 plain-text Paste
+# data flow). The fuzz crate `#[path]`-imports the canonical source
+# files directly:
+#
+# - `fuzz_targets/text_model_replace.rs`  pulls `error.rs`,
+#   `grapheme.rs`, `model.rs`, `gap_buffer.rs` from
+#   `crates/openapp-text/src/*` via the `#[path]` seam.
+# - `fuzz_targets/ime_state_machine.rs`   pulls `ime.rs` from
+#   `crates/openapp-platform/src/`.
+# - `fuzz_targets/clipboard_html_paste.rs` re-uses the same
+#   text-engine seam — the v0.1 Paste path's SUT (per the card's
+#   Pitfall 7 SUT-identity clarification) is the same
+#   `TextModel::replace` site.
+#
+# Each `#[path]` import reaches the IDENTICAL canonical production
+# source — byte-for-byte, no fork. This is structurally identical to
+# `xtask`'s test-runner exemption (P1.6.2 Pitfall 7): the fuzz crate
+# is not framework code; it's a test driver, and source-import
+# preserves the SUT identity without forcing a heavyweight transitive
+# C++ link. When/if skia-safe ships a fuzz-compatible release that
+# resolves the missing-symbol issue, this card can switch back to
+# `path` deps.
+
+# `unicode-segmentation` is the only direct dep `crates/openapp-text/
+# src/grapheme.rs` actually uses. Pin matches the workspace-root pin.
+unicode-segmentation = "1.11"
+
+# `log` is required by the `#[path]`-mounted
+# `crates/openapp-platform/src/ime.rs` (`log::warn!` on the
+# composition-truncation breach path, line ~277). The facade-only `log`
+# crate adds no transitive skia/heavy deps — it's a leaf logging facade
+# with no installed sink in the fuzz harness (records are simply
+# dropped), which is exactly what the fuzz target wants. Pin matches the
+# workspace-root pin.
+log = "0.4"
+
+# ── i18n fuzz deps (skia-FREE — the #[path] dodge's whole premise holds here) ──
+# The i18n targets (`fuzz_i18n_negotiate` / `fuzz_i18n_bridges`) #[path]-mount the
+# PURE locale modules `crates/openapp-i18n/src/{negotiation,bridge}.rs`, whose only
+# deps are these three — all pure-Rust leaves with NO skia/C++ link (verified:
+# `openapp-geo` has an empty [dependencies]; `unic-langid` 0.9 + `icu_locale` 2.x are
+# pure ICU). So unlike openapp-text/openapp-platform there is no transitive skia to
+# dodge: they are added as ordinary deps, and the mounted modules' `use
+# openapp_geo::Locale` / `unic_langid::*` / `icu_locale::*` resolve against them.
+openapp-geo = { path = "../crates/openapp-geo" }
+unic-langid = "0.9"
+icu_locale  = "2"
+
+# `openapp-widgets` is intentionally NOT in this dep list. The
+# clipboard_html_paste target reaches the same `TextModel::replace`
+# call site that the production widgets reach (TextField / TextArea
+# Cmd+V handler, ContextMenu Paste action — see `crates/openapp-widgets/
+# src/text_field.rs:329` / `:511` / `:692` / `:717` and `text_area.rs:906`),
+# but it does so via the same public APIs — `Clipboard::get_text()` →
+# `TextModel::replace(...)` — without going through the widget layer's
+# `EventCtx` plumbing. Pulling `openapp-widgets` would add no fuzz
+# coverage and would force `openapp-fuzz` to rebuild the entire scene-
+# graph dependency closure on every `cargo +nightly fuzz build`.
+
+[[bin]]
+name = "text_model_replace"
+path = "fuzz_targets/text_model_replace.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ime_state_machine"
+path = "fuzz_targets/ime_state_machine.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "clipboard_html_paste"
+path = "fuzz_targets/clipboard_html_paste.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+# Drives an arbitrary sequence of `set_composition` / `replace` /
+# `commit_composition` ops against the plain `GapBuffer` TextModel, fuzzing
+# the gap-A composition-replace state machine (owned composition range +
+# the P2.2 second-call REPLACES-PREVIOUS-RANGE invariant). Asserts:
+# never panics; model stays valid UTF-8 after every op; a `Some`
+# `composition_range()` is in-bounds + char-aligned.
+name = "text_model_composition"
+path = "fuzz_targets/text_model_composition.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+# Drives the pure grapheme-cluster boundary walkers
+# (`grapheme::next_boundary` / `prev_boundary`) over arbitrary
+# (text, in-bounds-pos) pairs. Asserts: never panics; results land on
+# UTF-8 char boundaries, stay in bounds, and make monotone progress.
+name = "grapheme_boundary"
+path = "fuzz_targets/grapheme_boundary.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+# i18n airtight (i18n-airtight-gates). Drives RFC-4647 `negotiate()` over arbitrary
+# BCP-47 tag lists (incl. extension/extlang/grandfathered/4-char forms reachable
+# from real macOS NSLocale.preferredLanguages). Asserts: never panics (the seam-(b)
+# totality fix); the winner is in `available` or equals `app_default`/`EN_US`; and
+# the winner is order-independent under reversing `available` (CRATES.md:3268). This
+# target reproduces the bug-family negotiate panic the airtight hunt found.
+name = "fuzz_i18n_negotiate"
+path = "fuzz_targets/fuzz_i18n_negotiate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+# i18n airtight. Drives the Q4 `to_langid` / `to_icu_locale` bridges over arbitrary
+# geo-accepted BCP-47 tags. Asserts: never panics (the bridge-totality fix —
+# prefix-strip → bare-language → und/UNKNOWN). Reproduces the bridge
+# infallibility-gap panic the `red_bridge_icu_infallibility_gap` witness pinned.
+name = "fuzz_i18n_bridges"
+path = "fuzz_targets/fuzz_i18n_bridges.rs"
+test = false
+doc = false
+bench = false

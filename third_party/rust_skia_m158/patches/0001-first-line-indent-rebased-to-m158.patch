@@ -1,0 +1,481 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Thu, 3 Dec 2026 23:41:39 +0100
+Subject: [PATCH] first-line indent (rebased to m158)
+
+---
+ modules/skparagraph/include/Paragraph.h       |   9 ++
+ modules/skparagraph/src/ParagraphImpl.cpp     |  89 ++++++++++--
+ modules/skparagraph/src/ParagraphImpl.h       |  16 ++-
+ modules/skparagraph/src/TextLine.cpp          |   6 +-
+ modules/skparagraph/src/TextLine.h            |   2 +-
+ modules/skparagraph/src/TextWrapper.cpp       |   9 +-
+ modules/skparagraph/tests/SkParagraphTest.cpp | 134 ++++++++++++++++++
+ 7 files changed, 248 insertions(+), 17 deletions(-)
+
+diff --git a/modules/skparagraph/include/Paragraph.h b/modules/skparagraph/include/Paragraph.h
+index cdab620..f888c0c 100644
+--- a/modules/skparagraph/include/Paragraph.h
++++ b/modules/skparagraph/include/Paragraph.h
+@@ -271,6 +271,15 @@ public:
+      */
+     virtual std::vector<FontInfo> getFonts() const = 0;
+ 
++    /** Layout with a signed indent at the leading edge of the first line.
++     * Positive values reduce that line's available width; negative values
++     * extend it beyond the paragraph's leading edge. Later lines use width.
++     * The paragraph direction determines the leading edge. Alignment,
++     * justification, drawing and all geometry queries share this layout.
++     * Non-finite indentation is treated as zero. layout(width) resets it.
++     */
++    virtual void layout(SkScalar width, SkScalar firstLineIndent) = 0;
++
+ protected:
+     sk_sp<FontCollection> fFontCollection;
+     ParagraphStyle fParagraphStyle;
+diff --git a/modules/skparagraph/src/ParagraphImpl.cpp b/modules/skparagraph/src/ParagraphImpl.cpp
+index 378ab2f..3bcf36d 100644
+--- a/modules/skparagraph/src/ParagraphImpl.cpp
++++ b/modules/skparagraph/src/ParagraphImpl.cpp
+@@ -137,13 +137,23 @@ void ParagraphImpl::addUnresolvedCodepoints(TextRange textRange) {
+ }
+ 
+ void ParagraphImpl::layout(SkScalar rawWidth) {
++    this->layout(rawWidth, 0);
++}
++
++void ParagraphImpl::layout(SkScalar rawWidth, SkScalar firstLineIndent) {
++    firstLineIndent = SkIsFinite(firstLineIndent) ? firstLineIndent : 0;
++    if (firstLineIndent != fFirstLineIndent) {
++        // Shaping is independent of indent, but line breaks and positions are not.
++        fFirstLineIndent = firstLineIndent;
++        if (fState >= kLineBroken) { fState = kShaped; }
++    }
+     // TODO: This rounding is done to match Flutter tests. Must be removed...
+     auto floorWidth = rawWidth;
+     if (getApplyRoundingHack()) {
+         floorWidth = SkScalarFloorToScalar(floorWidth);
+     }
+ 
+-    if ((!SkIsFinite(rawWidth) || fLongestLine <= floorWidth) &&
++    if ((!SkIsFinite(rawWidth) || fLongestLine <= this->firstLineWidth(floorWidth)) &&
+         fState >= kLineBroken &&
+          fLines.size() == 1 && fLines.front().ellipsis() == nullptr) {
+         // Most common case: one line of text (and one line is never justified, so no cluster shifts)
+@@ -701,7 +711,7 @@ void ParagraphImpl::breakShapedTextIntoLines(SkScalar maxWidth) {
+     if (!fHasLineBreaks &&
+         !fHasWhitespacesInside &&
+         fPlaceholders.size() == 1 &&
+-        fRuns.size() == 1 && fRuns[0].fAdvance.fX <= maxWidth) {
++        fRuns.size() == 1 && fRuns[0].fAdvance.fX <= this->firstLineWidth(maxWidth)) {
+         // This is a short version of a line breaking when we know that:
+         // 1. We have only one line of text
+         // 2. It's shaped into a single run
+@@ -744,7 +754,7 @@ void ParagraphImpl::breakShapedTextIntoLines(SkScalar maxWidth) {
+         advance.fY = metrics.height();
+         auto clusterRange = ClusterRange(0, trailingSpaces);
+         auto clusterRangeWithGhosts = ClusterRange(0, this->clusters().size() - 1);
+-        this->addLine(SkPoint::Make(0, 0), advance,
++        this->addLine(SkPoint::Make(this->firstLineOffset(maxWidth), 0), advance,
+                       textExcludingSpaces, textRange, textRange,
+                       clusterRange, clusterRangeWithGhosts, run.advance().x(),
+                       metrics);
+@@ -752,8 +762,8 @@ void ParagraphImpl::breakShapedTextIntoLines(SkScalar maxWidth) {
+         fLongestLine = nearlyZero(advance.fX) ? run.advance().fX : advance.fX;
+         fHeight = advance.fY;
+         fWidth = maxWidth;
+-        fMaxIntrinsicWidth = run.advance().fX;
+-        fMinIntrinsicWidth = advance.fX;
++        fMaxIntrinsicWidth = std::max(0.0f, run.advance().fX + fFirstLineIndent);
++        fMinIntrinsicWidth = std::max(0.0f, advance.fX + fFirstLineIndent);
+         fAlphabeticBaseline = fLines.empty() ? fEmptyMetrics.alphabeticBaseline() : fLines.front().alphabeticBaseline();
+         fIdeographicBaseline = fLines.empty() ? fEmptyMetrics.ideographicBaseline() : fLines.front().ideographicBaseline();
+         fExceededMaxLines = false;
+@@ -779,7 +789,8 @@ void ParagraphImpl::breakShapedTextIntoLines(SkScalar maxWidth) {
+                 // TODO: Take in account clipped edges
+                 auto& line = this->addLine(offset, advance, textExcludingSpaces, text, textWithNewlines, clusters, clustersWithGhosts, widthWithSpaces, metrics);
+                 if (addEllipsis) {
+-                    line.createEllipsis(maxWidth, this->getEllipsis(), true);
++                    line.createEllipsis(fLines.size() == 1 ? this->firstLineWidth(maxWidth) : maxWidth,
++                                        this->getEllipsis(), true);
+                 }
+                 if (this->paragraphStyle().getRenderSoftHyphens()) {
+                     line.createSoftHyphen();
+@@ -791,11 +802,46 @@ void ParagraphImpl::breakShapedTextIntoLines(SkScalar maxWidth) {
+     fWidth = maxWidth;
+     fMaxIntrinsicWidth = textWrapper.maxIntrinsicWidth();
+     fMinIntrinsicWidth = textWrapper.minIntrinsicWidth();
++    if (fFirstLineIndent != 0) { this->computeMinIntrinsicWidthWithIndent(); }
+     fAlphabeticBaseline = fLines.empty() ? fEmptyMetrics.alphabeticBaseline() : fLines.front().alphabeticBaseline();
+     fIdeographicBaseline = fLines.empty() ? fEmptyMetrics.ideographicBaseline() : fLines.front().ideographicBaseline();
+     fExceededMaxLines = textWrapper.exceededMaxLines();
+ }
+ 
++// Minimum width uses the first word's indented advance and ordinary advances
++// for later words. Read the original shaped clusters, including placeholders;
++// never derive this measurement from where the current soft wraps happened.
++void ParagraphImpl::computeMinIntrinsicWidthWithIndent() {
++    fMinIntrinsicWidth = 0;
++    SkScalar wordWidth = fFirstLineIndent;
++    SkScalar trimmedWidth = fFirstLineIndent;
++    bool hasWord = false;
++    auto finishWord = [&] {
++        fMinIntrinsicWidth = std::max(fMinIntrinsicWidth, trimmedWidth);
++        wordWidth = trimmedWidth = 0;
++        hasWord = false;
++    };
++    // The last cluster is the terminal sentinel, without an original glyph.
++    for (int i = 0; i + 1 < fClusters.size(); ++i) {
++        const auto& cluster = fClusters[i];
++        if (cluster.isHardBreak()) {
++            finishWord();
++        } else if (cluster.run().isPlaceholder()) {
++            if (hasWord) { finishWord(); }
++            trimmedWidth = wordWidth + cluster.width();
++            finishWord();
++        } else {
++            hasWord = true;
++            if (!cluster.isWhitespaceBreak()) {
++                trimmedWidth = wordWidth + cluster.trimmedWidth(cluster.endPos());
++            }
++            wordWidth += cluster.width();
++            if (cluster.isSoftBreak()) { finishWord(); }
++        }
++    }
++    finishWord();
++}
++
+ void ParagraphImpl::formatLines(SkScalar maxWidth) {
+     auto effectiveAlign = fParagraphStyle.effective_align();
+     const bool isLeftAligned = effectiveAlign == TextAlign::kLeft
+@@ -808,8 +854,11 @@ void ParagraphImpl::formatLines(SkScalar maxWidth) {
+         return;
+     }
+ 
++    bool firstLine = true;
+     for (auto& line : fLines) {
+-        line.format(effectiveAlign, maxWidth);
++        line.format(effectiveAlign, firstLine ? this->firstLineWidth(maxWidth) : maxWidth,
++                    firstLine && fFirstLineIndent != 0);
++        firstLine = false;
+     }
+ }
+ 
+@@ -916,7 +965,9 @@ std::vector<TextBox> ParagraphImpl::getRectsForRange(unsigned start,
+         if (start == 0 && end > 0) {
+             // On account of implied "\n" that is always at the end of the text
+             //SkDebugf("getRectsForRange(%d, %d): %f\n", start, end, fHeight);
+-            results.emplace_back(SkRect::MakeXYWH(0, 0, 0, fHeight), fParagraphStyle.getTextDirection());
++            LineMetrics empty;
++            const auto x = this->getLineMetricsAt(0, &empty) ? empty.fLeft : 0;
++            results.emplace_back(SkRect::MakeXYWH(x, 0, 0, fHeight), fParagraphStyle.getTextDirection());
+         }
+         return results;
+     }
+@@ -1059,6 +1110,11 @@ SkRange<size_t> ParagraphImpl::getWordBoundary(unsigned offset) {
+ 
+ void ParagraphImpl::getLineMetrics(std::vector<LineMetrics>& metrics) {
+     metrics.clear();
++    if (fLines.empty() && fText.isEmpty() && fFirstLineIndent != 0) {
++        LineMetrics empty;
++        if (this->getLineMetricsAt(0, &empty)) { metrics.push_back(empty); }
++        return;
++    }
+     for (auto& line : fLines) {
+         metrics.emplace_back(line.getMetrics());
+     }
+@@ -1388,6 +1444,23 @@ int ParagraphImpl::getLineNumberAtUTF16Offset(size_t codeUnitIndex) {
+ }
+ 
+ bool ParagraphImpl::getLineMetricsAt(int lineNumber, LineMetrics* lineMetrics) const {
++    if (lineNumber == 0 && fLines.empty() && fText.isEmpty() && fFirstLineIndent != 0) {
++        if (lineMetrics) {
++            *lineMetrics = LineMetrics();
++            lineMetrics->fAscent = -fEmptyMetrics.ascent();
++            lineMetrics->fDescent = fEmptyMetrics.descent();
++            lineMetrics->fUnscaledAscent = -fEmptyMetrics.rawAscent();
++            lineMetrics->fHeight = fHeight;
++            lineMetrics->fBaseline = fAlphabeticBaseline;
++            const auto width = SkIsFinite(fWidth) ? this->firstLineWidth(fWidth) : 0;
++            auto align = fParagraphStyle.effective_align();
++            const bool right = align == TextAlign::kRight ||
++                    (align == TextAlign::kJustify && fParagraphStyle.getTextDirection() == TextDirection::kRtl);
++            lineMetrics->fLeft = this->firstLineOffset(fWidth) +
++                    (right ? width : align == TextAlign::kCenter ? width / 2 : 0);
++        }
++        return true;
++    }
+     if (lineNumber < 0 || lineNumber >= fLines.size()) {
+         return false;
+     }
+diff --git a/modules/skparagraph/src/ParagraphImpl.h b/modules/skparagraph/src/ParagraphImpl.h
+index 5c69dcb..38ca0ed 100644
+--- a/modules/skparagraph/src/ParagraphImpl.h
++++ b/modules/skparagraph/src/ParagraphImpl.h
+@@ -106,6 +106,18 @@ public:
+     ~ParagraphImpl() override;
+ 
+     void layout(SkScalar width) override;
++    void layout(SkScalar width, SkScalar firstLineIndent) override;
++    SkScalar firstLineWidth(SkScalar width) const {
++        if (!SkIsFinite(width)) { return width; }
++        return static_cast<SkScalar>(std::min(static_cast<double>(SK_ScalarMax),
++                std::max(0.0, static_cast<double>(width) - fFirstLineIndent)));
++    }
++    SkScalar firstLineOffset(SkScalar width) const {
++        if (fParagraphStyle.getTextDirection() == TextDirection::kLtr) { return fFirstLineIndent; }
++        // A positive indent can carry the leading edge beyond the far edge,
++        // even though the available width is clamped to zero.
++        return SkIsFinite(width) ? std::min(0.0f, width - fFirstLineIndent) : 0;
++    }
+     void paint(SkCanvas* canvas, SkScalar x, SkScalar y) override;
+     void paint(ParagraphPainter* canvas, SkScalar x, SkScalar y) override;
+     std::vector<TextBox> getRectsForRange(unsigned start,
+@@ -119,7 +131,7 @@ public:
+ 
+     bool getApplyRoundingHack() const { return fParagraphStyle.getApplyRoundingHack(); }
+ 
+-    size_t lineNumber() override { return fLines.size(); }
++    size_t lineNumber() override { return fLines.empty() && fText.isEmpty() && fFirstLineIndent != 0 ? 1 : fLines.size(); }
+ 
+     TextLine& addLine(SkVector offset, SkVector advance,
+                       TextRange textExcludingSpaces, TextRange text, TextRange textIncludingNewlines,
+@@ -256,6 +268,7 @@ private:
+     friend class OneLineShaper;
+ 
+     void computeEmptyMetrics();
++    void computeMinIntrinsicWidthWithIndent();
+ 
+     // Input
+     skia_private::TArray<StyleBlock<SkScalar>> fLetterSpaceStyles;
+@@ -300,6 +313,7 @@ private:
+     bool fHasLineBreaks;
+     bool fHasWhitespacesInside;
+     TextIndex fTrailingSpaces;
++    SkScalar fFirstLineIndent = 0;
+ };
+ }  // namespace textlayout
+ }  // namespace skia
+diff --git a/modules/skparagraph/src/TextLine.cpp b/modules/skparagraph/src/TextLine.cpp
+index 4c085f4..85a05f6 100644
+--- a/modules/skparagraph/src/TextLine.cpp
++++ b/modules/skparagraph/src/TextLine.cpp
+@@ -333,15 +333,15 @@ void TextLine::ensureTextBlobCachePopulated() {
+     fTextBlobCachePopulated = true;
+ }
+ 
+-void TextLine::format(TextAlign align, SkScalar maxWidth) {
++void TextLine::format(TextAlign align, SkScalar maxWidth, bool alignOverflow) {
+     SkScalar delta = maxWidth - this->width();
+-    if (delta <= 0) {
++    if (delta <= 0 && !alignOverflow) {
+         return;
+     }
+ 
+     // We do nothing for left align
+     if (align == TextAlign::kJustify) {
+-        if (!this->endsWithHardLineBreak()) {
++        if (delta > 0 && !this->endsWithHardLineBreak()) {
+             this->justify(maxWidth);
+         } else if (fOwner->paragraphStyle().getTextDirection() == TextDirection::kRtl) {
+             // Justify -> Right align
+diff --git a/modules/skparagraph/src/TextLine.h b/modules/skparagraph/src/TextLine.h
+index 2c85ac6..d5f3ad1 100644
+--- a/modules/skparagraph/src/TextLine.h
++++ b/modules/skparagraph/src/TextLine.h
+@@ -108,7 +108,7 @@ public:
+                                              bool includeGhosts,
+                                              const ClustersVisitor& visitor) const;
+ 
+-    void format(TextAlign align, SkScalar maxWidth);
++    void format(TextAlign align, SkScalar maxWidth, bool alignOverflow = false);
+     void paint(ParagraphPainter* painter, SkScalar x, SkScalar y);
+     void visit(SkScalar x, SkScalar y);
+     void ensureTextBlobCachePopulated();
+diff --git a/modules/skparagraph/src/TextWrapper.cpp b/modules/skparagraph/src/TextWrapper.cpp
+index eb4824c..b481ba5 100644
+--- a/modules/skparagraph/src/TextWrapper.cpp
++++ b/modules/skparagraph/src/TextWrapper.cpp
+@@ -383,7 +383,7 @@ void TextWrapper::breakTextIntoLines(ParagraphImpl* parent,
+     auto disableLastDescent = parent->paragraphStyle().getTextHeightBehavior() & TextHeightBehavior::kDisableLastDescent;
+     bool firstLine = true; // We only interested in fist line if we have to disable the first ascent
+ 
+-    SkScalar softLineMaxIntrinsicWidth = 0;
++    SkScalar softLineMaxIntrinsicWidth = parent->fFirstLineIndent;
+     fEndLine = TextStretch(span.data(), span.data(), parent->strutForceHeight());
+     auto start = span.data();
+     auto end = start + span.size() - 1;
+@@ -394,7 +394,8 @@ void TextWrapper::breakTextIntoLines(ParagraphImpl* parent,
+         auto lastLine = (hasEllipsis && unlimitedLines) || fLineNumber >= maxLines;
+         needEllipsis = hasEllipsis && !endlessLine && lastLine;
+ 
+-        this->lookAhead(maxWidth, end, parent->getApplyRoundingHack(), softHyphen, needEllipsis);
++        this->lookAhead(firstLine ? parent->firstLineWidth(maxWidth) : maxWidth,
++                        end, parent->getApplyRoundingHack(), softHyphen, needEllipsis);
+ 
+         this->moveForward(needEllipsis);
+         needEllipsis &= fEndLine.endCluster() < end - 1; // Only if we have some text to ellipsize
+@@ -464,7 +465,6 @@ void TextWrapper::breakTextIntoLines(ParagraphImpl* parent,
+         }
+ 
+         SkScalar lineHeight = fEndLine.metrics().height();
+-        firstLine = false;
+ 
+         if (fEndLine.empty()) {
+             // Correct text and clusters (make it empty for an empty line)
+@@ -480,11 +480,12 @@ void TextWrapper::breakTextIntoLines(ParagraphImpl* parent,
+                 textIncludingNewlines, clusters, clustersWithGhosts, widthWithSpaces,
+                 fEndLine.startPos(),
+                 fEndLine.endPos(),
+-                SkVector::Make(0, fHeight),
++                SkVector::Make(firstLine ? parent->firstLineOffset(maxWidth) : 0, fHeight),
+                 SkVector::Make(fEndLine.width(), lineHeight),
+                 fEndLine.metrics(),
+                 needEllipsis && !fHardLineBreak);
+ 
++        firstLine = false;
+         softLineMaxIntrinsicWidth += widthWithSpaces;
+ 
+         fMaxIntrinsicWidth = std::max(fMaxIntrinsicWidth, softLineMaxIntrinsicWidth);
+diff --git a/modules/skparagraph/tests/SkParagraphTest.cpp b/modules/skparagraph/tests/SkParagraphTest.cpp
+index bf96ae8..c76758e 100644
+--- a/modules/skparagraph/tests/SkParagraphTest.cpp
++++ b/modules/skparagraph/tests/SkParagraphTest.cpp
+@@ -11877,3 +11877,137 @@ DEF_TEST(SkParagraph_FallbackCacheConcurrently, reporter) {
+         REPORTER_ASSERT(reporter, count == 0);
+     }
+ }
++
++// First-line indentation belongs to line breaking/formatting, not to the text.
++UNIX_ONLY_TEST(SkParagraph_FirstLineIndent, reporter) {
++    sk_sp<ResourceFontCollection> fonts = sk_make_sp<ResourceFontCollection>();
++    SKIP_IF_FONTS_NOT_FOUND(reporter, fonts)
++    const char* text = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda";
++    for (auto direction : {TextDirection::kLtr, TextDirection::kRtl}) {
++        ParagraphStyle style;
++        style.setTextDirection(direction);
++        TextStyle textStyle;
++        textStyle.setFontFamilies({SkString("Roboto")});
++        textStyle.setFontSize(16);
++        style.setTextStyle(textStyle);
++        for (auto align : {TextAlign::kStart, TextAlign::kEnd, TextAlign::kCenter, TextAlign::kJustify}) {
++            style.setTextAlign(align);
++            auto make = [&]() {
++                ParagraphBuilderImpl builder(style, fonts, get_unicode());
++                builder.addText(text, strlen(text));
++                return builder.Build();
++            };
++            for (SkScalar indent : {-40.0f, 40.0f}) {
++                auto paragraph = make();
++                auto reference = make();
++                paragraph->layout(180, indent);
++                reference->layout(180 - indent);
++                REPORTER_ASSERT(reporter, paragraph->getActualTextRange(0, true) ==
++                                          reference->getActualTextRange(0, true));
++                std::vector<LineMetrics> actual, expected;
++                paragraph->getLineMetrics(actual);
++                reference->getLineMetrics(expected);
++                REPORTER_ASSERT(reporter, actual.size() > 1 && !expected.empty());
++                const auto x = expected[0].fLeft + (direction == TextDirection::kLtr ? indent : 0);
++                REPORTER_ASSERT(reporter, SkScalarNearlyEqual(actual[0].fLeft, x, 0.02f));
++                // Content and its UTF indices are unchanged: no prefix placeholder.
++                REPORTER_ASSERT(reporter, paragraph->getRectsForPlaceholders().empty());
++                paragraph->layout(180); // Must reset both indent and cached line breaks.
++                reference->layout(180);
++                REPORTER_ASSERT(reporter, paragraph->getActualTextRange(0, true) ==
++                                          reference->getActualTextRange(0, true));
++                paragraph->getLineMetrics(actual);
++                reference->getLineMetrics(expected);
++                REPORTER_ASSERT(reporter, SkScalarNearlyEqual(actual[0].fLeft, expected[0].fLeft));
++            }
++        }
++    }
++}
++
++UNIX_ONLY_TEST(SkParagraph_FirstLineIndentLaterLinesAndObjects, reporter) {
++    sk_sp<ResourceFontCollection> fonts = sk_make_sp<ResourceFontCollection>();
++    SKIP_IF_FONTS_NOT_FOUND(reporter, fonts)
++    for (auto direction : {TextDirection::kLtr, TextDirection::kRtl}) {
++        ParagraphStyle style;
++        style.setTextDirection(direction);
++        TextStyle textStyle;
++        textStyle.setFontFamilies({SkString("Roboto")});
++        textStyle.setFontSize(16);
++        style.setTextStyle(textStyle);
++        auto make = [&]() {
++            ParagraphBuilderImpl builder(style, fonts, get_unicode());
++            builder.addPlaceholder(PlaceholderStyle(24, 20, PlaceholderAlignment::kBaseline,
++                                                    TextBaseline::kAlphabetic, 20));
++            const char* tail="\nalpha beta gamma delta epsilon zeta eta theta iota kappa";
++            builder.addText(tail, strlen(tail));
++            return builder.Build();
++        };
++        auto ordinary = make();
++        ordinary->layout(180);
++        std::vector<LineMetrics> expected;
++        ordinary->getLineMetrics(expected);
++        for (SkScalar indent : {-40.0f, 40.0f}) {
++            auto paragraph = make();
++            paragraph->layout(180, indent);
++            auto boxes = paragraph->getRectsForPlaceholders();
++            REPORTER_ASSERT(reporter, boxes.size() == 1);
++            REPORTER_ASSERT(reporter, SkScalarNearlyEqual(boxes[0].rect.width(), 24));
++            const auto edge = direction == TextDirection::kLtr ? boxes[0].rect.left()
++                                                              : boxes[0].rect.right();
++            const auto leading = direction == TextDirection::kLtr ? indent : 180 - indent;
++            REPORTER_ASSERT(reporter, SkScalarNearlyEqual(edge, leading, 0.02f));
++            std::vector<LineMetrics> actual;
++            paragraph->getLineMetrics(actual);
++            REPORTER_ASSERT(reporter, actual.size() == expected.size());
++            for (size_t row = 1; row < actual.size(); ++row) {
++                REPORTER_ASSERT(reporter, actual[row].fStartIndex == expected[row].fStartIndex);
++                REPORTER_ASSERT(reporter, actual[row].fEndIndex == expected[row].fEndIndex);
++                REPORTER_ASSERT(reporter, SkScalarNearlyEqual(actual[row].fLeft, expected[row].fLeft));
++                REPORTER_ASSERT(reporter, SkScalarNearlyEqual(actual[row].fWidth, expected[row].fWidth));
++            }
++        }
++    }
++}
++
++UNIX_ONLY_TEST(SkParagraph_FirstLineIndentEmptyAndIntrinsicWidths, reporter) {
++    sk_sp<ResourceFontCollection> fonts = sk_make_sp<ResourceFontCollection>();
++    SKIP_IF_FONTS_NOT_FOUND(reporter, fonts)
++    for (auto direction : {TextDirection::kLtr, TextDirection::kRtl}) {
++        ParagraphStyle style;
++        style.setTextDirection(direction);
++        TextStyle textStyle;
++        textStyle.setFontFamilies({SkString("Roboto")});
++        textStyle.setFontSize(16);
++        style.setTextStyle(textStyle);
++        ParagraphBuilderImpl builder(style, fonts, get_unicode());
++        auto empty = builder.Build();
++        empty->layout(180);
++        const auto height = empty->getHeight();
++        for (SkScalar indent : {-40.0f, 40.0f, 200.0f}) {
++            empty->layout(180, indent);
++            LineMetrics line;
++            REPORTER_ASSERT(reporter, empty->getLineMetricsAt(0, &line));
++            const auto expected = direction == TextDirection::kLtr ? indent : 180 - indent;
++            REPORTER_ASSERT(reporter, SkScalarNearlyEqual(line.fLeft, expected));
++            REPORTER_ASSERT(reporter, SkScalarNearlyEqual(empty->getHeight(), height));
++            const auto boxes = empty->getRectsForRange(0, 1, RectHeightStyle::kTight,
++                                                      RectWidthStyle::kTight);
++            REPORTER_ASSERT(reporter, boxes.size() == 1 &&
++                                      SkScalarNearlyEqual(boxes[0].rect.left(), expected));
++        }
++        const char* word = "alpha";
++        ParagraphBuilderImpl wordBuilder(style, fonts, get_unicode());
++        wordBuilder.addText(word, strlen(word));
++        auto paragraph = wordBuilder.Build();
++        paragraph->layout(180);
++        const auto width = paragraph->getMaxIntrinsicWidth();
++        for (SkScalar indent : {-60.0f, -20.0f, 20.0f, 60.0f}) {
++            paragraph->layout(180, indent);
++            const auto expected = std::max(0.0f, width + indent);
++            REPORTER_ASSERT(reporter, SkScalarNearlyEqual(paragraph->getMaxIntrinsicWidth(),
++                                                         expected, 0.02f));
++            REPORTER_ASSERT(reporter, SkScalarNearlyEqual(paragraph->getMinIntrinsicWidth(),
++                                                         expected, 0.02f));
++        }
++    }
++}

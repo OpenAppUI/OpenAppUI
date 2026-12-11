@@ -1,0 +1,92 @@
+[package]
+name          = "openapp-net"
+description = "HTTP for OpenApp: requests on the framework's threading model behind a pluggable client. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+# The single trace edge carries the net::request / net::response emits (§15.3)
+# and keeps the crate near-leaf. Async supplies worker dispatch, while the
+# geo, civil and trace leaves supply values, validated calendar math and tracing.
+openapp-trace = { workspace = true }
+# `openapp_geo::ReflexiveEq` — the total-equality tier `openapp_signals::derived`
+# memoizes on. Named ONLY to declare this crate's public value types usable as a
+# `derived` output; zero-dependency crate, no build cost.
+openapp-geo = { workspace = true }
+# Validated HTTP dates reuse the shared civil-calendar conversion.
+openapp-civil = { workspace = true }
+# default-features = false: no tokio pull through this edge. The spawner choice
+# belongs to the app/umbrella; fetch composes over the runtime-agnostic
+# `unblock` (Crate 16), so the transport behaves identically under any spawner.
+openapp-async = { workspace = true, default-features = false }
+# Internal URL parsing/validation only — NEVER named in a pub signature. URLs
+# cross the public surface as `String` and are validated at dispatch
+# (NetError::InvalidUrl), so builder chains stay infallible.
+url = { workspace = true }
+# audit-2026-09 A5-19: a `log::warn!` when `install_http_client` is called after
+# a transport was already engaged (the install is ignored — a security-relevant
+# fact that must not be silent). `log` is the facade the app's logger observes;
+# the trace edge alone would drop the signal with no subscriber installed.
+log = { workspace = true }
+
+# ureq — the bundled blocking reference client (rustls/ring TLS). OPTIONAL and
+# activated ONLY by the `ureq` feature (`dep:ureq`), so a consumer that wants
+# just the types + seam + file:// (`default-features = false`) pulls no TLS
+# stack. `ureq`'s public `http` type is reached via its `ureq::http` re-export,
+# so no separate `http` edge is named. Default features (rustls + gzip) match
+# the already-resolved lockfile node — no `default-features = false` needed.
+ureq = { workspace = true, optional = true, features = ["platform-verifier"] }
+
+# `O_NONBLOCK` for the `file://` reader's open (file_scheme.rs): std does not
+# re-export the flag, so name it via libc. Unix-only — the non-blocking open is
+# what lets the reader fstat the OPEN fd (TOCTOU-safe) without a writer-less fifo
+# blocking the worker in `open()`; Windows has no such fifo-open block, so the
+# plain `File::open` path there needs no flag. libc is already in-tree.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+# `ureq` is the on-by-default reference transport: `default = ["ureq"]` means a
+# plain `cargo build -p openapp-net` links it, while a consumer opting down with
+# `default-features = false` (the umbrella does — see crates/openapp/Cargo.toml)
+# gets the types + seam + file:// with NO TLS stack. `ureq = ["dep:ureq"]`
+# gates the `ureq_client.rs` module + the lazy-default arm in `client.rs`.
+#
+# `__test-support` widens the pure retry helpers (`backoff_delay` /
+# `effective_backoff` / `parse_retry_after`) from `pub(crate)` to `pub` so the
+# integration witness `net_retry_policy_shape_and_backoff` can drive them — they
+# are NOT stable public API, so the `pub` is gated (mirrors the workspace's
+# `#[cfg(any(test, feature = "__test-support"))]` idiom). Activated for this crate's
+# own tests via the self-edge dev-dependency below.
+[features]
+default      = ["ureq"]
+ureq         = ["dep:ureq"]
+__test-support = []
+
+[dev-dependencies]
+openapp-geo = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-clock = { workspace = true, features = ["__test-support"] }  # feature-world alignment for the shared semantic clock
+openapp-civil = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-test-worker = { workspace = true }
+# Self-edge with `__test-support` enabled so this crate's own integration tests
+# (e.g. `net_retry_policy_shape_and_backoff`) reach the `__test-support`-gated
+# `pub` retry helpers. Mirrors the openapp-layout / openapp-i18n / openapp-widgets
+# self-edge idiom; the feature is a no-op for downstream consumers.
+openapp-net = { path = ".", default-features = false, features = ["__test-support"] }
+# TestSubscriber — the redaction witness reads emitted trace fields directly.
+openapp-trace = { path = "../openapp-trace", features = ["default", "instrumentation", "__test-support", "testing"] }
+# The main-thread-resume + emit witnesses drive `fetch` under a manual-drive
+# reference spawner (install_spawner / spawn_local / drain — all core, non-gated
+# free fns, available with default-features = false).
+openapp-async = { path = "../openapp-async", default-features = false, features = ["default", "hot-reload", "tokio"] }
+# file:// temp fixtures for the round-trip witness (hermetic — no external net).
+tempfile      = { workspace = true }
+
+[lints]
+workspace = true

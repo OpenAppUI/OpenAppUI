@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Thu, 3 Dec 2026 23:41:45 +0100
+Subject: [PATCH] paragraph-native-fidelity-tests-upstream
+
+---
+ modules/skparagraph/tests/SkParagraphTest.cpp | 96 +++++++++++++++++++
+ 1 file changed, 96 insertions(+)
+
+diff --git a/modules/skparagraph/tests/SkParagraphTest.cpp b/modules/skparagraph/tests/SkParagraphTest.cpp
+index c76758e..4044a18 100644
+--- a/modules/skparagraph/tests/SkParagraphTest.cpp
++++ b/modules/skparagraph/tests/SkParagraphTest.cpp
+@@ -4,6 +4,9 @@
+  * Use of this source code is governed by a BSD-style license that can be
+  * found in the LICENSE file.
+  */
++#include "include/core/SkData.h"
++#include "include/core/SkSerialProcs.h"
++#include "modules/skparagraph/include/ParagraphPainter.h"
+ #include "include/core/SkBitmap.h"
+ #include "include/core/SkCanvas.h"
+ #include "include/core/SkColor.h"
+@@ -12011,3 +12014,96 @@ UNIX_ONLY_TEST(SkParagraph_FirstLineIndentEmptyAndIntrinsicWidths, reporter) {
+         }
+     }
+ }
++
++// Run's positioned drawing data must retain original Unicode for PDF consumers.
++UNIX_ONLY_TEST(SkParagraph_TextBlobRetainsOriginalClusterText, reporter) {
++    sk_sp<ResourceFontCollection> fonts = sk_make_sp<ResourceFontCollection>();
++    SKIP_IF_FONTS_NOT_FOUND(reporter, fonts)
++    for (const char* source : {"ABCD", "office ffi", "مرحبا بالعالم", "cafe\xCC\x81"}) {
++        ParagraphStyle style;
++        TextStyle textStyle;
++        textStyle.setFontFamilies({SkString("Roboto")});
++        textStyle.setFontSize(16);
++        style.setTextStyle(textStyle);
++        ParagraphBuilderImpl builder(style, fonts, get_unicode());
++        builder.addText(source, strlen(source));
++        auto paragraph = builder.Build();
++        paragraph->layout(500);
++        auto* implementation = static_cast<ParagraphImpl*>(paragraph.get());
++        size_t checked = 0;
++        for (const auto& run : implementation->runs()) {
++            if (run.size() == 0 || run.isPlaceholder()) { continue; }
++            SkTextBlobBuilder blobBuilder;
++            run.copyTo(blobBuilder, 0, run.size());
++            auto blob = blobBuilder.make();
++            REPORTER_ASSERT(reporter, blob != nullptr);
++            auto serialized = blob->serialize(SkSerialProcs{});
++            const auto range = run.textRange();
++            const auto* bytes = static_cast<const char*>(serialized->data());
++            auto found = std::search(bytes, bytes + serialized->size(),
++                                     source + range.start, source + range.end);
++            REPORTER_ASSERT(reporter, found != bytes + serialized->size());
++            ++checked;
++            if (strcmp(source, "ABCD") == 0) {
++                REPORTER_ASSERT(reporter, run.size() == 4);
++                SkTextBlobBuilder partialBuilder;
++                run.copyTo(partialBuilder, 1, 2);
++                auto partial = partialBuilder.make()->serialize(SkSerialProcs{});
++                const auto* data = static_cast<const char*>(partial->data());
++                REPORTER_ASSERT(reporter, std::search(data, data + partial->size(),
++                                                     source + 1, source + 3) != data + partial->size());
++                REPORTER_ASSERT(reporter, std::search(data, data + partial->size(),
++                                                     source, source + 4) == data + partial->size());
++            }
++        }
++        REPORTER_ASSERT(reporter, checked > 0);
++    }
++}
++
++// Native source-line drawing must reuse the same glyph programs/coordinates.
++UNIX_ONLY_TEST(SkParagraph_PaintOwnedNativeLines, reporter) {
++    class Capture final : public ParagraphPainter {
++    public:
++        struct Blob {uint32_t id; SkScalar x,y; bool operator==(const Blob&) const = default;};
++        std::vector<Blob> blobs;
++        std::vector<SkPoint> stack;
++        SkPoint offset=SkPoint::Make(0,0);
++        void drawTextBlob(const sk_sp<SkTextBlob>& blob,SkScalar x,SkScalar y,const SkPaintOrID&) override {
++            blobs.push_back({blob->uniqueID(),x+offset.x(),y+offset.y()});
++        }
++        void drawTextShadow(const sk_sp<SkTextBlob>&,SkScalar,SkScalar,SkColor,SkScalar) override {}
++        void drawRect(const SkRect&,const SkPaintOrID&) override {}
++        void drawFilledRect(const SkRect&,const DecorationStyle&) override {}
++        void drawPath(const SkPath&,const DecorationStyle&) override {}
++        void drawLine(SkScalar,SkScalar,SkScalar,SkScalar,const DecorationStyle&) override {}
++        void clipRect(const SkRect&) override {}
++        void translate(SkScalar x,SkScalar y) override {offset.offset(x,y);}
++        void save() override {stack.push_back(offset);}
++        void restore() override {offset=stack.back();stack.pop_back();}
++    };
++    sk_sp<ResourceFontCollection> fonts=sk_make_sp<ResourceFontCollection>();
++    SKIP_IF_FONTS_NOT_FOUND(reporter,fonts)
++    ParagraphStyle style;TextStyle textStyle;
++    textStyle.setFontFamilies({SkString("Roboto")});textStyle.setFontSize(16);style.setTextStyle(textStyle);
++    ParagraphBuilderImpl builder(style,fonts,get_unicode());
++    builder.addText("FIRST\nSECOND\nTHIRD");auto paragraph=builder.Build();paragraph->layout(300,12);
++    std::vector<LineMetrics> before,after;paragraph->getLineMetrics(before);
++    REPORTER_ASSERT(reporter,before.size()==3);
++    Capture whole;paragraph->paint(&whole,9,13);
++    REPORTER_ASSERT(reporter,whole.blobs.size()==3&&whole.stack.empty());
++    Capture middle;paragraph->paintLines(&middle,9,13,1,1);
++    REPORTER_ASSERT(reporter,middle.blobs.size()==1&&middle.stack.empty());
++    REPORTER_ASSERT(reporter,middle.blobs[0]==whole.blobs[1]);
++    Capture all;paragraph->paintLines(&all,9,13,0,SIZE_MAX);
++    REPORTER_ASSERT(reporter,all.blobs==whole.blobs);
++    Capture outside;paragraph->paintLines(&outside,9,13,SIZE_MAX,SIZE_MAX);
++    REPORTER_ASSERT(reporter,outside.blobs.empty()&&outside.stack.empty());
++    paragraph->getLineMetrics(after);
++    REPORTER_ASSERT(reporter,after.size()==before.size());
++    for(size_t line=0;line<before.size();++line){
++        REPORTER_ASSERT(reporter,before[line].fStartIndex==after[line].fStartIndex);
++        REPORTER_ASSERT(reporter,before[line].fEndIndex==after[line].fEndIndex);
++        REPORTER_ASSERT(reporter,before[line].fLeft==after[line].fLeft);
++        REPORTER_ASSERT(reporter,before[line].fBaseline==after[line].fBaseline);
++    }
++}

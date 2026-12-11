@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Fri, 4 Dec 2026 01:24:16 +0100
+Subject: [PATCH] [skparagraph] Rendered soft hyphens count for the minimum
+ intrinsic width
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The single-run layout fast path takes the whole run as the minimum
+intrinsic width. With setRenderSoftHyphens(true) a U+00AD inside the run
+is a line break opportunity, so a word like "co­operate" reported the
+width of the whole word, and a caller laying out at that minimum never
+broke at the soft hyphen. Paragraphs with a rendered soft hyphen now take
+the line wrapper, which measures each piece with its hyphen.
+---
+ modules/skparagraph/src/ParagraphImpl.cpp     | 17 ++++++++++++++++-
+ modules/skparagraph/tests/SkParagraphTest.cpp | 19 +++++++++++++++++++
+ 2 files changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/modules/skparagraph/src/ParagraphImpl.cpp b/modules/skparagraph/src/ParagraphImpl.cpp
+index 9348fb7..c3bf184 100644
+--- a/modules/skparagraph/src/ParagraphImpl.cpp
++++ b/modules/skparagraph/src/ParagraphImpl.cpp
+@@ -722,10 +722,25 @@ bool ParagraphImpl::shapeTextIntoEndlessLine() {
+ 
+ void ParagraphImpl::breakShapedTextIntoLines(SkScalar maxWidth) {
+ 
++    // A rendered soft hyphen is a line break opportunity: the minimum intrinsic
++    // width is the widest piece between them (with its hyphen), which only the
++    // line wrapper below measures.
++    auto hasRenderedSoftHyphen = [this] {
++        if (!fParagraphStyle.getRenderSoftHyphens()) {
++            return false;
++        }
++        for (const auto& cluster : fClusters) {
++            if (cluster.isSoftHyphen()) {
++                return true;
++            }
++        }
++        return false;
++    };
+     if (!fHasLineBreaks &&
+         !fHasWhitespacesInside &&
+         fPlaceholders.size() == 1 &&
+-        fRuns.size() == 1 && fRuns[0].fAdvance.fX <= this->firstLineWidth(maxWidth)) {
++        fRuns.size() == 1 && fRuns[0].fAdvance.fX <= this->firstLineWidth(maxWidth) &&
++        !hasRenderedSoftHyphen()) {
+         // This is a short version of a line breaking when we know that:
+         // 1. We have only one line of text
+         // 2. It's shaped into a single run
+diff --git a/modules/skparagraph/tests/SkParagraphTest.cpp b/modules/skparagraph/tests/SkParagraphTest.cpp
+index 4044a18..49d3b22 100644
+--- a/modules/skparagraph/tests/SkParagraphTest.cpp
++++ b/modules/skparagraph/tests/SkParagraphTest.cpp
+@@ -9672,6 +9672,25 @@ static bool anyLineHasHyphen(Paragraph* paragraph) {
+     return false;
+ }
+ 
++UNIX_ONLY_TEST(SkParagraph_SoftHyphenMinIntrinsicWidth, reporter) {
++    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>(true);
++    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
++
++    // One word, one run, no whitespace: the single-run fast path used to take the
++    // whole word as the minimum, ignoring the soft hyphen's break opportunity.
++    auto word = layoutSoftHyphenText(fontCollection, "international", TestCanvasWidth);
++    auto hyphenated = layoutSoftHyphenText(fontCollection,
++                                           "inter\xC2\xAD"
++                                           "national",
++                                           TestCanvasWidth);
++    REPORTER_ASSERT(reporter, hyphenated->getMinIntrinsicWidth() < word->getMinIntrinsicWidth());
++
++    // Laid out at that minimum, it breaks at the soft hyphen and draws the hyphen.
++    hyphenated->layout(hyphenated->getMinIntrinsicWidth());
++    REPORTER_ASSERT(reporter, static_cast<ParagraphImpl*>(hyphenated.get())->lines().size() == 2);
++    REPORTER_ASSERT(reporter, anyLineHasHyphen(hyphenated.get()));
++}
++
+ UNIX_ONLY_TEST(SkParagraph_SoftHyphenAtEndOfParagraph, reporter) {
+     sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>(true);
+     SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)

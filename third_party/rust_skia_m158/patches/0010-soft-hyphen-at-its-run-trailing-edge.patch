@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Fri, 4 Dec 2026 03:19:06 +0100
+Subject: [PATCH] [skparagraph] A soft hyphen ends its own run, not the line
+
+TextLine visited the hyphen of a soft-hyphen break like an ellipsis: at
+the right end of a left-to-right paragraph's line and at the left end of
+a right-to-left one. The hyphen replaces the U+00AD of the line's last
+cluster, so it belongs at that run's trailing edge: right of a Latin word
+in a right-to-left paragraph ("co-", not "-co"), left of a right-to-left
+word in a left-to-right paragraph. iterateThroughVisualRuns now visits
+it right after a left-to-right source run and right before a
+right-to-left one; in single-direction lines nothing moves.
+---
+ modules/skparagraph/src/TextLine.cpp          | 30 ++++++++--------
+ modules/skparagraph/tests/SkParagraphTest.cpp | 35 +++++++++++++++++++
+ 2 files changed, 51 insertions(+), 14 deletions(-)
+
+diff --git a/modules/skparagraph/src/TextLine.cpp b/modules/skparagraph/src/TextLine.cpp
+index fc042ce..ef8ddb6 100644
+--- a/modules/skparagraph/src/TextLine.cpp
++++ b/modules/skparagraph/src/TextLine.cpp
+@@ -1251,17 +1251,23 @@ void TextLine::iterateThroughVisualRuns(bool includingGhostSpaces, const RunVisi
+         }
+     }
+ 
+-    if (this->hyphen() != nullptr &&
+-        fOwner->paragraphStyle().getTextDirection() == TextDirection::kRtl) {
+-        runOffset = this->hyphen()->offset().fX;
+-        if (!visitor(hyphen(), runOffset, hyphen()->textRange(), &width)) {
+-            return;
+-        }
+-    }
++    // The soft hyphen's glyph ends its own run, not the line: it sits at the run's
++    // trailing edge, right of a left-to-right run and left of a right-to-left one,
++    // whatever the paragraph's direction.
++    const Run* hyphenSource =
++            this->hyphen() != nullptr ? &fOwner->cluster(fClusterRange.end - 1).run() : nullptr;
++    auto visitHyphen = [&]() {
++        runOffset += width;
++        totalWidth += width;
++        return visitor(hyphen(), runOffset, hyphen()->textRange(), &width);
++    };
+ 
+     for (auto& runIndex : fRunsInVisualOrder) {
+ 
+         const auto run = &this->fOwner->run(runIndex);
++        if (run == hyphenSource && !run->leftToRight() && !visitHyphen()) {
++            return;
++        }
+         auto lineIntersection = intersected(run->textRange(), textRange);
+         if (lineIntersection.width() == 0 && this->width() != 0) {
+             // TODO: deal with empty runs in a better way
+@@ -1283,6 +1289,9 @@ void TextLine::iterateThroughVisualRuns(bool includingGhostSpaces, const RunVisi
+         if (!visitor(run, runOffset, lineIntersection, &width)) {
+             return;
+         }
++        if (run == hyphenSource && run->leftToRight() && !visitHyphen()) {
++            return;
++        }
+     }
+ 
+     runOffset += width;
+@@ -1294,13 +1303,6 @@ void TextLine::iterateThroughVisualRuns(bool includingGhostSpaces, const RunVisi
+         }
+     }
+ 
+-    if (this->hyphen() != nullptr &&
+-        fOwner->paragraphStyle().getTextDirection() == TextDirection::kLtr) {
+-        if (visitor(hyphen(), runOffset, hyphen()->textRange(), &width)) {
+-            totalWidth += width;
+-        }
+-    }
+-
+     if (!includingGhostSpaces && compareRound(totalWidth, this->width(), fOwner->getApplyRoundingHack()) != 0) {
+     // This is a very important assert!
+     // It asserts that 2 different ways of calculation come with the same results
+diff --git a/modules/skparagraph/tests/SkParagraphTest.cpp b/modules/skparagraph/tests/SkParagraphTest.cpp
+index 9176934..45f4430 100644
+--- a/modules/skparagraph/tests/SkParagraphTest.cpp
++++ b/modules/skparagraph/tests/SkParagraphTest.cpp
+@@ -9755,6 +9755,41 @@ UNIX_ONLY_TEST(SkParagraph_SoftHyphenVisitsOneGlyph, reporter) {
+     REPORTER_ASSERT(reporter, softHyphenGlyphs == 1, "%d glyphs", softHyphenGlyphs);
+ }
+ 
++UNIX_ONLY_TEST(SkParagraph_SoftHyphenFollowsItsRunInRtl, reporter) {
++    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>(true);
++    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
++
++    // A Latin word in a right-to-left paragraph, broken at its soft hyphen: the
++    // hyphen ends the left-to-right run, so it is drawn right of "inter", not at
++    // the left end of the line where an ellipsis would go.
++    const char* text = "inter\xC2\xAD" "national";
++    ParagraphStyle paragraph_style;
++    paragraph_style.turnHintingOff();
++    paragraph_style.setRenderSoftHyphens(true);
++    paragraph_style.setTextDirection(TextDirection::kRtl);
++    ParagraphBuilderImpl builder(paragraph_style, fontCollection, get_unicode());
++    TextStyle text_style;
++    text_style.setFontFamilies({SkString("Roboto")});
++    text_style.setFontSize(20);
++    text_style.setColor(SK_ColorBLACK);
++    builder.pushStyle(text_style);
++    builder.addText(text, strlen(text));
++    builder.pop();
++    auto paragraph = builder.Build();
++    paragraph->layout(TestCanvasWidth);
++    paragraph->layout(paragraph->getMinIntrinsicWidth());
++    REPORTER_ASSERT(reporter, anyLineHasHyphen(paragraph.get()));
++
++    auto word = paragraph->getRectsForRange(0, 5, RectHeightStyle::kTight, RectWidthStyle::kTight);
++    auto hyphen = paragraph->getRectsForRange(5, 7, RectHeightStyle::kTight, RectWidthStyle::kTight);
++    REPORTER_ASSERT(reporter, word.size() == 1 && hyphen.size() == 1);
++    if (word.size() == 1 && hyphen.size() == 1) {
++        REPORTER_ASSERT(reporter, hyphen[0].rect.fLeft >= word[0].rect.fRight - EPSILON100,
++                        "hyphen at %g, word ends at %g", hyphen[0].rect.fLeft, word[0].rect.fRight);
++        REPORTER_ASSERT(reporter, hyphen[0].rect.width() > 0);
++    }
++}
++
+ UNIX_ONLY_TEST(SkParagraph_SoftHyphenAtEndOfParagraph, reporter) {
+     sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>(true);
+     SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)

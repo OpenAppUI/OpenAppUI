@@ -1,0 +1,62 @@
+# cargo-mutants configuration — mutation-testing carve-out.
+#
+# OWNER DECISION (mtc/exclusions): the model crate targets 100% mutation kill.
+# Exactly ONE mutant in the crate is a true EQUIVALENT mutant — it produces a
+# program that is behaviorally identical to the original on every reachable
+# input, so by definition no test can distinguish (and therefore kill) it.
+# Excluding an equivalent mutant is the legitimate use of this file: it is not a
+# scoring band-aid, because there is no behavioral signal for a test to satisfy.
+#
+# `exclude_re` is a list of regexes matched (as a substring search) against the
+# mutant names emitted by `cargo mutants --list`. The single regex below removes
+# EXACTLY the one equivalent mutant and nothing else; in particular every
+# sibling mutant in `on_inner_updated` stays in scope and is killed by the unit
+# suite (the reachable `from == to` branch at column 21:21, the `+ with -` at
+# 490:85, etc.). It is anchored on column `:85:` plus the `+ with *` mutation
+# text — the only mutant at that column with that operator — so it does not
+# drift when surrounding comments grow and does not accidentally widen.
+#
+# To audit the carve-out:
+#   cargo mutants --list -p openapp-model              # full mutant inventory
+#   cargo mutants --no-config --list -p openapp-model  # inventory WITHOUT this
+# The diff between the two is exactly the one mutant excluded here.
+
+exclude_re = [
+    # ── SortedCore::on_inner_updated — `inner_idx + 1` exclusion-range start ──
+    # Mutant: `replace + with *` on the `excl_start` argument of
+    # `stable_insert_pos_excluding(&indirection, inner_idx, inner_idx + 1, end)`
+    # (column 85). `inner_idx * 1 == inner_idx`, so the mutant lowers the pending
+    # exclusion range from `[inner_idx + 1, end)` to `[inner_idx, end)` — i.e. it
+    # *also* tries to exclude the CURRENT row `inner_idx` from the comparison
+    # slice.
+    #
+    # This is a TRUE EQUIVALENT MUTANT, proven (not asserted): the call site runs
+    # AFTER `self.indirection.borrow_mut().remove(from)` has already removed the
+    # slot holding `inner_idx`, so `inner_idx` is NOT a member of `indirection`
+    # when the search runs. `stable_insert_pos_excluding` filters `comp` by
+    # `is_pending(p) = excl_start <= p < excl_end` over members of `indirection`;
+    # the only element the mutated range adds is `inner_idx` itself, which is
+    # absent. Hence `comp`, the resolved `to`, the emitted Moved/Updated stream,
+    # and the final indirection are bit-for-bit identical for EVERY input. An
+    # exhaustive enumeration (n ∈ {2,3,4}, all value assignments, every update
+    # window — 121,984 cases) found zero divergence, and the original card's
+    # premise — that "a multi-row Updated witness where the pending range matters
+    # would close it" — is therefore unattainable: no such witness can exist,
+    # because the perturbed bound is masked by the prior `remove(from)`.
+    #
+    # The `+` is KEPT (not rewritten to a literal) so the code reads as the real
+    # half-open range bound `[inner_idx + 1, end)`; only the unkillable mutation
+    # of it is excluded. The companion `// EQUIVALENT-MUTANT` comment is mirrored
+    # at the source site.
+    ":85: replace \\+ with \\* in SortedCore<M>::on_inner_updated",
+]
+
+# OPERATIONAL NOTE (audit finding, 2026-06-10): run cargo-mutants with an
+# ISOLATED target dir, e.g.
+#   CARGO_TARGET_DIR=/tmp/mutants-target cargo mutants -p openapp-model ...
+# A shared `[build] target-dir` (user-level ~/.cargo/config.toml) is inherited
+# by cargo-mutants' scratch copies, so mutant builds poison the shared cache:
+# a later plain `cargo test` can execute a binary compiled from a MUTATED
+# scratch tree (observed: phantom failures with backtraces pointing into
+# /tmp/cargo-mutants-*). Mutation OUTCOMES are unaffected (cargo re-checks
+# freshness per phase); only subsequent non-mutants builds are at risk.

@@ -1,0 +1,49 @@
+[package]
+name          = "openapp-grid"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+description   = "The Grid Substrate (Phase 7.7): sparse 2D GridModel + painting-free grid engine (2D virtualization, selection algebra, frozen panes) below openapp-widgets."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+
+[features]
+__test-support = []
+
+[lib]
+# Default (src/lib.rs). Listed explicitly so subsequent phase-7.7 cards know
+# where to extend. The `engine` module root + `AxisMetrics` land with GR2
+# (p7-7-10); the window/frozen/selection engine tiers, the `edit`
+# `GridEditController` tier (GR3-a, p7-7-30), and GR4 `ReactiveCells` extend it in
+# the sibling cards. See docs/build/phase7.7/INDEX.md.
+
+# Engine + model tier production dependency surface. `openapp-geo` (Rect/Point
+# for `engine/window.rs`, p7-7-11) and `openapp-model` (GR1 merge records for
+# span resolution, p7-7-15; `CellAddr`/`CellValue`/`CellContent`/`SparseGridModel`
+# for the GR4 `model/reactive_cells.rs` registry + the GR3-a `engine/edit.rs`
+# controller, p7-7-30) + `openapp-signals` (`Signal`/`SignalScope`/`derived` for
+# GR4 `ReactiveCells` p7-7-16 and the GR3-a `editing_cell` SSOT p7-7-30) are the
+# live deps.
+[dependencies]
+openapp-geo     = { workspace = true }
+openapp-model   = { workspace = true, features = ["__runtime-internal"] }
+openapp-signals = { workspace = true }
+
+# The GR4 behavioral witnesses (`gr4_lazy_materialization_scale.rs`,
+# `gr4_reactive_recalc_minimal.rs`) drive `ReactiveCells` against the REAL signal
+# graph and read `SignalRuntime::signal_count()` — gated behind the
+# `__test-support` feature on openapp-signals — so the integration-test binaries
+# name openapp-model + openapp-signals directly.
+[dev-dependencies]
+openapp-grid = { path = ".", features = ["__test-support"] }
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+# Runtime behavioral tests share one thread, preserving signal affinity.
+openapp-test-worker = { workspace = true }
+syn = { workspace = true } # GR2 source witness scopes constructors to their actual impl.
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-model   = { workspace = true, features = ["__test-support"] }
+openapp-signals = { workspace = true, features = ["__test-support"] }
+
+[lints]
+workspace = true

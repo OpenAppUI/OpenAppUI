@@ -1,0 +1,134 @@
+name: setup-rust
+description: >-
+  Shared CI setup (Windows-port Wave 1 CI split; Linux legs added with the Linux-first
+  CI restructure): materialise the pinned toolchain from rust-toolchain.toml, restore the
+  cargo cache, optionally install cargo-nextest. On Linux it also installs the Skia link
+  packages and points skia-bindings at our own prebuilt Skia (skia-binaries release).
+inputs:
+  nextest:
+    description: "install cargo-nextest (the suite is tuned for process-per-test; see .config/nextest.toml)"
+    default: "true"
+  cache-target:
+    description: >-
+      also cache the target dir. The macOS jobs share one warmed target (a cold Skia build
+      happens once per key). Linux jobs turn it off: Skia comes prebuilt there, and seven
+      multi-GB Linux targets would evict each other from the repo's 10 GB cache.
+    default: "true"
+  xvfb:
+    description: >-
+      Linux only: install the display stack for tests and examples that open a real
+      window: Xvfb (X11), headless Weston (Wayland), the X11/Wayland/xkbcommon
+      libraries winit dlopens, and a cursor theme
+    default: "false"
+  free-disk:
+    description: "Linux only: delete unused preinstalled SDKs (~25 GB) before a full test build (headroom; the build itself is ~9 GB)"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Free runner disk (Linux)
+      if: runner.os == 'Linux' && inputs.free-disk == 'true'
+      shell: bash
+      run: |
+        df -h /
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+        df -h /
+
+    - name: Install Rust toolchain (rust-toolchain.toml)
+      shell: bash
+      run: |
+        rustup show
+        cargo --version
+        rustc --version
+
+    - name: Build into the workspace target dir (the one cached below)
+      # Pin the target dir to the one the `target` cache path below restores, so a
+      # target dir from any cargo config cannot redirect the build. CARGO_TARGET_DIR
+      # outranks every config (the windows job sets its own).
+      if: runner.os != 'Windows'
+      shell: bash
+      run: python3 "${GITHUB_ACTION_PATH}/export_target.py"
+
+    - name: Linux build settings (non-incremental, no debuginfo)
+      # Every test binary links Skia statically, so debuginfo dominates the target
+      # dir: the full `cargo nextest run --workspace` build measured 9 GB without
+      # it, and ran out of a 26 GB disk with line tables alone (2026-09-27).
+      # Assertion and panic messages keep their file:line (panic locations are
+      # compiled in regardless); only backtraces lose line numbers.
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        {
+          echo "CARGO_INCREMENTAL=0"
+          echo "CARGO_PROFILE_DEV_DEBUG=0"
+          echo "CARGO_PROFILE_TEST_DEBUG=0"
+          echo "CARGO_PROFILE_DEV_STRIP=debuginfo"
+          echo "CARGO_PROFILE_TEST_STRIP=debuginfo"
+        } >> "${GITHUB_ENV}"
+
+    - name: Linux packages (Skia link + from-source fallback, pinned fonts)
+      # Skia links libfontconfig/libfreetype; winit's X11/Wayland backends are
+      # dlopen'd, so no X11/Wayland -dev packages (docs/build/LINUX_BUILD.md).
+      # clang + ninja only matter if no prebuilt Skia matches and it builds from source.
+      # The font packages pin the host fonts the tests see (linux-port ldev-04 /
+      # L-R7): conf_win_system_font_manager_tripwire pins fontconfig's DejaVu Sans,
+      # and the face-comparing tests use the bundled Noto test faces instead.
+      # fonts-noto-cjk / fonts-noto-color-emoji complete the L-R7 set
+      # (openapp-text's font_fallback_multi_script shapes Han and Hangul through
+      # the host chain). hunspell-en-us is the dictionary openapp-platform-services'
+      # spellcheck tests consult. With the display stack: openbox, x11-utils and
+      # ripgrep run scripts/with_headless_x11.sh, xclip is the external clipboard
+      # client of openapp-platform's linux_clipboard, and mesa-vulkan-drivers
+      # (lavapipe) is the Vulkan device of openapp-paint's p0_metal_interop.
+      # The list matches docs/build/LINUX_BUILD.md "Local Linux tests".
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends \
+          pkg-config libfontconfig1-dev libfreetype-dev clang ninja-build \
+          fonts-dejavu-core fonts-liberation2 fonts-noto-core fonts-noto-mono \
+          fonts-noto-cjk fonts-noto-color-emoji hunspell-en-us \
+          ${{ inputs.xvfb == 'true' && 'xvfb xauth weston libxkbcommon0 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 libx11-xcb1 libwayland-client0 libwayland-cursor0 adwaita-icon-theme openbox x11-utils ripgrep xclip mesa-vulkan-drivers' || '' }}
+
+    - name: Prebuilt Skia from the skia-binaries release (Linux, macOS)
+      # docs/build/SKIA_BINARIES.md. skia-bindings' downloader sends no credentials, so
+      # `fetch` downloads the release assets over HTTPS (GH_TOKEN reads a private
+      # repository; the token goes to the GitHub API only) and exports a file:// URL.
+      # Fail here if qualification is missing: patched OpenApp bindings deliberately
+      # have no source fallback. The archive workflow must publish a valid key first.
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python3 scripts/skia_prebuilt.py fetch --repo "${GITHUB_REPOSITORY}" --github-env
+
+    - name: Cache cargo registry + target
+      if: inputs.cache-target == 'true'
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          ${{ env.CARGO_TARGET_DIR }}
+        key: ${{ env.OPENAPP_CACHE_PREFIX }}-${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
+        restore-keys: |
+          ${{ env.OPENAPP_CACHE_PREFIX }}-${{ runner.os }}-cargo-
+
+    - name: Cache cargo registry
+      if: inputs.cache-target != 'true'
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+        key: ${{ env.OPENAPP_CACHE_PREFIX }}-${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+        restore-keys: |
+          ${{ env.OPENAPP_CACHE_PREFIX }}-${{ runner.os }}-cargo-registry-
+
+    - name: Install cargo-nextest
+      if: inputs.nextest == 'true'
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-nextest

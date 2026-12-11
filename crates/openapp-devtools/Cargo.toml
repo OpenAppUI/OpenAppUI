@@ -1,0 +1,316 @@
+[package]
+name          = "openapp-devtools"
+description = "The OpenApp DevTools window: trace ring buffer, inspection panes and debug overlays. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# P4.16: DevTools subscriber + panes + overlays land here under
+# `--features devtools`.
+
+[dependencies]
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+openapp-env = { workspace = true }
+# Per P4.16 INDEX Q2: every dep below is `optional = true` + gated under
+# the `devtools` feature so release builds without `--features devtools`
+# do NOT pull these into the dep graph. The crate compiles to an empty
+# rlib (cfg-gated empty body) when the feature is off — that is the
+# Sub-deliverable E structural witness for symbol-absence.
+#
+# `openapp-trace` carries the `Subscriber` trait + the ungated `owned`
+# trace shape (`TraceRecord`/`OwnedFieldValue`/`TraceKind`) that
+# `DevToolsSubscriber` reuses. A5-23 / trace-deficiency T5: those owned
+# records moved to `openapp-trace`'s ungated `owned` module, so this
+# PRODUCTION (`--features devtools`) edge no longer enables the test-only
+# `testing` feature in a release binary. The `testing` surface
+# (`TestSubscriber`) is pulled in only by this crate's own dev-dependency
+# edge on `openapp-trace` (see `[dev-dependencies]` below).
+openapp-trace   = { workspace = true, optional = true }
+openapp-signals = { workspace = true, optional = true }
+openapp-geo     = { workspace = true, optional = true }
+# P4.26h Sub-deliverable E — `inner/window.rs` consumes
+# `openapp_platform::HotkeyError` for the `hotkey_registration_status`
+# accessor on `DevToolsWindowId` AND `openapp_platform::current_hotkey_service`
+# for the optional registration call inside `install_devtools`. Gated
+# under `devtools` so release builds without the feature do NOT pull
+# openapp-platform into the dep graph.
+openapp-platform = { workspace = true, optional = true }
+openapp-platform-services = { workspace = true, optional = true }
+openapp-async = { workspace = true, optional = true }
+
+# P4.27a Sub-deliverable D — `inner/window_widget.rs` builds the
+# `DevToolsRoot` placeholder Widget that hosts the second window. The
+# widget is a proper `impl Widget for DevToolsRoot` per the
+# Panes-as-Widgets MANDATE (card amendment 2026-05-19). Gated under
+# `devtools` so release builds without the feature do NOT pull
+# openapp-widget / openapp-widgets / openapp-style into the dep graph.
+#
+# No cycle: openapp-widget depends on openapp-devtools only as a
+# `[dev-dependencies]` entry (line 263 of `crates/openapp-widget/Cargo.toml`)
+# which does NOT propagate when openapp-widget is consumed by another
+# crate. The production cargo build graph stays acyclic.
+openapp-widget   = { workspace = true, optional = true }
+openapp-widgets  = { workspace = true, optional = true }
+openapp-style    = { workspace = true, optional = true }
+# phase6.5-devtools-scroll p6-5-02 — the scrollable EventLog / SignalBacktrace
+# panes back their VirtualList with an `openapp_model::VecModel<String>` ring→
+# model adapter (the formatted row string is the row payload; seeded once from
+# the pane's filtered projection, maintained INCREMENTALLY via `push`→Inserted /
+# `remove(0)`→Removed). Gated under the `widget-body` feature alongside the rest
+# of the widget-tree pane composition, so release builds without devtools do NOT
+# pull openapp-model into the dep graph.
+openapp-model    = { workspace = true, optional = true }
+# P4.27a Sub-deliverable D — `DevToolsRoot::paint` reads
+# `ctx.theme.background` (a `Paint`) and reaches `Paint::Solid` /
+# `Color::rgb` for the sentinel fallback. The dep is added under the
+# `devtools` feature so release builds without the feature do NOT link
+# `openapp-paint` through this crate (`openapp-widget` already pulls
+# `openapp-paint` transitively, so this entry only widens the named
+# import surface at this crate; the transitive graph is unchanged).
+openapp-paint    = { workspace = true, optional = true }
+# P4.27b — the three pane Widgets render text rows + headers via
+# `LaidOutParagraph::from_simple_string`. The dep is added under the
+# `widget-body` feature so release builds without devtools do NOT link
+# `openapp-text` through this crate.
+openapp-text     = { workspace = true, optional = true }
+# P4.7.7 — the ChromeJson file subscriber's background writer thread calls
+# `log::warn!` on a write/flush `io::Error` (§15.6 production `log` use — a
+# failed trace write logs + continues, never panics the inspected app).
+# Per CRATES.md Crate 0c "Dependencies" + ARCH §15.6 ("the framework already
+# depends on `log`"), `log` is a plain (un-gated) production dependency. It is
+# already in every sibling crate's graph workspace-wide, so the un-gated form
+# adds no new transitive crate — matching the L315 plain-dep documentation.
+log              = { workspace = true }
+
+[dev-dependencies]
+openapp-scene = { workspace = true, features = ["default", "skia"] } # Match workspace scene features reached by bundled catalogs.
+openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+# w6-12: syntax-level pin on the trace sink's redacted value boundary.
+syn = { workspace = true }
+# D-04: the Event Log export witness parses the exported document.
+serde_json = { workspace = true }
+# Explicit retained geometry/paint authority for standalone pane fixtures.
+openapp-widgets-testkit = { workspace = true, features = ["devtools"] }
+openapp-test-worker = { workspace = true }
+accesskit = { workspace = true }
+fs2 = { workspace = true }
+openapp-platform-services = { workspace = true, features = ["serde", "default", "fs-watch", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-model = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-text = { workspace = true, features = ["default", "skia", "spellcheck", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-layout = { workspace = true, features = ["default", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-i18n = { workspace = true, features = ["bidi", "default", "hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# Self-edge with `__test-support` enabled so this crate's own integration tests
+# reach the `__test-support`-gated seams (split-view/window `*_for_test`,
+# `structural_layout_for_test`) under `cargo test -p openapp-devtools`
+# (openapp-net idiom).
+openapp-devtools = { path = ".", features = ["__test-support"] }
+# 2026-08 *_for_test gating pass — the data-bearing goldens freeze the trace
+# clock via `openapp_trace::__freeze_clock_for_test`, now gated behind
+# `openapp-trace/__test-support`.
+openapp-trace = { workspace = true, features = ["testing", "__test-support"] }
+# Tests under `#[cfg(feature = "devtools")]` build against the same
+# optional surface above.
+#
+# P4.26a Sub-deliverable B/D — the two seam tests
+# (`tests/seam_install_devtools_registers_os_hotkey.rs` +
+# `tests/seam_open_devtools_window_returns_ok_in_real_runtime.rs`)
+# consume `openapp_platform::MockHotkeyService` /
+# `openapp_platform::headless::HeadlessHarness`. The `__test-support`
+# feature on openapp-platform activates the `MockHotkeyService` +
+# `HotkeyService` + `current_hotkey_service` surface (P4.26a §
+# Sub-deliverable B) and the `HeadlessHarness` + the
+# `open_window_request_count_for_test_support` accessor (Sub-deliverable
+# A). Dev-dep only — production devtools code never reaches
+# openapp-platform's __test-support surface.
+#
+# Pre-P4.26a `crates/openapp-devtools` had ZERO non-optional deps on
+# `openapp-platform`. The dev-dep here does not create a cycle:
+# `openapp-platform` does NOT depend on `openapp-devtools` (the
+# umbrella `openapp` is the one that pulls both).
+openapp-platform = { workspace = true, features = ["default", "skia", "__test-mock-os", "__test-support"] }
+# P4.26a Sub-deliverable D — the open-window-Ok seam test builds a
+# minimal `openapp_widget::WidgetApp` to bind a runtime. Per the card
+# spec § Binding contract #3, only Test 1
+# (`tests/phase4_devtools_window_opens.rs` at the workspace root) is
+# V-23 BINDING (consumes `counter::build_app`); Test 4 here uses a
+# minimal `text` widget app instead, avoiding a `counter` dev-dep that
+# would force `counter/devtools` activation workspace-wide and
+# conflict with `tests/phase4_devtools_e2e.rs:124`'s
+# `#[cfg(not(feature = "devtools"))]` factory-shape witness.
+openapp-widget   = { workspace = true, features = ["default", "hot-reload", "skia", "__test-support"] }
+openapp-widgets  = { workspace = true, features = ["default", "hot-reload", "skia", "spellcheck", "__test-support", "pdf"] }
+# C-10 (AMENDMENTS A4) — the leak-sentinel pane witness
+# (`tests/leak_sentinel_pane.rs`) primes + resets the debug leak sentinel via
+# `openapp_signals::leak_sentinel::{reset_for_test, site_table, ..}`. The
+# `reset_for_test` hook is gated behind `openapp-signals/__test-support`, so the
+# witness activates it here. Dev-dep only — never pulled into a release build;
+# the production `dep:openapp-signals` (line ~24, `devtools`-gated, no
+# __test-support) is unaffected.
+openapp-signals  = { workspace = true, features = ["__test-support"] }
+# P4.26n-a Sub-deliverable F — theme-cascade RED witnesses consume
+# `openapp_style::Theme` (`Theme::light()` / `Theme::dark()`) directly
+# so the test can pin the dark/light distinction the P4.27a DevTools
+# window MUST honor per the D9 BINDING. Dev-dep only.
+openapp-style    = { workspace = true, features = ["hot-reload", "__test-support"] }
+# P4.26f — property-based ring + query-object invariants
+# (`tests/p4_26f_property_invariants.rs`). Workspace-pinned at
+# `=1.6.0` (see workspace Cargo.toml dev-dep note) — bump only with
+# an MSRV bump. 8 `proptest!` blocks × 256 iterations each = ~2048
+# random cases per `cargo test`; failure-persistence directory lives
+# at `tests/proptest-regressions/` per the proptest convention.
+proptest         = { workspace = true }
+
+# P4.27a Sub-deliverable D — D9 BINDING PNG golden harness
+# (`tests/seam_d9_devtools_root_png_goldens.rs`). The harness uses
+# `openapp_paint::test_support::golden::assert_golden_with` to compare
+# the rasterized DevToolsRoot output under light + dark themes against
+# committed PNG goldens in `tests/goldens/`. Dev-dep only.
+openapp-paint    = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
+# `skia_safe::Surface` constructor + the `ImageInfo` shape the harness
+# needs. Dev-dep only — mirrors the workspace-root test crate's
+# pattern.
+skia-safe        = { workspace = true }
+# P4.INFRA2 — the P4.29 D9 PNG-golden ship-gate extensions
+# (`tests/seam_d9_devtools_root_png_goldens.rs`) encode the rasterized
+# `DevToolsRoot` surface to a PNG byte stream via `png::Encoder` so the
+# `region_contrast_ratio` + `assert_pixels_present_in_region` helpers
+# from `openapp_paint::test_support::{contrast, text_visibility}` (which
+# operate on PNG byte streams) can sample WCAG AA contrast on the status
+# line + tab strip regions. The P4.29 maker omitted this dev-dep
+# (test never compiled under blocker); P4.INFRA2 lands it as part of
+# the unblock. Same `0.17` version `openapp-paint` + `openapp-widgets`
+# already pin.
+png              = "0.17"
+
+[features]
+# P4.16 BINDING (INDEX Q2 RESOLUTION). The `devtools` feature is the
+# single gate. When ON, the optional sub-crate deps activate and the
+# `inner` module compiles. When OFF (release default), the crate
+# compiles to an empty rlib + no `openapp_devtools::*` symbols appear
+# in the binary. Sub-deliverable E's release-build symbol-absence
+# check is `scripts/release_symbol_gate.py`, a step of
+# `scripts/devtools_gate.py` (a cargo build is a gate step, not a test —
+# card w5-68; modelled on PLAN §8.5 #18 NSMenu pattern).
+devtools = [
+    "dep:openapp-trace",
+    "dep:openapp-signals",
+    "dep:openapp-geo",
+    "dep:openapp-platform",
+    "dep:openapp-async",
+]
+
+# P4.27a Sub-deliverable D — `widget-body` activates the `DevToolsRoot`
+# placeholder Widget body in `inner/window_widget.rs`. Kept separate
+# from `devtools` to break the circular feature dependency that would
+# otherwise form via `openapp-widget/devtools-test-support`:
+#
+#   openapp-devtools[devtools] → openapp-widget
+#   openapp-widget[devtools-test-support] → openapp-devtools[devtools]
+#
+# By isolating the openapp-widget dep behind a separate feature that
+# `openapp-widget/devtools-test-support` does NOT activate, the cycle
+# is broken. The umbrella `openapp` crate's `devtools` feature activates
+# BOTH `openapp-devtools/devtools` and `openapp-devtools/widget-body`,
+# so end-user `cargo run -p counter --features devtools` gets the full
+# DevToolsRoot Widget surface. The seam test
+# `crates/openapp-widget/tests/seam_runtime_polls_devtools_hotkey.rs`
+# (which gates on `devtools-test-support`) activates only the
+# `devtools` half — exactly enough to reach `take_hotkey_request` +
+# the `test_support` probe.
+#
+# Activates the widget-tree deps that `DevToolsRoot::paint` /
+# `__register_children` consume.
+widget-body = [
+    "dep:openapp-platform-services",
+    "devtools",
+    "dep:openapp-widget",
+    # du-01 — the DevTools inspection bridge (`openapp_widget::devtools_bridge`):
+    # request queue + snapshot cells drained/filled by `WidgetApp` per frame,
+    # the seam the DevTools panes drive the LIVE inspected window through.
+    "openapp-widget/devtools-bridge",
+    "dep:openapp-widgets",
+    # wasm compile-parity 2026-07-21: the widgets workspace spec is
+    # `default-features = false` now — re-enable the real paint raster +
+    # text shaper for the pane render paths.
+    "openapp-widgets/skia",
+    "dep:openapp-style",
+    "dep:openapp-paint",
+    "dep:openapp-text",
+    # phase6.5-devtools-scroll p6-5-02 — the EventLog / SignalBacktrace panes'
+    # ring→VecModel adapter (`openapp_model::VecModel<String>`) backing their
+    # scrollable VirtualList composition.
+    "dep:openapp-model",
+]
+
+# P4.26a — __test-support gate per Q18 (__test-support exemption per
+# `docs/build/README.md` §"Public API discipline"). Exposes the
+# `inner::window::test_support` module's poll-counter probe
+# (`install_hotkey_poll_probe` / `PollProbe::poll_count`) used by
+# `crates/openapp-widget/tests/seam_runtime_polls_devtools_hotkey.rs`
+# (Sub-deliverable C) to assert `Runtime::tick` polls
+# `take_hotkey_request` per frame.
+#
+# **Does NOT activate `devtools` transitively.** The probe module lives
+# inside the `inner` tree (gated on `devtools`); reaching it requires
+# BOTH `--features __test-support,devtools`. Decoupling the activation
+# preserves the workspace-wide default-features test bar (per the
+# P4.26a card § Pre-flight #5 + Acceptance criterion #3): when
+# `openapp-widget`'s dev-dep activates `openapp-devtools/__test-support`
+# unconditionally, the `devtools` feature stays OFF in `cargo test
+# --workspace` so the gated `inner` body never compiles. The
+# `seam_runtime_polls_devtools_hotkey.rs` consumer test is itself
+# gated `#![cfg(feature = "__test-support")]` AND
+# `#[cfg(feature = "devtools")]` is implicit via the `openapp_devtools::test_support`
+# import path resolving only when both features land — see the test
+# file's `#![cfg]` directive.
+# w5-68 — the canonical-record seam re-numbers span ids through
+# `openapp_trace::SpanId`'s __test-support ordinal constructor.
+__test-support = ["openapp-trace?/__test-support", "openapp-geo?/__test-support"]  # Was: also "dep:openapp-test-worker" (A1); geo: the fixture id door (A35)
+
+[lints]
+workspace = true
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true, features = ["NSView", "NSWindow", "NSResponder"] }
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+openapp-paint = { workspace = true, features = ["gpu-metal"] }
+
+# Card `w5-68`: the native inspector lifecycle probes (focus / move / z-order /
+# dialog) need the REAL process main thread, which libtest never gives a
+# `#[test]` (it spawns a thread per test, even at `--test-threads=1`). So they
+# are a harness-less target whose `main()` speaks nextest's `--list` protocol
+# (the `print_macos_smoke` pattern); no test spawns cargo to reach them.
+[[test]]
+name = "native_lifecycle"
+harness = false
+required-features = ["devtools", "widget-body"]
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+openapp-paint = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }

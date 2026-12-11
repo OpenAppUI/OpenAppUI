@@ -1,0 +1,36 @@
+[package]
+name = "openapp-civil"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The civil date/time family (CalendarDate, Time, DateTime, Weekday) and its one day arithmetic for OpenApp."
+
+[dependencies]
+# `CalendarDate::today()` reads the shared wall clock (`system_now`), so a
+# pinned test clock pins today too.
+openapp-clock = { workspace = true }
+# The family declares its memo equality (`MemoEq`).
+openapp-geo = { workspace = true }
+# Heat 2 / U6-1 c: `CalendarDate::today()` resolves the user's zone. Ruling:
+# `tz-system` (local-zone detection) is REOPENED here — it overturns w5-91 /
+# w5-116's "the framework reads no local zone". The other three are
+# openapp-i18n's set: the zone database is the system's zoneinfo, then a
+# BUNDLED IANA copy on every platform (heat-3 follow-up, owner 2026-10-21: an
+# unknown zone should be very unlikely — a container or sandbox without, or
+# with a partial, zoneinfo still resolves a named zone).
+jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-always"] }
+
+[features]
+default = []
+# `user_zone_for_test` — the thread-bound user-zone pin.
+__test-support = []
+
+[dev-dependencies]
+openapp-geo = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-civil = { path = ".", features = ["__test-support"] }
+openapp-clock = { workspace = true, features = ["__test-support"] }  # feature-world alignment for the shared semantic clock
+
+[lints]
+workspace = true

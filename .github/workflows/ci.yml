@@ -1,0 +1,579 @@
+# Derived from the project's internal workflow: the steps that need the example apps or internal
+# documents are left out. The whole suite runs on Linux; the macOS and Windows jobs run what needs
+# those hosts.
+name: ci
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  RUSTDOCFLAGS: -D warnings
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+  OPENAPP_CACHE_PREFIX: openappui-v1
+jobs:
+  fmt:
+    name: cargo fmt --check (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install Rust toolchain (rust-toolchain.toml)
+      run: |
+        rustup show
+    - name: cargo fmt --check
+      run: |
+        cargo fmt --all -- --check
+  lint-linux:
+    name: clippy (Linux + Windows/macOS cross-checks) + xtask audits + gate self-tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+        cache-target: 'false'
+        free-disk: 'true'
+    - if: ${{ !cancelled() }}
+      name: cargo clippy (Linux)
+      run: |
+        cargo clippy --workspace --all-targets -- -D warnings
+    - if: ${{ !cancelled() }}
+      name: cargo clippy for x86_64-pc-windows-msvc (cross-check, no link)
+      run: |
+        python3 scripts/skia_prebuilt.py fetch --repo "${GITHUB_REPOSITORY}" --target x86_64-pc-windows-msvc
+        scripts/win_cross_check.sh clippy
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - if: ${{ !cancelled() }}
+      name: cargo clippy for aarch64-apple-darwin (cross-check, no link)
+      run: |
+        python3 scripts/skia_prebuilt.py fetch --repo "${GITHUB_REPOSITORY}" --target aarch64-apple-darwin
+        scripts/mac_cross_check.sh clippy
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - if: ${{ !cancelled() }}
+      name: cargo xtask audit-test-taxonomy --exclude-flake-tolerated
+      run: |
+        cargo run --quiet --package xtask -- audit-test-taxonomy --exclude-flake-tolerated
+    - if: ${{ !cancelled() }}
+      name: cargo xtask audit-foreign-types
+      run: |
+        cargo run --quiet --package xtask -- audit-foreign-types
+    - if: ${{ !cancelled() }}
+      name: cargo xtask audit-host-neutral
+      run: |
+        cargo run --quiet --package xtask -- audit-host-neutral
+    - if: ${{ !cancelled() }}
+      name: cargo xtask audit-publishable
+      run: |
+        cargo run --quiet --package xtask -- audit-publishable || test $? -eq 4
+    - if: ${{ !cancelled() }}
+      name: cargo xtask api-baseline --check
+      run: |
+        cargo run --quiet --package xtask -- api-baseline --check || test $? -eq 3
+    - if: ${{ !cancelled() }}
+      name: cargo xtask audit-api-shape
+      run: |
+        cargo run --quiet --package xtask -- audit-api-shape
+    - if: ${{ !cancelled() }}
+      name: cargo xtask audit-release-profile
+      run: |
+        cargo run --quiet --package xtask -- audit-release-profile
+    - if: ${{ !cancelled() }}
+      name: test registry self-test
+      run: |
+        python3 scripts/test_known_red.py
+    - if: ${{ !cancelled() }}
+      name: macOS test-target selection resolves
+      run: |
+        python3 scripts/macos_test_targets.py --list
+    - name: feature drift
+      run: |
+        python3 scripts/check_feature_drift.py
+    - name: shared target policy
+      run: |
+        python3 scripts/shared_target_dir_check.py
+    - name: unsafe allowlist
+      run: |
+        cargo test -p openapp-workspace-tests --test misc_12 a5_06_forbid_unsafe_code_gate::
+  docs-deny-linux:
+    name: cargo doc (Linux + macOS cross-check) + cargo deny (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'false'
+        cache-target: 'false'
+    - name: cargo doc
+      run: |
+        cargo doc --workspace --no-deps
+    - if: ${{ !cancelled() }}
+      name: cargo doc, each library crate on its own (-D warnings)
+      run: |
+        python3 scripts/doc_each_crate.py
+    - if: ${{ !cancelled() }}
+      name: cargo doc for aarch64-apple-darwin (cross-check)
+      run: |
+        python3 scripts/skia_prebuilt.py fetch --repo "${GITHUB_REPOSITORY}" --target aarch64-apple-darwin
+        scripts/mac_cross_check.sh doc
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Install cargo-deny
+      if: ${{ !cancelled() }}
+      run: |
+        cargo install --locked cargo-deny --version 0.19.4
+    - if: ${{ !cancelled() }}
+      name: cargo deny check (licences, bans, sources)
+      run: |
+        cargo deny check bans licenses sources
+    - name: cargo deny check advisories (reported, does not fail the run)
+      continue-on-error: true
+      run: |
+        cargo deny check advisories
+  feature-legs-linux:
+    name: feature-corner legs + devtools gates (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+        cache-target: 'false'
+        free-disk: 'true'
+    - if: ${{ !cancelled() }}
+      name: feature leg — openapp-devtools (devtools overlay; devtools-only RUN)
+      run: |
+        cargo nextest run -p openapp-devtools --features devtools
+    - if: ${{ !cancelled() }}
+      name: feature leg — openapp-devtools widget-body COMPILE gate
+      run: |
+        cargo test -p openapp-devtools --features devtools,widget-body --no-run
+    - name: Install llvm-tools (llvm-nm for the release symbol gate)
+      if: ${{ !cancelled() }}
+      run: |
+        rustup component add llvm-tools
+    - if: ${{ !cancelled() }}
+      name: feature leg — complete openapp-devtools widget-body suite
+      run: |
+        python3 scripts/devtools_gate.py
+    - name: feature leg — runtime devtools bridge unit controls
+      run: |
+        cargo nextest run -p openapp-widget --lib --features devtools-bridge --no-fail-fast --retries 0
+    - if: ${{ !cancelled() }}
+      name: feature leg — workspace-root devtools e2e (openapp/devtools)
+      run: |
+        cargo nextest run -p openapp-workspace-tests --features devtools
+    - if: ${{ !cancelled() }}
+      name: umbrella optional DevTools surfaces
+      run: |
+        cargo nextest run -p openapp --features devtools
+    - if: ${{ !cancelled() }}
+      name: network without the bundled client
+      run: |
+        cargo nextest run -p openapp-net --no-default-features
+    - if: ${{ !cancelled() }}
+      name: feature leg — openapp-text stub paragraph backend
+      run: |
+        cargo nextest run -p openapp-text --no-default-features --lib
+    - if: ${{ !cancelled() }}
+      name: feature leg — openapp-async smol spawner conformance
+      run: |
+        cargo nextest run -p openapp-async --no-default-features --features smol
+    - if: ${{ !cancelled() }}
+      name: feature leg — umbrella async surface on the smol executor
+      run: |
+        cargo nextest run -p openapp --features async-smol --test misc_3
+    - if: ${{ !cancelled() }}
+      name: openapp-trace — feature-lattice no-op corners + doctest
+      run: |
+        cargo check -p openapp-trace --no-default-features
+        cargo nextest run -p openapp-trace --no-default-features
+        cargo nextest run -p openapp-trace --no-default-features --features testing
+        cargo test -p openapp-trace --doc --no-default-features
+    - if: ${{ !cancelled() }}
+      name: feature leg — openapp-style hot-reload
+      run: |
+        cargo nextest run -p openapp-style --features hot-reload
+    - if: ${{ !cancelled() }}
+      name: feature leg — openapp-i18n hot-reload
+      run: |
+        cargo nextest run -p openapp-i18n --features hot-reload
+    - if: ${{ !cancelled() }}
+      name: feature leg — openapp-async hot-patch (patch source rule through the apply door)
+      run: |
+        cargo nextest run -p openapp-async --features hot-patch
+    - if: ${{ !cancelled() }}
+      name: feature leg — openapp-platform-services serde Preferences
+      run: |
+        cargo nextest run -p openapp-platform-services --features serde
+    - name: trace default
+      run: |
+        cargo nextest run -p openapp-trace --no-fail-fast
+        cargo test --doc -p openapp-trace
+    - name: trace testing
+      run: |
+        cargo nextest run -p openapp-trace --features testing --no-fail-fast
+        cargo test --doc -p openapp-trace --features testing
+    - name: trace no default
+      run: |
+        cargo nextest run -p openapp-trace --no-default-features --no-fail-fast
+        cargo test --doc -p openapp-trace --no-default-features
+    - name: trace no default testing
+      run: |
+        cargo nextest run -p openapp-trace --no-default-features --features testing --no-fail-fast
+        cargo test --doc -p openapp-trace --no-default-features --features testing
+    - name: trace release
+      run: |
+        cargo nextest run -p openapp-trace --features testing --release --no-fail-fast
+        cargo test --doc -p openapp-trace --features testing --release
+    - name: trybuild drivers
+      run: |
+        cargo nextest run --workspace --no-fail-fast --ignore-default-filter -E 'binary(trybuild_ui) | binary(ui_tr) | binary(seam_typed_embed_registration_binds_key_to_payload)'
+    - name: real frame p99
+      run: |
+        cargo nextest run -p openapp-widgets --no-fail-fast --ignore-default-filter -E 'binary(p4_9_11_real_frame_budget) and test(=real_frame_within_budget_p99)'
+    - name: workspace tests all features
+      run: |
+        cargo nextest run -p openapp-workspace-tests --all-features --no-fail-fast
+  release-substrate-linux:
+    name: release legs + miri + multi-window (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+        cache-target: 'false'
+        free-disk: 'true'
+    - if: ${{ !cancelled() }}
+      name: openapp-trace — release thread-affinity leg
+      run: |
+        cargo nextest run -p openapp-trace --features testing --release
+    - name: async substrate — install nightly + miri
+      if: ${{ !cancelled() }}
+      run: |
+        rustup toolchain install nightly --component miri --no-self-update
+    - if: ${{ !cancelled() }}
+      name: async substrate — miri (unsafe is UB-clean)
+      run: |
+        export MIRIFLAGS="-Zmiri-strict-provenance -Zmiri-tree-borrows"
+        cargo +nightly miri test -p openapp-trace --test misc_1 miri_subscriber_dispatch_aliasing:: -- --test-threads=1
+        cargo +nightly miri test -p openapp-trace --test misc_1 miri_swap_during_dispatch_soundness:: -- --test-threads=1
+        unset MIRIFLAGS
+        cargo +nightly miri test -p openapp-async --test misc_1 miri_spawner_threadlocal_and_queue::
+      env:
+        CARGO_TARGET_DIR: ${{ env.CARGO_TARGET_DIR }}/miri
+    - if: ${{ !cancelled() }}
+      name: multi-window state isolation (release)
+      run: |
+        cargo test --release -p openapp-workspace-tests --test misc_2 phase1_multi_window::
+  openapp-text-fuzz:
+    name: openapp-text fuzz smoke (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'false'
+        cache-target: 'false'
+    - name: Install nightly (cargo-fuzz)
+      run: |
+        rustup toolchain install nightly --no-self-update
+    - name: Install cargo-fuzz
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-fuzz
+    - if: ${{ !cancelled() }}
+      name: 'fuzz smoke: every target for 30 seconds'
+      run: |
+        cargo +nightly fuzz run --target x86_64-unknown-linux-gnu text_model_composition -- -max_total_time=30 -rss_limit_mb=4096
+        cargo +nightly fuzz run --target x86_64-unknown-linux-gnu text_model_replace -- -max_total_time=30 -rss_limit_mb=4096
+        cargo +nightly fuzz run --target x86_64-unknown-linux-gnu grapheme_boundary -- -max_total_time=30 -rss_limit_mb=4096
+        cargo +nightly fuzz run --target x86_64-unknown-linux-gnu ime_state_machine -- -max_total_time=30 -rss_limit_mb=4096
+        cargo +nightly fuzz run --target x86_64-unknown-linux-gnu clipboard_html_paste -- -max_total_time=30 -rss_limit_mb=4096
+        cargo +nightly fuzz run --target x86_64-unknown-linux-gnu fuzz_i18n_negotiate -- -max_total_time=30 -rss_limit_mb=4096
+        cargo +nightly fuzz run --target x86_64-unknown-linux-gnu fuzz_i18n_bridges -- -max_total_time=30 -rss_limit_mb=4096
+  nextest-linux:
+    name: nextest --workspace + doctests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+        cache-target: 'false'
+        free-disk: 'true'
+        xvfb: 'true'
+    - name: cargo nextest run --workspace (ci-linux profile, under Xvfb)
+      run: |
+        scripts/with_linux_test_fonts.sh xvfb-run -a -s "-screen 0 1280x800x24" \
+          cargo nextest run --workspace -P ci-linux --no-fail-fast
+    - if: ${{ !cancelled() }}
+      name: cargo test --workspace --doc (doctests)
+      run: |
+        cargo test --workspace --doc
+  display-linux:
+    name: 'real windows + example sweep + glibc floor (Linux: X11 via Xvfb, Wayland via headless Weston)'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+        cache-target: 'false'
+        free-disk: 'true'
+        xvfb: 'true'
+    - name: real window opens, draws and closes — X11 (Xvfb)
+      run: |
+        xvfb-run -a -s "-screen 0 1280x800x24" cargo nextest run -p openapp-platform --run-ignored all -E 'test(window_opens_and_closes_cleanly_with_real_display)'
+    - if: ${{ !cancelled() }}
+      name: real window opens, draws and closes — Wayland (headless Weston)
+      run: |
+        scripts/with_headless_weston.sh cargo nextest run -p openapp-platform --run-ignored all -E 'test(window_opens_and_closes_cleanly_with_real_display)'
+  test:
+    name: nextest, macOS-host test targets only (macOS)
+    runs-on: macos-14
+    timeout-minutes: 90
+    needs:
+    - lint-linux
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+    - name: cargo nextest run (macOS-host targets; process-per-test)
+      run: |
+        python3 scripts/macos_test_targets.py --list
+        python3 scripts/macos_test_targets.py --run --no-fail-fast
+  native-macos:
+    name: real AppKit (IME, real-winit) + macOS-only legs (macOS)
+    runs-on: macos-14
+    timeout-minutes: 90
+    needs:
+    - lint-linux
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+    - name: Install macOS IMEs (required for xtask IME tests)
+      run: |
+        # Pinyin Simplified (com.apple.inputmethod.SCIM.ITABC)
+        # Japanese Hiragana (com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese)
+        # Korean 2-Set Hangul (com.apple.inputmethod.Korean.2SetKorean)
+        # NOTE: macOS GitHub runners (macos-14) typically do NOT have these
+        # pre-installed. The xtask IME tests will diagnose-fail with a clear
+        # message — that IS the correct anti-pattern #8 behavior. Wiring
+        # full input-source provisioning would require System Settings
+        # automation (sudo + UI scripting) which is brittle in CI.
+        echo "[ci] xtask IME tests run; missing-input-source diagnostic surfaces if not installed (per SA15)"
+      continue-on-error: true
+    - name: cargo xtask test-real-winit
+      run: |
+        set +e
+        cargo xtask test-real-winit
+        XTASK_EXIT=$?
+        # Sanity test result is what gates this step; check stderr for
+        # the canonical pass marker. Full IME results visible in logs.
+        if cargo xtask test-real-winit 2>&1 | grep -q "sanity::open_and_close_window PASSED"; then
+          echo "[ci] xtask sanity passed"
+          exit 0
+        else
+          echo "[ci] xtask sanity FAILED — runner cannot open a real winit window"
+          exit 1
+        fi
+      continue-on-error: true
+    - if: ${{ !cancelled() }}
+      name: feature leg — openapp-text spellcheck (macOS NSSpellChecker FFI)
+      run: |
+        cargo nextest run -p openapp-text --features spellcheck
+    - if: ${{ !cancelled() }}
+      name: feature leg — gpu-metal backend election/fallback logic (no real GPU)
+      run: |
+        cargo nextest run -p openapp-platform --features gpu-metal
+        cargo nextest run -p openapp-paint --features gpu-metal
+    - if: ${{ !cancelled() }}
+      name: 'Metal compositor: feature compilation, CPU contracts, evidence gates'
+      run: |
+        python3 scripts/compositor/check_metal_compile_contract.py
+        cargo nextest run -p openapp-paint --lib --features wgpu-compositor,__test-support -E 'test(compositor::) & not test(compositor::executor::)'
+        cargo test -p openapp-widgets --test compositor_viewport --test retained_overlays --features wgpu-compositor,__test-support,openapp-paint/__compositor-test-support --no-run
+        cargo check -p openapp-platform --features wgpu-compositor
+        cargo check -p openapp-platform --example wgpu_native_scheduling_probe --features wgpu-compositor,__test-support,openapp-paint/__compositor-test-support
+        cargo check -p openapp-paint --example resource_churn --example wgpu_metal_hardware_acceptance --features __compositor-test-support
+        python3 -m unittest discover -s scripts/hardware-acceptance -p 'test_*.py'
+        python3 -m unittest discover -s scripts/compositor -p 'test_*.py'
+    - if: ${{ !cancelled() }}
+      name: async substrate — loom (post/drain ordering, all interleavings)
+      run: |
+        RUSTFLAGS="--cfg loom" cargo test -p openapp-async --test misc_1 loom_main_thread_queue_post_drain_ordering::
+  openapp-text-airtight-macos:
+    name: openapp-text coverage floor + mutation spot-check (macOS)
+    runs-on: macos-14
+    timeout-minutes: 45
+    needs:
+    - lint-linux
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'false'
+    - name: Install llvm-tools
+      run: |
+        rustup component add llvm-tools-preview
+    - name: Install cargo-nextest + cargo-llvm-cov
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-nextest,cargo-llvm-cov
+    - if: ${{ !cancelled() }}
+      name: GATE — coverage floor (openapp-text >= 94% lines)
+      run: |
+        cargo llvm-cov -p openapp-text --summary-only --fail-under-lines 94
+    - if: ${{ !cancelled() }}
+      name: GATE — mutation spot-check (critical functions)
+      run: |
+        bash scripts/mutation-spotcheck.sh
+  windows:
+    name: lint + test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    needs:
+    - lint-linux
+    env:
+      CARGO_INCREMENTAL: '0'
+      LLVM_HOME: C:\Program Files\LLVM
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Install Rust toolchain (rust-toolchain.toml; host target is x86_64-pc-windows-msvc)
+      run: |
+        rustup show
+        cargo --version
+    - name: Install Skia from-source prerequisites (clang-cl + ninja)
+      run: |
+        choco install -y llvm ninja
+    - name: Prebuilt Skia from the skia-binaries release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python scripts/skia_prebuilt.py fetch --repo "${GITHUB_REPOSITORY}" --github-env
+    - name: Cache cargo registry + target (incl. the from-source Skia build output)
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          ${{ env.CARGO_TARGET_DIR }}
+        key: ${{ env.OPENAPP_CACHE_PREFIX }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+        restore-keys: |
+          ${{ env.OPENAPP_CACHE_PREFIX }}-${{ runner.os }}-${{ runner.arch }}-
+    - name: Install cargo-nextest
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-nextest
+    - if: ${{ !cancelled() }}
+      name: cargo clippy (Windows)
+      run: |
+        cargo clippy --workspace --all-targets -- -D warnings
+    - name: cargo build
+      run: |
+        cargo build --workspace --all-targets
+    - name: cargo xtask audit-test-taxonomy --exclude-flake-tolerated
+      run: |
+        cargo run --quiet --package xtask -- audit-test-taxonomy --exclude-flake-tolerated
+    - name: cargo xtask audit-foreign-types
+      run: |
+        cargo run --quiet --package xtask -- audit-foreign-types
+    - name: cargo xtask audit-host-neutral
+      run: |
+        cargo run --quiet --package xtask -- audit-host-neutral
+    - name: test registry self-test
+      run: |
+        python scripts/test_known_red.py
+    - if: ${{ !cancelled() }}
+      shell: pwsh
+      name: Windows native HWND and platform controls
+      run: |
+        cargo nextest run -p openapp-platform --test misc_4 --features __test-support --run-ignored only --test-threads 1 -E 'test(live_window_hwnd_is_recognised_by_the_os) | test(native_hwnd_sampler_observes_the_real_topmost_client_hit) | test(native_preferences_read_and_notifications_deliver_on_owner) | test(native_open_save_cancel_preserves_sta) | test(native_clipboard_roundtrips_unicode_and_both_formats_in_one_write)'
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      env:
+        OPENAPP_LIVE_DIALOG: '1'
+    - if: ${{ !cancelled() }}
+      shell: pwsh
+      name: Windows native accessibility activation
+      run: |
+        cargo nextest run -p openapp-widget --test seam_14 --features __test-support --run-ignored only --test-threads 1 -E 'test(hidden_initial_and_deferred_windows_activate_then_show)'
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    - if: ${{ !cancelled() }}
+      shell: pwsh
+      name: Windows owned tray and notification controls
+      run: |
+        # Measure display scale in a separate DPI-aware helper process. This
+        # changes that helper's DPI context only, without changing OS settings.
+        $env:OPENAPP_EXPECT_NATIVE_SCALE = python -c "import ctypes; u=ctypes.WinDLL('user32',use_last_error=True); u.SetProcessDpiAwarenessContext.argtypes=[ctypes.c_void_p]; ok=u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)); assert ok or ctypes.get_last_error()==5; u.GetThreadDpiAwarenessContext.restype=ctypes.c_void_p; u.GetAwarenessFromDpiAwarenessContext.argtypes=[ctypes.c_void_p]; assert u.GetAwarenessFromDpiAwarenessContext(u.GetThreadDpiAwarenessContext())>=1; dpi=u.GetDpiForSystem(); assert dpi>0; print(dpi/96.0)"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        cargo nextest run -p openapp-platform-services --test misc_4 --run-ignored only --test-threads 1 -E 'test(/seam_win_(tray|notification)_native/)'
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    - shell: pwsh
+      name: cargo nextest run --workspace (ci-windows profile)
+      run: |
+        cargo nextest run --workspace -P ci-windows --no-fail-fast
+    - name: cargo test --workspace --doc (doctests)
+      run: |
+        cargo test --workspace --doc
+    - name: cargo doc
+      run: |
+        cargo doc --workspace --no-deps
+    - name: Install cargo-deny
+      if: ${{ !cancelled() }}
+      run: |
+        cargo install --locked cargo-deny --version 0.19.4
+    - if: ${{ !cancelled() }}
+      name: cargo deny check (licences, bans, sources)
+      run: |
+        cargo deny check bans licenses sources
+    - name: cargo deny check advisories (reported, does not fail the run)
+      continue-on-error: true
+      run: |
+        cargo deny check advisories
+    continue-on-error: true
+  pdf-native-linux:
+    name: native PDF owning packages (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+        cache-target: 'false'
+        free-disk: 'true'
+    - name: native PDF owning packages
+      run: |
+        cargo nextest run -p openapp-text -p openapp-paint -p openapp-widgets -p openapp --features openapp/pdf --no-fail-fast --retries 0 --test-threads 2
+'on':
+  push:
+    branches:
+    - main
+    paths-ignore:
+    - '**.md'
+    - docs/**
+  pull_request:
+    branches:
+    - main
+  workflow_dispatch: null

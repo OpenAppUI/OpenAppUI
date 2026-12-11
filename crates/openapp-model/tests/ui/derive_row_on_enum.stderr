@@ -1,0 +1,5 @@
+error: #[derive(ModelRow)] requires a struct with named fields
+  --> tests/ui/derive_row_on_enum.rs:13:6
+   |
+13 | enum E {
+   |      ^

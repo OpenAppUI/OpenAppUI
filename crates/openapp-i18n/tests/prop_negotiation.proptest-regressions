@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b11572842112676352fb5701a043d32a0d7b3127b39a32461fbee67f83e63ae2 # shrinks to preferred = [Locale(LocaleRepr { tag: "en-AU", lang_len: 2, script: None, region: Some((3, 5)) })], available = [Locale(LocaleRepr { tag: "en-US", lang_len: 2, script: None, region: Some((3, 5)) }), Locale(LocaleRepr { tag: "en-GB", lang_len: 2, script: None, region: Some((3, 5)) })], default_some = false, default_pick = Locale(LocaleRepr { tag: "en", lang_len: 2, script: None, region: None })
+cc 0c79652e93421a523ac9728ae4026d17ecaf242cc3274f9acf57bf8445f323e2 # shrinks to preferred = [Locale(LocaleRepr { tag: "en", lang_len: 2, script: None, region: None })], available = [Locale(LocaleRepr { tag: "en", lang_len: 2, script: None, region: None }), Locale(LocaleRepr { tag: "en-x-private", lang_len: 2, script: None, region: None })], default_some = false, default_pick = Locale(LocaleRepr { tag: "en", lang_len: 2, script: None, region: None })

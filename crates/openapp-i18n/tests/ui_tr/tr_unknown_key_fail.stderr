@@ -1,0 +1,5 @@
+error: unknown i18n message id `welcome-misspelled` — no such message in the en-US bundle (i18n root: $DIR/tests/fixtures/i18n)
+  --> tests/ui_tr/tr_unknown_key_fail.rs:16:31
+   |
+16 |     let _ = openapp_i18n::tr!("welcome-misspelled", name = "Ada");
+   |                               ^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,129 @@
+OpenApp: remember the glyph CoreText gives each character (macOS).
+
+Ported unchanged to m158 from rust_skia_openapp/patches/coretext-glyph-memo-pinned.patch.
+HarfBuzz asks SkTypeface_Mac for one character at a time; the memo answers repeats
+without a CTFontGetGlyphsForCharacters call.
+
+diff --git a/src/ports/SkTypeface_mac_ct.cpp b/src/ports/SkTypeface_mac_ct.cpp
+index c1b40e0..e083411 100644
+--- a/src/ports/SkTypeface_mac_ct.cpp
++++ b/src/ports/SkTypeface_mac_ct.cpp
+@@ -63,7 +63,10 @@
+ #include <dlfcn.h>
+ #include <limits.h>
+ #include <string.h>
++#include <array>
++#include <bitset>
+ #include <memory>
++#include <unordered_map>
+ 
+ using namespace skia_private;
+ 
+@@ -1023,9 +1026,97 @@ void SkTypeface_Mac::onGetFontDescriptor(SkFontDescriptor* desc,
+     *isLocalStream = fIsFromStream;
+ }
+ 
++namespace {
++// OpenApp: the glyph CoreText gives a character in a typeface, remembered.
++//
++// HarfBuzz asks for one character at a time, for every character of a
++// paragraph, each time the paragraph is shaped. CTFontGetGlyphsForCharacters
++// costs far more per call than the lookup below, and text repeats the same
++// few hundred characters. The FreeType port keeps the same memory in its
++// typeface (SkCharToGlyphCache); here it is kept beside the typeface, by its
++// unique id, because this translation unit is rebuilt alone and the layout of
++// SkTypeface_Mac is shared with objects that are not.
++//
++// A typeface's id is never used again, and its font never changes, so an
++// entry can only be right. The tables start over when they grow past their
++// caps, which also drops the entries of typefaces that are gone. A face
++// costs about three kilobytes plus its characters outside the array.
++class CharToGlyphMemo {
++public:
++    // Fills `glyphs` and returns true when every character is remembered.
++    bool find(SkTypefaceID face, SkSpan<const SkUnichar> uni, SkSpan<SkGlyphID> glyphs) {
++        SkAutoMutexExclusive lock(fMutex);
++        auto known = fFaces.find(face);
++        if (known == fFaces.end()) {
++            return false;
++        }
++        const Face& memo = known->second;
++        for (size_t i = 0; i < uni.size(); ++i) {
++            const SkUnichar c = uni[i];
++            if (c >= 0 && c < kDirect) {
++                if (!memo.fDirectKnown[c]) {
++                    return false;
++                }
++                glyphs[i] = memo.fDirect[c];
++                continue;
++            }
++            auto glyph = memo.fOthers.find(c);
++            if (glyph == memo.fOthers.end()) {
++                return false;
++            }
++            glyphs[i] = glyph->second;
++        }
++        return true;
++    }
++
++    void remember(SkTypefaceID face, SkSpan<const SkUnichar> uni, SkSpan<const SkGlyphID> glyphs) {
++        SkAutoMutexExclusive lock(fMutex);
++        if (fFaces.size() >= kMaxFaces && fFaces.find(face) == fFaces.end()) {
++            fFaces.clear();
++        }
++        Face& memo = fFaces[face];
++        for (size_t i = 0; i < uni.size(); ++i) {
++            const SkUnichar c = uni[i];
++            if (c >= 0 && c < kDirect) {
++                memo.fDirect[c] = glyphs[i];
++                memo.fDirectKnown[c] = true;
++                continue;
++            }
++            if (memo.fOthers.size() >= kMaxOthersPerFace) {
++                memo.fOthers.clear();
++            }
++            memo.fOthers[c] = glyphs[i];
++        }
++    }
++
++private:
++    // The Latin, Greek and Cyrillic blocks are answered from an array;
++    // every other character from a table.
++    static constexpr SkUnichar kDirect = 0x530;
++    static constexpr size_t kMaxFaces = 256;
++    static constexpr size_t kMaxOthersPerFace = 4096;
++    struct Face {
++        std::array<SkGlyphID, kDirect> fDirect{};
++        std::bitset<kDirect> fDirectKnown;
++        std::unordered_map<SkUnichar, SkGlyphID> fOthers;
++    };
++    SkMutex fMutex;
++    std::unordered_map<SkTypefaceID, Face> fFaces;
++};
++
++CharToGlyphMemo& char_to_glyph_memo() {
++    static CharToGlyphMemo* memo = new CharToGlyphMemo;
++    return *memo;
++}
++}  // namespace
++
+ void SkTypeface_Mac::onCharsToGlyphs(SkSpan<const SkUnichar> uni, SkSpan<SkGlyphID> glyphs) const {
+     SkASSERT(uni.size() == glyphs.size());
+     const int count = SkToInt(uni.size());
++    // OpenApp: see CharToGlyphMemo.
++    if (count > 0 && char_to_glyph_memo().find(this->uniqueID(), uni, glyphs)) {
++        return;
++    }
+ 
+     // Undocumented behavior of CTFontGetGlyphsForCharacters with non-bmp code points:
+     // When a surrogate pair is detected, the glyph index used is the index of the high surrogate.
+@@ -1066,6 +1157,9 @@ void SkTypeface_Mac::onCharsToGlyphs(SkSpan<const SkUnichar> uni, SkSpan<SkGlyph
+     } else {
+         SkASSERT(glyphs.data() == macGlyphs);
+     }
++    if (count > 0) {
++        char_to_glyph_memo().remember(this->uniqueID(), uni, glyphs);
++    }
+ }
+ 
+ int SkTypeface_Mac::onCountGlyphs() const {

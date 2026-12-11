@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Fri, 4 Dec 2026 01:25:47 +0100
+Subject: [PATCH] [skparagraph] Empty paragraph with a height override matches
+ a text line
+
+computeEmptyMetrics scales the empty line box from the font's rounded
+height(), and the result is rounded again. With heightOverride and half
+leading, Helvetica Neue at 24 px and a 1.2 line height gave an empty
+paragraph 28 px and a line with text 29 px (28.8 exactly). The scaling
+now starts from the unrounded descent - ascent + leading.
+---
+ modules/skparagraph/src/ParagraphImpl.cpp     |  5 ++-
+ modules/skparagraph/tests/SkParagraphTest.cpp | 35 +++++++++++++++++++
+ 2 files changed, 39 insertions(+), 1 deletion(-)
+
+diff --git a/modules/skparagraph/src/ParagraphImpl.cpp b/modules/skparagraph/src/ParagraphImpl.cpp
+index c3bf184..5786d96 100644
+--- a/modules/skparagraph/src/ParagraphImpl.cpp
++++ b/modules/skparagraph/src/ParagraphImpl.cpp
+@@ -1244,7 +1244,10 @@ void ParagraphImpl::computeEmptyMetrics() {
+ 
+     if (!paragraphStyle().getStrutStyle().getForceStrutHeight() &&
+         textStyle.getHeightOverride()) {
+-        const auto intrinsicHeight = fEmptyMetrics.height();
++        // Unrounded: height() rounds, and the result is rounded again below, so the
++        // rounded value would put an empty line a pixel off a line with text.
++        const auto intrinsicHeight =
++                fEmptyMetrics.descent() - fEmptyMetrics.ascent() + fEmptyMetrics.leading();
+         const auto strutHeight = textStyle.getHeight() * textStyle.getFontSize();
+         // The override comes from textStyle, so its own half-leading flag decides the split;
+         // the strut style is applied to empty lines separately below
+diff --git a/modules/skparagraph/tests/SkParagraphTest.cpp b/modules/skparagraph/tests/SkParagraphTest.cpp
+index 49d3b22..2ba9ac6 100644
+--- a/modules/skparagraph/tests/SkParagraphTest.cpp
++++ b/modules/skparagraph/tests/SkParagraphTest.cpp
+@@ -9176,6 +9176,41 @@ UNIX_ONLY_TEST(SkParagraph_Empty_Paragraph_Metrics, reporter) {
+     REPORTER_ASSERT(reporter, !paragraph->getClosestGlyphClusterAt(10.0, 5.0, nullptr));
+ }
+ 
++UNIX_ONLY_TEST(SkParagraph_Empty_Paragraph_Height_Override, reporter) {
++    sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
++    SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)
++
++    // With a height override, an empty paragraph is one line box tall: the same
++    // height as a paragraph with one line of text in the same style.
++    auto height = [&](const char* text, SkScalar size, SkScalar multiplier, bool halfLeading) {
++        ParagraphStyle paragraph_style;
++        ParagraphBuilderImpl builder(paragraph_style, fontCollection, get_unicode());
++        TextStyle text_style;
++        text_style.setFontFamilies({SkString("Roboto")});
++        text_style.setFontSize(size);
++        text_style.setHeight(multiplier);
++        text_style.setHeightOverride(true);
++        text_style.setHalfLeading(halfLeading);
++        builder.pushStyle(text_style);
++        builder.addText(text, strlen(text));
++        builder.pop();
++        auto paragraph = builder.Build();
++        paragraph->layout(TestCanvasWidth);
++        return paragraph->getHeight();
++    };
++    for (SkScalar size = 10; size <= 40; size += 1) {
++        for (SkScalar multiplier : {1.0f, 1.2f, 1.5f}) {
++            for (bool halfLeading : {false, true}) {
++                REPORTER_ASSERT(reporter,
++                                height("", size, multiplier, halfLeading) ==
++                                        height("A", size, multiplier, halfLeading),
++                                "size %g, height %g, half leading %d",
++                                size, multiplier, halfLeading);
++            }
++        }
++    }
++}
++
+ UNIX_ONLY_TEST(SkParagraph_GlyphCluster_Ligature, reporter) {
+     sk_sp<ResourceFontCollection> fontCollection = sk_make_sp<ResourceFontCollection>();
+     SKIP_IF_FONTS_NOT_FOUND(reporter, fontCollection)

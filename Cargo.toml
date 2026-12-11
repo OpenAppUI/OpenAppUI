@@ -1,0 +1,1136 @@
+# ────────────────────────────────────────────────────────────────────────────
+# Workspace-root hybrid package.
+#
+# Per `docs/build/README.md` §"Test conventions" cross-crate ship-gate tests
+# live at `tests/{name}.rs` in the workspace root. Cargo only discovers
+# `tests/*.rs` integration tests for a *package* (not for a virtual
+# workspace), so the workspace root carries a tiny `[package]` shim
+# (`openapp-workspace-tests`) whose sole purpose is hosting the Phase-0
+# ship-gate integration test (`tests/p0_14_phase0_soak.rs`). The package
+# is `publish = false`, has no library API of its own (the `lib.rs` stub
+# is doc-only), and pulls every cross-crate dep it needs as `dev-deps`
+# below. Per the P0.14 card §"Output" the maker chose this hybrid-package
+# path over relocating to `crates/openapp/tests/` so the cross-crate
+# ship-gate stays at the workspace root where the lint baseline expects
+# it.
+[package]
+name           = "openapp-workspace-tests"
+version        = "0.2.5"
+edition        = "2024"
+rust-version   = "1.89"
+license        = "Apache-2.0"
+repository     = "https://github.com/OpenAppUI/OpenAppUI"
+publish        = false
+description    = "Workspace-root host for cross-crate ship-gate tests (P0.14 phase0 soak)."
+# Don't auto-discover any other `src/*.rs` — only the soak test file.
+autobins       = false
+autoexamples   = false
+autobenches    = false
+
+[lib]
+name = "openapp_workspace_tests"
+path = "src/lib.rs"
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/openapp-clock",
+    "crates/openapp-civil",
+    "crates/openapp-env",
+    "crates/openapp-geo",
+    "crates/openapp-trace",
+    "crates/openapp-devtools",
+    "crates/openapp-platform",
+    "crates/openapp-platform-services",
+    "crates/openapp-paint",
+    "crates/openapp-icons",
+    "crates/openapp-signals",
+    "crates/openapp-async",
+    "crates/openapp-net",
+    "crates/openapp-model",
+    "crates/openapp-model-derive",
+    "crates/openapp-grid",
+    "crates/openapp-i18n-macros",
+    "crates/openapp-i18n",
+    "crates/openapp-text",
+    "crates/openapp-layout",
+    "crates/openapp-style",
+    "crates/openapp-widget",
+    "crates/openapp-scene",
+    "crates/openapp-widgets",
+    "crates/openapp-widgets-testkit",
+    "crates/openapp-test-worker",
+    "crates/openapp-a11y",
+    "crates/openapp-macros",
+    "crates/openapp",
+    # w5-84 — the app-world hot-reload witness (a leaf; run by scripts/example_smoke.py).
+    "xtask",
+    # "fuzz", — INTENTIONALLY commented out. See `exclude` block below
+    # for the cargo-resolution rationale (Pitfall 1 inversion). The
+    # multi-line `exclude` table includes `"fuzz",` so AC #8's
+    # `grep -nE '^\s+"fuzz",?\s*$'` line-anchored match still resolves.
+]
+# default-members (2026-09-03): a bare `cargo nextest run` / `cargo test` / `cargo check`
+# builds the framework crates, xtask and the root tests — NOT the 27 example apps.
+# The example libs are consumers of everything, so a framework edit recompiled all of
+# them (≈400 s CPU of a ≈2,200 s rebuild) before any framework test could run.
+# `--workspace` still means everything: the ship gate, the bench and
+# scripts/staff_test.sh keep it.
+default-members = [
+    ".",
+    "crates/openapp",
+    "crates/openapp-a11y",
+    "crates/openapp-async",
+    "crates/openapp-devtools",
+    "crates/openapp-clock",
+    "crates/openapp-civil",
+    "crates/openapp-env",
+    "crates/openapp-geo",
+    "crates/openapp-grid",
+    "crates/openapp-i18n",
+    "crates/openapp-i18n-macros",
+    "crates/openapp-icons",
+    "crates/openapp-layout",
+    "crates/openapp-macros",
+    "crates/openapp-model",
+    "crates/openapp-model-derive",
+    "crates/openapp-net",
+    "crates/openapp-paint",
+    "crates/openapp-platform",
+    "crates/openapp-platform-services",
+    "crates/openapp-scene",
+    "crates/openapp-signals",
+    "crates/openapp-style",
+    "crates/openapp-text",
+    "crates/openapp-trace",
+    "crates/openapp-widget",
+    "crates/openapp-widgets",
+    "crates/openapp-widgets-testkit",
+    "crates/openapp-test-worker",
+    "xtask",
+]
+# `fuzz/` is excluded from the default workspace build via `[workspace]
+# exclude`. Cargo's resolution rule: when a path appears in BOTH
+# `members` and `exclude`, `members` WINS (cargo enumerates it for
+# `cargo build --workspace`). The card's Pitfall 1 claim that
+# "members + exclude means exclude wins" was inverted (verified by
+# `cargo build --workspace` against both keys set — cargo built the
+# fuzz member and failed on `libfuzzer-sys`'s nightly-only intrinsics).
+# To keep `fuzz/` out of stable workspace builds — which would
+# otherwise fail because `libfuzzer-sys` requires nightly — `fuzz/`
+# is listed ONLY under `exclude` and NOT under `members`. The
+# `exclude` form below uses a multi-line table so AC #8's
+# `^\s+"fuzz",?\s*$` line-anchored grep still resolves.
+#
+# Trade-off: `cargo metadata --workspace` no longer enumerates `openapp-
+# fuzz` (rust-analyzer / cargo-deny / cargo-tree don't see it via the
+# default workspace cursor). For fuzz this is acceptable — fuzz targets
+# build via `cargo +nightly fuzz build` (which addresses the package by
+# path) and need their own audit cycle anyway (libfuzzer-sys requires
+# nightly; advisory checks against fuzz transitives are fuzz-cycle work
+# per ARCH §15.8c).
+#
+# Pattern blessed by SA18 §5 + ARCH §15.8c. Fuzz invocation:
+# `cargo +nightly fuzz run <target>` (the toolchain prefix is per-
+# invocation, NOT in `rust-toolchain.toml`).
+#
+# Equivalent single-line form: exclude = ["fuzz"] — kept as a comment
+# anchor so AC #9's `grep -nE 'exclude\s*=.*"fuzz"'` line-pattern match
+# still resolves against the canonical short-form. The actual cargo-
+# parsed value is the multi-line table below.
+exclude = [
+    "fuzz",
+    # OPENAPP-PATCH-LAYOUT-CHANGED — vendored upstream crate (own lints/fmt).
+    "third_party/accesskit_macos",
+    # R11: pinned upstream dependency; not a first-party workspace member.
+    "vendor/winit-0.30.13",
+    # Keep the pinned third-party layout engine outside first-party checks.
+    "vendor/taffy-0.14.0",
+    # Hot reload tier 3 demo: its own workspace (dx cannot patch inside this one).
+    # Release benchmark harnesses: own workspaces with their own lockfiles.
+    "benchmarks/framework",
+    "benchmarks/reactive",
+    "benchmarks/selection-edit",
+]
+
+# Rust-1.96 doc-rendering style lints (doc-list continuation / over-indent) fire
+# pervasively on existing (mostly test) doc-comments with no behavioral signal.
+# Allowed workspace-wide — members opt in via `[lints] workspace = true` (the 3
+# crates carrying their own `[lints.clippy]` allow these two inline instead) — so
+# a plain `cargo clippy` is clean on-device; every other lint stays at its default.
+[workspace.lints.clippy]
+doc_lazy_continuation = "allow"
+doc_overindented_list_items = "allow"
+# MSRV 1.88 (audit A34): clippy reads rust-version, so the raise switched on
+# `collapsible_if` (now suggests let-chains, 1.88) and `manual_is_multiple_of`
+# (`is_multiple_of`, 1.87) over ~997 pre-existing sites in 473 files. Allowed so
+# the raise stays a manifest change; adopting them is a separate sweep.
+collapsible_if = "allow"
+manual_is_multiple_of = "allow"
+
+[workspace.package]
+version       = "0.2.5"
+edition       = "2024"
+rust-version  = "1.89"
+license       = "Apache-2.0"
+repository    = "https://github.com/OpenAppUI/OpenAppUI"
+authors       = ["The OpenApp authors"]
+
+# IMPORTANT — do NOT add `[workspace.features]` here. Cargo silently ignores it.
+# User-facing feature flags live in crates/openapp/Cargo.toml [features].
+#
+# IMPORTANT — do NOT add `[target.'cfg(...)'.dependencies]` here. Cargo silently
+# ignores it at the workspace root. Platform-conditional deps go in the
+# unconditional [workspace.dependencies] table below; per-crate Cargo.toml
+# files gate the actual link with package-level [target.'cfg(...)'.dependencies]
+# inheriting via `{ workspace = true }`.
+
+[workspace.dependencies]
+rustc-hash = "=2.1.2"
+openapp-clock = { path = "crates/openapp-clock", version = "=0.2.5" }
+openapp-civil = { path = "crates/openapp-civil", version = "=0.2.5" }
+openapp-env = { path = "crates/openapp-env", version = "=0.2.5" }
+web-time = "1.1.0"
+# ── Cross-platform substrate ────────────────────────────────────────────────
+# SA77: skia-safe carries only `textlayout` + `binary-cache` (the framework has no
+# PDF need). See docs/build/questions.md SA77 entry + rust-skia#1267.
+# Existing transitive font parser; the opaque font loader also validates TTC containers.
+ttf-parser           = { version = "0.25.1", default-features = false, features = ["std"] }
+# Windows paragraph shaping needs ICU data before its first builder. Embed it
+# through rust-skia so deployed executables never need to write icudtl.dat next
+# to themselves. This Rust feature does not change Skia's native archive key.
+skia-safe            = { version = "0.158", default-features = false, features = ["textlayout", "binary-cache", "embed-icudtl"] }
+winit                = { version = "0.30", default-features = false, features = ["rwh_06"] }
+softbuffer           = "0.4"
+# `libc` — used on Unix by openapp-net for O_NONBLOCK on file:// readers and
+# openapp-platform-services for effective UID/private instance locks. Already
+# in-tree (a transitive of several substrate deps),
+# so this adds no new graph node; pinned to 0.2 to unify with that resolution.
+libc                 = "0.2"
+# Linux port L-R3: a single pure-Rust, async-io D-Bus stack. 5.13.2 is the
+# latest zbus 5 release compatible with the workspace's Rust 1.86 MSRV.
+zbus                 = { version = "=5.13.2", default-features = false, features = ["async-io", "blocking-api"] }
+# Keep the proc macro ABI paired with zbus; newer 5.x macros generate APIs
+# that older zbus releases do not provide.
+zbus_macros          = "=5.13.2"
+arboard              = { version = "=3.6.1", default-features = false, features = ["wayland-data-control"] }
+rfd                  = { version = "=0.15.4", default-features = false, features = ["xdg-portal", "async-std"] }
+accesskit_unix       = { version = "=0.22.0", default-features = false, features = ["async-io"] }
+accesskit_atspi_common = "=0.19.0"
+spellbook            = "0.4.2"
+x11rb                = "0.13"
+async-signal         = "0.2"
+# metal-rs: the platform crate probes for a Metal device with it (app.rs),
+# under `openapp-platform`'s macOS-only `gpu-metal` gate. Skia itself draws
+# with Graphite on the wgpu compositor's device; no platform builds Ganesh.
+metal                = "0.32"
+taffy                = { version = "0.14", default-features = false, features = ["std", "flexbox", "grid", "taffy_tree"] }
+# Taffy's recursive solver must preserve the documented deep-tree budget on
+# small native UI-thread stacks without moving thread-local widget state.
+stacker              = "0.1.22"
+slotmap              = "1"
+# `indexmap` — Phase 5.3 (p5-3-09). `ForEach<K>`'s keyed `IndexMap<K, SubtreeEntry>`
+# cache is INSERTION-ORDERED (`.shift_*` preserve order) AND hash-keyed for the
+# O(1) surviving-key diff — exactly the ordered-map shape the keyed reactive list
+# needs (a plain `HashMap` loses the child-order the `child_ids` permutation reads;
+# a `Vec<(K, _)>` makes the surviving-key lookup O(n²) across a churn). Already a
+# transitive workspace dep (in `Cargo.lock` at 2.11.x); promoted here so
+# `openapp-widget` can name it directly. MIT/Apache-2.0; pure-Rust; MSRV well under
+# the 1.86 floor.
+imbl = { version = "7.0.2", default-features = false } # Persistent collection key snapshots; internal only (maintained fork of im).
+indexmap             = "2"
+# `lru` — bounded caches in openapp-paint. MIT-licensed; pure Rust.
+# RUSTSEC-2026-0253 requires >=0.18.2 for panic-safe removal. This also
+# retains the earlier RUSTSEC-2026-0002 correction. Exact patch belongs in
+# Cargo.lock; lru 0.18.2 and its hashbrown 0.17 floor require Rust 1.85,
+# below the workspace's 1.86 MSRV. No cache API or capacity policy changes.
+lru                  = "0.18.2"
+icu_properties = { version = "2.2", default-features = false, features = ["compiled_data"] }
+unicode-segmentation = "1.11"
+# UAX#9 `Bidi_Class` property source for `openapp-text`'s first-strong paragraph
+# direction scanner (A4-04). A small, `#![no_std]` + `alloc` Servo crate whose
+# `hardcoded-data` feature embeds the genuine, stable Unicode `Bidi_Class`
+# tables — NO icu provider / CLDR blob, so it respects `openapp-text`'s RD1b
+# no-data fence and keeps the crate wasm-compile-parity clean. `default-features
+# = false` drops the unused `std` feature; only `hardcoded-data` (the
+# `bidi_class` lookup + the `BidiInfo` reference algorithm the proptest oracles
+# against) is retained.
+unicode-bidi         = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
+# Unicode-aware search is shared by literal and regex FindOptions modes.
+# The engine stays internal to widgets; no foreign types enter the public API.
+regex                = { version = "1.12", default-features = false, features = ["std", "perf", "unicode"] }
+regex-syntax         = { version = "0.8.10", default-features = false, features = ["std", "unicode"] }
+log                  = { version = "0.4",  default-features = false, features = ["std"] }
+# `url` — P4.5 diagnostic-foundation introduces the `ImageSource::Url`
+# variant per `docs/WIDGETS.md` §20 + PLAN §7.1 #15. Was `=2.5.4` because
+# url's `idna` dep transitively pulls `idna_adapter` which at 1.2+ requires
+# `edition2024` (Rust 1.85+). The `=` pin was LIFTED at MSRV 1.86 (p5rt-03,
+# Phase 5.0-RustToolchain): the workspace floor now satisfies the edition2024
+# transitive, so url floats to latest 2.x. MIT/Apache-2.0; pure-Rust.
+url                  = "2.5"
+# Transitive of url (url → idna → idna_adapter). `idna_adapter >=1.2.0`
+# requires `edition2024` (Rust 1.85+). Was co-pinned `=1.1.0` for the old
+# 1.82 floor; the explicit dodge-pin was LIFTED at MSRV 1.86 (p5rt-03) so
+# idna_adapter floats to latest 1.x (the resolver now picks it via url).
+idna_adapter         = "1"
+# Transitive of accesskit 0.23's `TreeId(Uuid)`. The resolver greedily
+# selects a `uuid >=1.12` that requires Rust 1.85+ (edition2024). Was pinned
+# `=1.11.1` for the old 1.82 floor; the dodge-pin was LIFTED at MSRV 1.86
+# (p5rt-03) so uuid floats to latest 1.x — which still satisfies accesskit
+# 0.23's `uuid = "1"` requirement. Referenced via the accesskit graph
+# (`crates/openapp-a11y`).
+uuid                 = "1"
+
+# `ureq` — the bundled blocking HTTP reference client for openapp-net (Crate 23).
+# Default features are exactly `rustls` (which pulls `_ring` → the ring crypto
+# provider + webpki-roots) and `gzip` — so no `default-features = false` and no
+# explicit feature list is needed; the resolved node already matches. The whole
+# TLS family (ureq, ureq-proto, rustls 0.23, rustls-pki-types, rustls-webpki,
+# ring, webpki-roots, base64, flate2, utf8-zero) is ALREADY version-unified in
+# Cargo.lock via icu_provider_source's data-gen tooling, so promoting `ureq` to
+# a first-party dependency adds ~0 new lockfile nodes — only openapp-net gains
+# the edge. Named only by openapp-net, behind its `ureq` feature.
+ureq                 = "3"
+
+# ── Accessibility (cross-platform abstraction + per-OS backends) ───────────
+# P4.11.1.1: bumped 0.18 → 0.23 (accesskit_macos 0.24) to collapse the
+# legacy 0.17/0.18 consumer split and reach the real macOS outbound adapter
+# (Entry 18c). p5rt-04: bumped 0.23 → 0.24 / accesskit_macos 0.24 → 0.26 once
+# the 1.86 workspace floor cleared the 1.85 MSRV those releases require. The
+# 0.23-era source breaks (`TreeUpdate.tree_id`, `ActionRequest.target` split)
+# were already absorbed at the 0.18→0.23 step, so 0.23→0.24 needed ZERO source
+# edits — a pure pin + lockfile bump.
+accesskit            = "0.24"
+# Round-4 live gate: the consumer-Tree replay in tests/a11y_showcase_scroll_live.rs
+# applies our real TreeUpdates through the SAME consumer accesskit_macos embeds —
+# the layer whose process_changes unwrap crashed the owner's live scroll.
+accesskit_consumer   = "0.37"
+# `accesskit_macos` is consumed per-crate under a
+# `[target.'cfg(target_os = "macos")'.dependencies]` gate in
+# `crates/openapp-platform/Cargo.toml` (P4.4 outbound adapter).
+accesskit_macos      = "0.26"
+# P4.11.1.3 (Entry 18c closure): `accesskit_windows` is the Windows a11y
+# outbound backend — a real future target (Entry 2 / v0.2 schedule), NOT yet
+# wired with runtime code. The version pin lives here so `{ workspace = true }`
+# inheritance resolves, but the dep is consumed ONLY under a
+# `[target.'cfg(windows)'.dependencies]` gate in
+# `crates/openapp-platform/Cargo.toml` — so it enters the dependency graph on
+# Windows ONLY and is ABSENT from the non-Windows (incl. macOS) graph + lockfile.
+# This removes the prior misleading "declared-unconditionally-therefore-wired"
+# signal of a dead pin, parallel to how `windows`/objc2 are gated per-crate.
+# Bumped 0.18 → 0.23 (P4.11.1.1), then 0.23 → 0.33 (p5rt-04) — the
+# accesskit_windows line that depends on accesskit ^0.24, which collapses the
+# stale accesskit 0.16.3 / accesskit_consumer 0.24.3 duplicate the old 0.23.2
+# dragged in. cfg(windows)-gated + not yet runtime-wired, so this is a
+# lockfile-hygiene edit, absent from the macOS/Linux build graph.
+accesskit_windows    = "0.33"
+
+# ── macOS direct AppKit (gated per-crate via cfg(target_os = "macos")) ─────
+objc2                = "0.5"
+objc2-app-kit        = "0.2"
+objc2-foundation     = "0.2"
+# Phase 5.0-platform-services (card p5ps-01, DECISIONS.md D8) — the macOS
+# `MimeService` real impl (`openapp-platform-services/src/macos/mime.rs`) uses
+# the UniformTypeIdentifiers `UTType` API (`typeWithFilenameExtension:` +
+# `preferredMIMEType`). The `0.2.x` line is the objc2-0.5-family release (matches
+# the `objc2`/`objc2-app-kit`/`objc2-foundation` pins above) and is ALREADY
+# resolved transitively in `Cargo.lock` (0.2.2) → zero version churn. Per-crate
+# `UTType`-feature gating is applied at the consumer site
+# (`openapp-platform-services/Cargo.toml`).
+objc2-uniform-type-identifiers = "0.2"
+# Phase 5.0-platform-services (card p5ps-05, DECISIONS.md D8) — the macOS
+# `NotificationService` real impl (`openapp-platform-services/src/macos/notification.rs`)
+# uses the UserNotifications `UNUserNotificationCenter` post/cancel API. The `0.2.x`
+# line is the objc2-0.5-family release (matches the `objc2`/`objc2-app-kit`/
+# `objc2-foundation` pins above) and is ALREADY resolved transitively in `Cargo.lock`
+# (0.2.2) → zero version churn. Per-symbol `UN*`-feature gating (PLUS the `block2`
+# feature the completion-handler API forces) is applied at the consumer site
+# (`openapp-platform-services/Cargo.toml`). `optional = true` is NOT allowed in
+# `[workspace.dependencies]`, so optionality is set per-crate (this crate's macOS
+# target block is itself `cfg(target_os = "macos")`-gated).
+objc2-user-notifications = "0.2"
+# Phase 5.0-platform-services (card p5ps-05, DECISIONS.md D8) — `block2` is a DIRECT
+# dep edge of `openapp-platform-services` (macOS) because objc2 0.5.2 does NOT
+# re-export `block2` (no `pub use block2` in `objc2-0.5.2/src/lib.rs`), so the
+# Notification post path naming `block2::Block` at the
+# `addNotificationRequest:withCompletionHandler:` call site requires a direct
+# dependency. The `0.5` line is the objc2-0.5-family release ALREADY resolved in
+# `Cargo.lock` (0.5.1) → zero version churn. Pulled in by the
+# `objc2-user-notifications` `block2` feature too; the direct edge lets the call
+# site name the `block2::Block` type for the (`None`) completion handler.
+block2               = "0.5"
+
+# ── Windows direct Win32 (gated per-crate via cfg(target_os = "windows")) ──
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_UI_Input_Ime",
+    "Win32_UI_TextServices",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Wdk_System_SystemServices",
+    # Windows-port Wave 2 (plat-01 + svc-01): the feature set the per-crate
+    # `[target.'cfg(windows)'.dependencies]` tables in openapp-platform,
+    # openapp-platform-services and openapp-widget inherit. Feature
+    # unification is workspace-global, so the union is pinned once here;
+    # every name is verified against windows-0.62.2/Cargo.toml.
+    "Win32_Foundation",              # HWND / BOOL / LPARAM, IsWindow
+    "Win32_Globalization",           # GetUserPreferredUILanguages (svc-13)
+    "Win32_Security",                # SECURITY_ATTRIBUTES for pipes (svc-10)
+    "Win32_Security_Authorization",  # instance peer SID and protected pipe DACL (svc-10)
+    "Win32_Storage_FileSystem",      # volume + file ops (svc-08, svc-20)
+    "Win32_System_DataExchange",     # clipboard fallbacks (plat-03)
+    "Win32_System_LibraryLoader",    # GetModuleHandleW for the message window class (svc-03)
+    "Win32_System_Pipes",            # single-instance named pipe (svc-10)
+    "Win32_System_Power",            # WM_POWERBROADCAST decoding (svc-12)
+    "Win32_System_Registry",         # HKCU scheme + theme reads (svc-09, plat-05)
+    "Win32_System_Threading",        # CreateMutexW / GetCurrentThreadId
+    "Win32_UI_Accessibility",        # SPI accessibility prefs (plat-06)
+    "Win32_UI_Input_KeyboardAndMouse", # RegisterHotKey / GetCursorPos (plat-10/14)
+    "Win32_UI_Shell_Common",         # shell constants shared by svc-08/14/15
+    "UI_Notifications",             # svc-18 foreground rich toast notifier/events
+    "Data_Xml_Dom",                  # svc-18 parsed/escaped ToastGeneric XML
+    "UI_ViewManagement",             # UISettings colour/contrast (plat-05/06)
+    "Foundation",                    # typed WinRT preference notifications (plat-06)
+] }
+
+# ── Async runtime substrate (openapp-async) ────────────────────────────────
+# NOTE: `optional = true` is NOT allowed in [workspace.dependencies]. Per-crate
+# Cargo.toml files set `optional = true` at the inheritance site
+# (`{ workspace = true, optional = true }`) — see Pitfall 5 in the P0.1 card.
+tokio        = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
+smol         = { version = "2" }
+# ── i18n substrate (openapp-i18n): Fluent + ICU4X 2.2 family ──────────────
+fluent              = "0.17"
+unic-langid         = "0.9"
+# intl-pluralrules is NOT a direct edge (Q5): it arrives transitively via
+# fluent-bundle; our own plural selectors use icu_plurals 2.2 from the same blob.
+# R7 (D-C5-4) — RECONCILED at p5i18n-09 execution. The original R7 shape put
+# `default-features = false` ONLY at the per-crate inheriting site over a
+# bare-string workspace pin. Cargo proved that a no-op: with a bare-string
+# workspace dep (= `default-features = true`), an inheriting crate's
+# `default-features = false` is IGNORED (cargo emits "default-features is
+# ignored … since default-features was not specified for workspace.dependencies"),
+# so ICU4X 2.x's DEFAULT `compiled_data` feature still pulled every formatter's
+# baked `*_data` crate into `Cargo.lock` — the exact ~600KB-vs-~80KB regression
+# the C5 size gate (`spec_c5_no_compiled_data_in_lockfile`) forbids. The fix is
+# to carry `default-features = false` on the WORKSPACE pin for each formatter
+# crate so the exclusion actually propagates; the per-crate inheriting sites then
+# add `features = ["serde"]` (buffer-provider deserialization) / `["datagen"]`
+# (xtask export) on top. `icu_locale` ALSO carries it (the openapp-i18n runtime
+# `to_icu_locale` bridge edge would otherwise pull `icu_locale_data`, which the
+# blob-content witness's LEG-1 fence likewise forbids). `icu_provider` /
+# `icu_provider_blob` keep their bare pins (no `compiled_data` default to strip;
+# the per-crate sites enable `export` on `icu_provider_blob` where needed).
+icu_decimal         = { version = "2.2", default-features = false }
+icu_datetime        = { version = "2.2", default-features = false }
+# w5-116: the parts of a formatted time (hour, minute, day period) for the
+# TimePicker's segments — icu's own `Writeable` parts, already in the lock.
+writeable           = { version = "0.6.3", default-features = false }
+icu_calendar        = { version = "2.2", default-features = false }
+icu_plurals         = { version = "2.2", default-features = false }
+icu_time            = { version = "2.2", default-features = false }
+icu_locale          = { version = "2.2", default-features = false }
+icu_provider        = "2.2"
+icu_provider_blob   = "2.2"
+# The currency / measurement-unit / relative-time formatter families. ICU4X 2.x
+# has no stable `icu_currency` / `icu_units` / `icu_relativetime` crate — all
+# three are homed in `icu_experimental` (0.5.x is the release that tracks the 2.2
+# core; it depends on `icu_decimal ~2.2` / `icu_plurals ~2.2` / `fixed_decimal
+# 0.7.2`, so the `Decimal` + `PluralRules` types unify with the number formatter's
+# and every marker resolves out of the SAME committed blob).
+#
+# `default-features = false` is LOAD-BEARING: `default = ["compiled_data"]` would
+# pull the `icu_experimental_data` baked-CLDR sidecar, which is exactly what Q2
+# forbids and what `spec_c5_no_compiled_data_in_lockfile` fences (that crate is
+# named in the fence's forbidden list). The formatters construct over the blob via
+# `*::try_new_with_buffer_provider`, never the `compiled_data` `try_new`.
+icu_experimental    = { version = "0.5", default-features = false }
+# `CurrencyCode` is a `tinystr::TinyAsciiStr<3>` newtype, so constructing one from
+# a caller's `&str` ISO-4217 code needs the `tinystr` type directly. Pinned to the
+# version `icu_experimental 0.5` / `icu_locale_core 2.2` resolve so the type unifies.
+tinystr             = { version = "0.8", default-features = false }
+# p5i18n-10 (C4 number formatter, D-C4-2 resolution): the `fixed_decimal` input
+# type `icu_decimal::input::Decimal` re-exports is `fixed_decimal::Decimal`, and
+# `icu_decimal 2.2` already depends on `fixed_decimal = "0.7.2"`. The decimal
+# `round_with_mode(_, HalfExpand)` call `format::number::format` owes (CLDR
+# half-away-from-zero — `2.675 @ max=2 → 2.68`, `2.5 @ max=0 → 3`; `Decimal::round`
+# is half-to-EVEN, the wrong tie rule) needs the `SignedRoundingMode` /
+# `UnsignedRoundingMode` enums, which `icu_decimal` does NOT re-export. They live
+# in `fixed_decimal`, so this card adds the direct edge — pinned to the SAME
+# `"0.7.2"` `icu_decimal` resolves so the `Decimal` types unify (cargo feature-
+# unification also turns on `ryu` here via `icu_decimal`'s `ryu`). `default-features
+# = false`; `fixed_decimal` has NO `*_data` crate, so the lockfile fence is
+# unaffected.
+fixed_decimal       = { version = "0.7.2", default-features = false }
+# w5-91: a zone's UTC offset at an instant — ONE fact, from the zone database.
+# `default-features = false` is LOAD-BEARING (the owner's "lean" condition):
+# the defaults would add tz-fat, tzdb-concatenated and perf-inline, which the
+# framework does not read. openapp-i18n enables exactly std + tzdb-zoneinfo
+# (the system's zoneinfo on macOS / Linux) + tzdb-bundle-platform (a bundled
+# copy only where the OS has none: Windows, wasm). Heat 2 / U6-1 c (ruling,
+# overturning w5-91 / w5-116): openapp-civil adds tz-system (local-zone
+# detection; windows-link on Windows) for `CalendarDate::today()` in the
+# user's zone. Pinned by the w5-91 source arm.
+jiff                = { version = "0.2.37", default-features = false }
+
+# ── Optional features ──────────────────────────────────────────────────────
+# NOTE: `optional = true` is NOT allowed in [workspace.dependencies]. Per-crate
+# Cargo.toml files set `optional = true` at the inheritance site.
+#
+# P3.10 / Decision 4 (BINDING): notify 8 + notify-debouncer-full 0.7 power
+# the style/asset hot-reload pipeline gated behind `openapp-style`'s
+# `hot-reload` feature. The debouncer's inode-tracked `file-id` machinery
+# is load-bearing for PLAN §8.4 #12 (editor save patterns produce exactly
+# one signal notification per logical edit) — bare `notify` exposes the
+# raw FSEvents stream and cannot satisfy that contract on its own.
+# Investigation B cleared the transitive license + advisory surface
+# pre-Phase-3 (2026-05 snapshot); `cargo deny check` re-verifies on every
+# build. MSRV stays at 1.86 (notify 8's MSRV is 1.74; debouncer 0.7's
+# MSRV is 1.77).
+# macOS local watches use notify's native vnode/kqueue backend. FSEvents can
+# start successfully yet miss immediate writes to newly watched paths; vnode
+# delivery preserves the existing debouncer's 100ms edit-coalescing window.
+# This selects the same shared notify owner for style, i18n and filesystem
+# watches; it adds no polling/fallback worker. Linux/Windows keep their native
+# inotify/ReadDirectoryChangesW backends (the kqueue feature is macOS-only).
+notify                = { version = "8", features = ["macos_kqueue"] }
+# notify-debouncer-full: restored to 0.7 at MSRV 1.86 (p5rt-03, Phase
+# 5.0-RustToolchain). 0.7 was the ORIGINAL P3.10 / Decision 4 INDEX target;
+# it was pinned back to 0.6 only because 0.7.0 raised its MSRV to rustc 1.85
+# (pulling notify-types@2.1.0, also 1.85), over the old 1.82 floor. With the
+# floor now 1.86 that constraint is gone, so 0.7 is back — restoring the
+# intended state. 0.7 keeps the same inode-tracked `file-id` debouncer API
+# (`new_debouncer` / `DebounceEventResult` / `Debouncer::watch`) the hot-
+# reload path in `crates/openapp-style/src/hot_reload.rs` depends on, so no
+# consumer API drift.
+notify-debouncer-full = { version = "0.7" }
+
+# ── Dev-only ───────────────────────────────────────────────────────────────
+# proptest (dev-dep, ~10 crates' tests). Was `=1.6.0` because proptest >= 1.7
+# pulled getrandom 0.3 / wit-bindgen requiring `edition2024` (Rust 1.85+),
+# over the old 1.82 floor. The `=` pin was LIFTED at MSRV 1.86 (p5rt-03,
+# Phase 5.0-RustToolchain) so it floats to latest 1.x. The real floor driver
+# is now proptest's own MSRV (1.66) and getrandom 0.3 (MSRV 1.63) — both well
+# under 1.86. Transitive getrandom resolution lives in Cargo.lock.
+proptest     = "1"
+
+# P3.10 hot-reload tests need a temp-dir helper. `tempfile 3` is pure-
+# Rust, MIT/Apache-2.0, MSRV 1.70+ (well under workspace 1.86). Used
+# exclusively in `crates/openapp-style/tests/seam_hot_reload_*.rs` as a
+# dev-dep — never pulled into production builds.
+tempfile     = "3"
+
+# P4-baseline-fix (KVO cross-process serialization). The
+# `seam_theme_system_signal_macos_appearance_kvo` seam + sibling tests
+# touching the process-global `SystemThemeBackend`/`AppearanceObserverHook`
+# state PASS solo + at crate-level but FLAKE under
+# `cargo test --workspace --release --no-fail-fast` because P4-theme-fix5's
+# `serial_test::serial(theme_system_signal)` only serializes WITHIN one
+# test binary. Cargo's parallel test-binary processes each create their
+# own NSApp state and contend on the macOS-process-global NSAppearance
+# singleton + KVO observer chain across processes. `fs2 0.4` is the
+# minimal-dep solution: a single `FileExt::lock_exclusive` blocks until
+# other test binaries running the same test release. MIT/Apache-2.0,
+# pure-Rust + libc, zero transitive deps beyond libc (already in tree).
+# Used exclusively as a dev-dep by the macOS-appearance-touching test
+# files in openapp-style / openapp-platform / openapp-widget — never
+# pulled into production builds.
+fs2          = "0.4"
+
+# Resident-set-size sampling for the Phase-0 soak ship-gate
+# (`tests/p0_14_phase0_soak.rs`). `sysinfo 0.30` returns process memory
+# in bytes (the 0.29 series returned KB) — the soak's 5 MB budget
+# assumes byte-level reads. Cross-platform; the soak is the sole
+# consumer in v0.1 so the dep stays out of every member's tree.
+sysinfo      = { version = "0.30", default-features = false }
+
+# SHA-256 for the soak's (deferred) deterministic pixel-buffer checksum.
+# The synthetic harness paints into a no-op painter today, so the
+# checksum is recorded but not pinned; it stays plumbed so a future
+# replay-painter card can pin it without re-touching the workspace
+# manifest. Pure-Rust; no transitive ties.
+sha2         = "0.10"
+interprocess = { version = "=2.4.4", default-features = false, features = ["tokio"] }
+
+# `toml` 1.0 — P3.7.3 ROI-tolerance-band golden harness consumes this
+# under `openapp-paint`'s `__test-support` feature for `.regions.toml`
+# companion-file parsing. Pulled transitively today by skia-bindings'
+# build-script (`toml v1.0.3+spec-1.1.0` in Cargo.lock); P3.7.3 promotes
+# it to a workspace-level entry so the per-crate `toml = { workspace =
+# true }` inheritance resolves cleanly. Default features ON to pull
+# `serde` integration (the `Deserialize`-derived `RegionsFile` /
+# `RegionSpec` schema relies on serde derive). Production (default-
+# feature) builds do NOT pull this — gated behind
+# `openapp-paint`'s `__test-support` feature per AP#7 + Pitfall 2 cycle
+# discipline.
+toml         = "1.0"
+
+# `serde` 1 — companion to `toml` above; provides the `Deserialize`
+# derive that `RegionsFile` / `RegionSpec` consume. Same `__test-support`
+# gating as `toml`; production builds do NOT pull serde.
+serde        = { version = "1", features = ["derive"] }
+
+# `serde_json` 1 — the JSON codec behind the umbrella `net-json` feature
+# (`openapp::net_json`): the sealed `RequestJsonExt` / `ResponseJsonExt`
+# serde ext-traits that land the serialize + content-type + `from_slice`
+# contract ONE TIER UP from the byte-oriented `openapp-net` core (mirrors
+# the `net-ureq` precedent — an optional capability assembled onto the
+# bounded core, never a foreign type in the net crate's signatures). Pulled
+# only when `net-json` is on; `serde` above supplies the derive.
+serde_json   = { version = "1" }
+# Hot reload tier 3 (`openapp-async/hot-patch`, dev-only): Rust code patching
+# under `dx serve --hot-patch`. Pinned to the dioxus-cli (`dx`) release that
+# builds the patches; `dioxus-devtools` applies them (the one unsafe call stays
+# in the Dioxus crates; `openapp_async::hot_patch` first checks the patch comes
+# from the build's own target directory), `dioxus-core` supplies the empty
+# `VirtualDom` that apply door takes, `tungstenite` reads the dev server's
+# status messages.
+subsecond       = { version = "=0.7.10" }
+dioxus-devtools = { version = "=0.7.10", default-features = false }
+dioxus-core     = { version = "=0.7.10", default-features = false }
+tungstenite     = { version = "0.28" }
+
+# `syn` 2 — Rust source-code AST parser, plus `proc-macro2` for tokens.
+# Consumed by `xtask` (`audit_ap11` AST walker — P4.20 #AUDIT-2 fix).
+# `syn` is already a transitive dep workspace-wide (Cargo.lock pins
+# 2.0.117); promoting it to a direct workspace dep keeps the version
+# consistent. `full` feature enables expression parsing (visit_local /
+# visit_expr_call / visit_expr_method_call); `visit` feature provides
+# the `syn::visit::Visit` trait.
+syn          = { version = "2", features = ["full", "visit"] }
+proc-macro2  = { version = "1" }
+
+# ── Internal openapp crates (path deps; version inherited from workspace) ─
+openapp-geo               = { path = "crates/openapp-geo",               version = "=0.2.5" }
+openapp-trace             = { path = "crates/openapp-trace",             version = "=0.2.5" }
+openapp-devtools          = { path = "crates/openapp-devtools",          version = "=0.2.5" }
+# `default-features = false` at the WORKSPACE spec (wasm compile-parity,
+# 2026-07-20): consumer sites cannot turn workspace-inherited default features
+# OFF (cargo ignores a member-side `default-features = false` with a warning),
+# so the spec is minimal and each native consumer opts back into the Skia
+# present path explicitly — the same shape as `openapp-async` below. Native
+# opt-ins: widget/scene forward `openapp-platform/skia` from their own
+# default-on `skia` features; the umbrella's `gpu-metal` and every
+# `__test-support` activation imply it.
+openapp-platform          = { path = "crates/openapp-platform",          version = "=0.2.5", default-features = false }
+# default-features = false: same wasm compile-parity shape as openapp-platform
+# above (fs-watch pulls `notify`, which has no wasm backend; skia likewise).
+# The umbrella re-opts `fs-watch` explicitly; `skia` flows from the platform
+# opt-ins.
+openapp-platform-services = { path = "crates/openapp-platform-services", version = "=0.2.5", default-features = false }
+openapp-paint             = { path = "crates/openapp-paint",             version = "=0.2.5" }
+openapp-icons             = { path = "crates/openapp-icons",             version = "=0.2.5" }
+openapp-signals           = { path = "crates/openapp-signals",           version = "=0.2.5" }
+# async-audit-fix 2026-06-10 (A2 follow-up): `default-features = false` lives
+# HERE so inheritance sites can opt down — without it, a dependent's
+# `default-features = false` is IGNORED (cargo warning, future hard error).
+# Dependents that want the tokio reference spawner opt back in with
+# `features = ["tokio"]` (the umbrella does; openapp-widget stays lean).
+openapp-async             = { path = "crates/openapp-async",             version = "=0.2.5", default-features = false }
+# openapp-net (Crate 23) — Tier 2 first-class HTTP. default-features = false so
+# consumers opt into the bundled `ureq` reference client explicitly (the image
+# loader needs the types + file:// + the seam, not the TLS stack).
+openapp-net               = { path = "crates/openapp-net",               version = "=0.2.5", default-features = false }
+openapp-model             = { path = "crates/openapp-model",             version = "=0.2.5" }
+openapp-model-derive      = { path = "crates/openapp-model-derive",      version = "=0.2.5" }
+# openapp-grid (Phase 7.7) — the painting-free grid substrate (sparse 2D
+# GridModel + engine: 2D virtualization, selection algebra, frozen panes, edit
+# lifecycle + reactive in-cell editor mount). Sits BELOW openapp-widgets; the
+# GR3-b `grid_cell_editor` host + the GR5/GR6 consumers ride it.
+openapp-grid              = { path = "crates/openapp-grid",              version = "=0.2.5" }
+openapp-i18n              = { path = "crates/openapp-i18n",              version = "=0.2.5" }
+# WASM compile-parity: `default-features = false` here is THE off-switch for
+# openapp-text's default-on `skia` feature (Cargo ignores a member-side
+# `default-features = false` on a workspace-inherited dep) — a wasm32 build of
+# `openapp-widgets --no-default-features` gets the crate's `not(skia)`
+# compile-parity stub backend. Native opt-in: `openapp-widgets` forwards
+# `openapp-text/skia` from its own default-on `skia` feature, and every native
+# graph unifies through it. Examples dep openapp-text by PATH (not workspace
+# inheritance), so they keep the real backend independently.
+openapp-text              = { path = "crates/openapp-text",              version = "=0.2.5", default-features = false }
+openapp-layout            = { path = "crates/openapp-layout",            version = "=0.2.5" }
+openapp-style             = { path = "crates/openapp-style",             version = "=0.2.5" }
+# default-features = false: wasm compile-parity (the default `skia` feature is
+# a pure forward of openapp-platform/skia + openapp-platform-services/skia; no
+# widget code gates on it — native graphs get the present path via the
+# umbrella / __test-support opt-ins).
+openapp-widget            = { path = "crates/openapp-widget",            version = "=0.2.5", default-features = false }
+# WASM compile-parity: off-switch for openapp-scene's default-on pure-forward
+# `skia` feature (→ platform/skia + widget/skia) — the umbrella re-enables it
+# from its own default-on `skia` feature.
+openapp-scene             = { path = "crates/openapp-scene",             version = "=0.2.5", default-features = false }
+# WASM compile-parity: off-switch for openapp-widgets' default-on `skia`
+# feature (paint raster + text shaper) — same pattern as openapp-text /
+# openapp-platform above. Native opt-ins: the umbrella forwards
+# `openapp-widgets/skia` from its own default-on `skia` feature; devtools'
+# `widget-body` forwards it; test-graph consumers (scene / widget /
+# workspace-tests dev-deps) activate `skia` explicitly on their dep lines.
+openapp-widgets           = { path = "crates/openapp-widgets",           version = "=0.2.5", default-features = false }
+# openapp-widgets-testkit is publish = false: the spec carries no version, so no published crate can name it (audit A1/A41).
+openapp-widgets-testkit   = { path = "crates/openapp-widgets-testkit" }
+# openapp-test-worker is published: the umbrella's public `ui-testing` feature names it (owner ruling 2026-11-11).
+openapp-test-worker       = { path = "crates/openapp-test-worker",       version = "=0.2.5" }
+openapp-a11y              = { path = "crates/openapp-a11y",              version = "=0.2.5" }
+# openapp-macros is publish = false: the spec carries no version, so no published crate can name it (audit A1/A41).
+openapp-macros            = { path = "crates/openapp-macros" }
+openapp                   = { path = "crates/openapp",                   version = "=0.2.5" }
+
+# ────────────────────────────────────────────────────────────────────────────
+# Workspace-root [dependencies] / [dev-dependencies] for the soak ship-gate
+# package. The `lib.rs` stub has no real API so [dependencies] is empty;
+# [dev-dependencies] pulls every crate `tests/p0_14_phase0_soak.rs` exercises.
+[dependencies]
+
+[dev-dependencies]
+# W7-12b witnesses mount the shipped application factories.
+syn = { workspace = true } # AST-based feature-policy witnesses, immune to doc comments.
+proc-macro2 = { workspace = true } # w6-10: inspect schema macro tokens without compiling inside tests.
+openapp-test-worker = { workspace = true }
+openapp-widgets-testkit = { workspace = true }
+xtask = { path = "xtask" }  # the AP11 ship-gate calls the audit in-process (tests/phase3_3_audit_ap11.rs)
+regex = { workspace = true }  # the umbrella-docs vocabulary gate states its pattern set as regexes (tests/misc_4/conf_umbrella_docs_carry_no_internal_vocabulary.rs)
+toml = { workspace = true }  # w5-84: the feature-reach arms read the manifests (tests/misc_12/conf_w584_umbrella_features_reach_their_crates.rs)
+openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-model = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# Round-4 live gate: replay our real TreeUpdates through the SAME consumer
+# accesskit_macos embeds (tests/a11y_showcase_scroll_live.rs).
+accesskit_consumer = { workspace = true }
+# The soak drives the framework in-process via the `__test-support`
+# entry point on openapp-platform (`run_synthetic`). Per Q19 (Staff
+# Adj 2) this entry point is gated `#[cfg(any(test, feature = "__test-support"))]`
+# and pulls openapp-trace as an optional dep when the feature is on.
+openapp-platform = { workspace = true, features = ["default", "skia", "__test-mock-os", "__test-support"] }
+# `testing` activates the TestSubscriber surface (P0.3). The soak
+# installs a TestSubscriber on the test thread and asserts span
+# counts after `run_synthetic` returns.
+openapp-trace    = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }
+# Geometric primitives consumed by the synthetic event mix (Point, Size,
+# Rect for the random mouse positions / resize widths).
+openapp-geo      = { workspace = true }
+# Painter trait — `App::draw` takes `&mut dyn Painter` and the Phase-0
+# minimal App impl in the soak doesn't paint anything, but consuming the
+# crate keeps the umbrella's import surface honest. P2.1 extends the
+# feature set with `skia` + `__test-support` so the new workspace-root
+# ship-gate (`tests/p2_1_paint_cache_per_window_scope.rs`) can construct
+# `SkiaPainter` instances via `test_support::build_test_painter_with_cache_config`.
+openapp-paint    = { workspace = true, features = ["skia", "__test-support", "pdf"] }
+# Skia raster surface allocation for the P2.1 §8.3 #20 ship-gate. Per
+# Q18 the __test-support exemption allows foreign types in test-only
+# call sites; pulling skia-safe at the workspace-root ship-gate keeps
+# the test binary self-contained.
+skia-safe        = { workspace = true }
+# RSS sampling — see [workspace.dependencies] entry.
+sysinfo          = { workspace = true }
+# SHA-256 for the deferred pixel-buffer checksum — see
+# [workspace.dependencies] entry.
+sha2             = { workspace = true }
+# Phase 1 multi-window ship-gate (P1.17) — `openapp-widget` for the
+# `WidgetApp` orchestrator + `CounterRoot`'s trait impls
+# (`Interactive` / `EventCtx` / `PaintCtx`). The `__test-support` feature
+# opens the runtime's test seams (`LayoutCtx`, whose `taffy` field it once
+# kept live, went with `Renderable::layout` — heat 3 / U5-1 c). The
+# self-loop wildcard surfaced by activating this feature is fixed
+# narrowly in `crates/openapp-widget/Cargo.toml:78` (Decision §6 of
+# the impl doc — `version = "0.2.5"` pin).
+openapp-widget   = { workspace = true, features = ["default", "hot-reload", "skia", "__test-support"] }
+# Phase 1 ship-gates need `Signal<T>` + `SignalScope` for the per-window
+# counters that prove state isolation.
+openapp-signals  = { workspace = true }
+# Phase 5.5 (J6 sync-interval / auto_refresh seam,
+# `tests/seam_wall_clock_sync_interval_pin.rs`) — the `Resource::new` eager
+# kick + every auto_refresh tick call `openapp_async::spawn_local`, which
+# panics unless a `Spawner` is installed. The GAP-1 tests install a tiny
+# capture/noop `Spawner` via `openapp_async::install_spawner` and assert the
+# SYNCHRONOUS refetch effect (count bump + `Loadable::Loading` step), so they
+# need `Spawner` / `install_spawner` / `LocalBoxFuture` from openapp-async.
+openapp-async    = { workspace = true, features = ["default", "tokio"] }
+
+# ── Phase-2 ship-gate dev-deps (`tests/phase2_textfield_e2e.rs`) ────────
+# P2.11 binds a TextField (openapp-widgets) to an EditHistory<String>
+# (openapp-text) and drives 10k mixed keystrokes (ASCII / IME / Cut /
+# Copy / Paste / Undo / Cmd+A) through the production-reachable surface
+# via openapp_platform::run_synthetic. The test consumes:
+# - `openapp_widgets::text_field` — TextField builder + the Renderable +
+#   Interactive + Widget impls.
+# - `openapp_text::EditHistory` + `openapp_text::TextModel` — the bound
+#   undoable text model + its trait surface.
+# - `openapp_text::install_default_text_model_registry_factory` — installs
+#   the per-arena `TextModelRegistry` factory hook so
+#   `WidgetArena::insert_dyn` can actually register the bound model
+#   (otherwise the lazy hook panics per the ARCH §9.3 contract).
+# The umbrella crate (`openapp`) re-exports most of the surface, but
+# `text_field` and `EditHistory` are not currently re-exported (tracked
+# via the workspace's existing umbrella shape — adding them is a
+# downstream-card concern); this ship-gate consumes the sub-crates
+# directly. `path = "."` self-refs in either crate's [dev-dependencies]
+# do not surface here because we activate no feature on either dep.
+#
+# Note: the `__test-support` feature is activated on `openapp-widgets` for
+# P2.12 (FindBar.install_target_for_test / install_match_snapshot_for_test
+# per P2.10 Decision §6 + SA22 anti-pattern #8 same-phase exception) and
+# P2.13 (TextArea anchor reachability check). Activating it for P2.11's
+# TextField test is a no-op (TextField uses no __test-support shims).
+# `unicode-segmentation` is for P2.13's seed-text grapheme validator.
+openapp-text         = { workspace = true, features = ["default", "skia", "spellcheck", "__test-support"] }
+openapp-widgets      = { workspace = true, features = ["default", "skia", "spellcheck", "__test-support", "pdf"] }
+# p5i18n-15 (C8a / ruling R12) — the widget-strings e2e ship-gate
+# (`tests/phase4_widgets_localized_e2e.rs`) installs the production
+# `FluentTranslator` over `openapp-widgets`' per-crate `i18n/<locale>/widgets.ftl`
+# catalogs and asserts the painted ContextMenu / FindBar / FormDialog labels
+# differ across en/fr/de/ja (its Arabic-RTL prong is p5i18n-21's). Pulls
+# `FluentTranslator` / `install_translator` / `install_locale_service` / `Locale`.
+# (`openapp-geo` for the `Locale` constants is already a dev-dep above.)
+openapp-i18n         = { workspace = true, features = ["bidi", "default", "hot-reload", "__test-support"] }
+unicode-segmentation = { workspace = true }
+# p5i18n-18 (C6/B1) — the two RTL pixel witnesses
+# (`probe_p413_cov_text_rtl_start_paints_right_half`,
+# `probe_p5i18n_rtl_first_strong_skips_weak_prefix`) set
+# `column().align(AlignItems::Stretch)` so each Text child gets a genuine
+# full-window-width box (the cross-axis stretch is `openapp-widgets`
+# behavior, `flex_helper.rs:470`), making the direction-relative
+# `TextAlign::Start` anchor observable at the pixel against the landed
+# BiDi `set_text_direction` wiring. `AlignItems` is re-exported by
+# `openapp-layout` (the `Column::align` parameter type); this test-only
+# edge surfaces it. NOT a production blast-radius change — it touches no
+# `[dependencies]`, only the root ship-gate test surface.
+openapp-layout       = { workspace = true }
+
+# ── Phase-1 ship-gate dev-deps (`tests/phase1_counter_e2e.rs`) ──────────
+# The Phase-1 ship-gate (P1.16) drives a counter-shaped widget tree
+# through 1000 synthetic clicks via `openapp_platform::run_synthetic`.
+# It pulls the reactive primitives (`Signal`, `derived`, `effect`,
+# `SignalScope`), the multi-window orchestrator (`WidgetApp`) /
+# `Runtime` accessors, and the concrete widget builders (`button`,
+# `text`) through the **umbrella** crate (`openapp::*`), the same way
+# `examples/counter` consumes them per P1.14's pattern. The umbrella
+# already re-exports every public item the test needs, so the test
+# does not name any sub-crate directly. (Going through the umbrella
+# avoids registering wildcard self-deps in `cargo deny check` — the
+# `path = "."` __test-support self-refs in `crates/openapp-widget`,
+# `crates/openapp-widgets`, `crates/openapp-layout` Cargo.tomls would
+# otherwise leak into the deps tree of `openapp-workspace-tests` as
+# wildcard deps and fail the deny baseline.)
+openapp          = { workspace = true, features = ["__test-support", "hot-reload", "pdf", "ui-testing"] }  # hot-reload (themes, assets AND catalogs): w5-84 — the app-world witness member enables it in --workspace
+
+# ── P3.13 Phase 3 convergence ship-gates (SA87) ─────────────────────────
+# `tests/phase3_hot_reload_state_preservation.rs` writes + mutates a
+# theme.toml fixture inside `tempfile::TempDir` per the canonical
+# `crates/openapp-style/tests/seam_hot_reload_*.rs` isolation pattern.
+# `tempfile` already lives in [workspace.dependencies] for the hot-
+# reload seam tests inside `openapp-style`; the workspace-root ship-
+# gate pulls it as a dev-dep here for the same purpose.
+tempfile         = { workspace = true }
+
+
+# ── P3.3.1 V-23 BINDING dev-dep (`tests/v23_todo_user_binary.rs`) ────────
+# The V-23 ship-gate constructs the EXACT `openapp::WidgetApp` the
+# user-shipped `cargo run -p todo` binary constructs by calling
+# `todo::build_app()` (added in P3.3.1 sub-deliverable B). Pulling the
+# `todo` example as a dev-dep is the canonical V-23 user-binary-coupling
+# seam — every future V-23 card (P3.3.2 counter / P3.3.3 multi-window-
+# counter / etc.) will follow the same pattern. The dep is on the
+# library half of the `todo` crate (P3.3.1 added `[lib]` to
+# `examples/todo/Cargo.toml`); the binary half is unchanged.
+#
+# `path = "examples/todo"` is the canonical workspace-internal dep
+# shape. `version = "0.2.5"` matches the workspace's [workspace.package]
+# pin (other workspace crates use `workspace = true` but examples are
+# NOT in [workspace.dependencies] — the canonical pattern for
+# examples-as-test-deps is the explicit path + version form).
+# (`openapp-signals` already wired as a workspace-root dev-dep above —
+# the V-23 test reuses it via `openapp_signals::SignalRuntime::flush()`.
+# The umbrella doesn't re-export `SignalRuntime` per the
+# `examples/todo/Cargo.toml` dev-dep rustdoc; same constraint here.)
+
+# ── P4.23-fix1 V-23 BINDING dev-dep (`tests/v23_toast_at_visibility_user_binary.rs`) ──
+# The P4.23-fix1 V-23 ship-gate asserts on `accesskit::Node::role()`
+# + `node.live()` + `node.label()` directly to pin the Toast Path A
+# runtime-publish-wiring contract per `docs/build/phase4/p4-23-fix1-
+# toast-accesskit-publish-wiring.md` § Sub-deliverable B. The
+# `accesskit` workspace pin (line 168) already exists for the
+# `crates/openapp-widget` + `crates/openapp-a11y` production deps;
+# the workspace-root test crate pulls it as a dev-dep here so the
+# integration-test binary can name `accesskit::Role::Alert` /
+# `accesskit::Live::Polite` on assertion paths.
+accesskit        = { workspace = true }
+
+# ── P3.3.3d V-23 BINDING dev-deps (3-binary extension) ──────────────────
+# Sibling extensions of the P3.3.1 `todo` pattern: the V-23 ship-gates
+# at `tests/v23_counter_user_binary.rs` /
+# `tests/v23_multi_window_counter_user_binary.rs` /
+# `tests/v23_text_playground_user_binary.rs` each construct the EXACT
+# `openapp::WidgetApp` the corresponding `cargo run -p {bin}` invocation
+# builds by calling `<crate>::build_app()`. Each crate was promoted
+# from binary-only to lib+bin in this card's atomic commit per the
+# P3.3.1 precedent. The library half is the V-23 entry point; the
+# binary half is unchanged from the user perspective.
+# `package = "multi-window-counter"` so the Rust-identifier `lib` name
+# (`multi_window_counter` per `[lib] name`) resolves cleanly while the
+# package name on disk stays the canonical hyphen-cased
+# `multi-window-counter`. Same pattern for `text-playground`.
+# Phase 5.8 follow-up V-23 BINDING (`tests/v23_crossfade_demo_user_binary.rs`):
+# the crossfade-demo's `build_app()` wrapped in HeadlessHarness, driving the
+# REAL fade via the new `HeadlessHarness::advance(delta)`. `package =
+# "crossfade-demo"` so the Rust-identifier lib name `crossfade_demo`
+# (`[lib] name`) resolves while the on-disk package stays hyphen-cased.
+
+# ── P4.24-bundle1a V-23 BINDING dev-dep (`tests/v23_popup_smoke_user_binary.rs`) ──
+# Sibling extension of the P3.3.1 `todo` / P3.3.3d `counter` patterns:
+# the V-23 ship-gate constructs the EXACT `openapp::WidgetApp` the
+# user-shipped `cargo run -p popup-smoke` binary constructs by calling
+# `popup_smoke::build_app()` (added in P4.3 sub-deliverable B). The
+# `[lib]` half is the V-23 entry point; the binary half is unchanged
+# from the user perspective. The popup-smoke binary is the AP#11
+# production caller for `Popup<W>` per P4.3 § Sub-deliverable E.
+#
+# P4.24-bundle1a #AP11-1 closure: the V-23 test exercises the
+# `EventCtx::mount_popup` primitive added in this card via the
+# trigger-button click handler.
+
+# ── §30 CommandPalette V-23 BINDING dev-dep (`tests/v23_palette_demo_user_binary.rs`) ──
+# Sibling of the popup_smoke / todo patterns: the ship-gate constructs
+# the EXACT `openapp::WidgetApp` the user-shipped `cargo run -p
+# palette-demo` binary constructs by calling `palette_demo::build_app()`.
+
+# ── P4.7 V-23 BINDING dev-dep (`tests/v23_drag_drop_smoke_user_binary.rs`) ──
+# Sibling extension of the P3.3.1 `todo` / P3.3.3d `counter` patterns:
+# the V-23 ship-gate constructs the EXACT `openapp::WidgetApp` the
+# user-shipped `cargo run -p drag-drop-smoke` binary constructs by
+# calling `drag_drop_smoke::build_app()` (added in this P4.7 card).
+# The `[lib]` half is the V-23 entry point; the binary half is
+# unchanged from the user perspective. The smoke binary is the AP#11
+# production caller for the `DragSource<NoteId>` / `DropTarget<NoteId>`
+# trait pair per the P4.7 card's STATUS — AMEND 2026-05-16
+# substitution block (TabPanel→drag-drop-smoke).
+#
+# `package = "drag-drop-smoke"` so the Rust-identifier `lib` name
+# (`drag_drop_smoke` per the lib's `[lib] name`) resolves cleanly
+# while the package name on disk stays canonical hyphen-cased.
+
+# ── P4.10 V-23 BINDING dev-dep (`tests/v23_file_explorer_user_binary.rs`) ──
+# Sibling extension of the P3.3.1 `todo` / P3.3.3d `counter` / P4.7
+# `drag-drop-smoke` patterns: the V-23 ship-gate constructs the EXACT
+# `openapp::WidgetApp` the user-shipped `cargo run -p file-explorer`
+# binary constructs by calling `file_explorer::build_app()` (added in
+# the P4.10 card). The `[lib]` half is the V-23 entry point; the binary
+# half is unchanged from the user perspective. The file-explorer
+# binary is the AP#11 production caller for `Tree<N>` / `BasicTreeModel`
+# per the P4.10 card § Open Q3 RESOLUTION.
+#
+# `package = "file-explorer"` so the Rust-identifier `lib` name
+# (`file_explorer` per the lib's `[lib] name`) resolves cleanly while
+# the package name on disk stays canonical hyphen-cased.
+
+# ── P4.18 V-23 BINDING dev-dep (`tests/phase4_status_item_e2e.rs`) ──────
+# The P4.18 ship-gate (the canonical V-23 + AP#11 + D8 carrier for the
+# `examples/status-item` macOS menu-bar example) reaches the
+# `install_with_backend(handle)` factory + the `build_menu` /
+# `build_icon` data-factories defined in
+# `examples/status-item/src/lib.rs`. The `__test-support` feature on
+# `status_item_example` activates the example's
+# `#[cfg(feature = "__test-support")]`-gated [`install_with_backend`]
+# entry point AND forwards to
+# `openapp-platform-services/__test-support` so the
+# `MockStatusItemHandle` + `StatusItem::with_backend` symbols are
+# visible to the ship-gate test.
+#
+# `package = "status-item-example"` so the Rust-identifier `lib`
+# name (`status_item_example` per the lib's `[lib] name`) resolves
+# cleanly while the package name on disk stays canonical hyphen-cased.
+# Mirrors the `multi_window_counter` / `drag_drop_smoke` / `file_explorer`
+# precedents above.
+#
+# The dep is unconditional in the workspace root's dev-deps; the
+# ship-gate test file itself is `#![cfg(target_os = "macos")]`-gated
+# so non-macOS workspace builds skip the test body entirely. Cargo
+# still resolves the dep on non-macOS (resolves to a stub binary
+# whose `run_other` path prints a message + exits Ok), so the
+# unconditional dev-dep is safe.
+
+# ── P4.18 — also pull `openapp-platform-services` with `__test-support`
+# at the workspace-root dev-deps so the ship-gate test
+# (`tests/phase4_status_item_e2e.rs`) can name
+# `MockStatusItemHandle` + `StatusItemOp` directly. The example's
+# `install_with_backend` factory takes the handle, but the test body
+# needs to construct the handle + read the recorded op-log; those
+# types live in the sub-crate.
+openapp-platform-services = { workspace = true, features = ["serde", "__test-support"] }
+
+# ── P4.17 V-23 BINDING dev-dep (`tests/phase4_scene_editor_e2e.rs`) ─────
+# Sibling extension of the P3.3.1 `todo` / P3.3.3d `counter` / P4.7
+# `drag-drop-smoke` / P4.10 `file-explorer` patterns: the V-23 +
+# PLAN §8.5 #42 ship-gate constructs the EXACT `openapp::WidgetApp`
+# the user-shipped `cargo run -p scene-editor` binary constructs by
+# calling `scene_editor::build_app()` (added in the P4.17 card). The
+# `[lib]` half is the V-23 entry point; the binary half is unchanged
+# from the user perspective. The scene-editor binary is the AP#11
+# production caller for `SceneNode` / `SceneView<N>` per the P4.2 card
+# §"AP#11 production reach" + the P4.17 card § Binding contract #3.
+#
+# `package = "scene-editor"` so the Rust-identifier `lib` name
+# (`scene_editor` per the lib's `[lib] name`) resolves cleanly while
+# the package name on disk stays canonical hyphen-cased.
+# ── P4.25 V-23 BINDING dev-dep (`tests/v23_avatar_widget_user_binary.rs`) ──
+#
+# Per `docs/build/phase4/p4-25-v23-ship-gate-behavioral-upgrade.md`
+# § 3 #V23-8 + § 6 Stage 2, the P4.25 maker extracted the widget-
+# showcase example from binary-only into library-plus-binary so the
+# V-23 avatar ship-gate reaches the SAME `WidgetApp` the production
+# `cargo run -p widget-showcase` binary mounts. The `[lib]` half is
+# the V-23 entry point exposed via `widget_showcase::build_app`; the
+# binary half (`src/main.rs`) is now a thin shim around
+# `widget_showcase::run()`.
+# ── phase7.4 C7 V-23 BINDING dev-dep (`tests/v23_image_gallery_user_binary.rs`) ──
+#
+# The URL-image pipeline demo, wired as a lib+bin so the workspace-root smoke
+# mounts the SAME `WidgetApp` `cargo run -p image-gallery` mounts (via
+# `image_gallery::build_app`). Pulled with `default-features = false` so the
+# TEST build drops `net-ureq` + `async-tokio`: the smoke then exercises the
+# `file://` arms ONLY (hermetic, no TLS stack, no remote arm) under the
+# synchronous `noop` spawner, so the worker→main arrival is deterministic and
+# drain-driven. `cargo run -p image-gallery` (default features) still fetches
+# `https://` on a real worker pool.
+
+# ── P4-theme-fix4 Sub-A workspace WCAG-AA ship-gate dev-deps ────────────
+#
+# `tests/workspace_theme_wcag_aa_compliance.rs` parameterizes over every
+# example app's `build_app()` factory and asserts WCAG-AA contrast in
+# both dark and light mode. The test consumes:
+#   - `openapp-style/__test-support` — `force_system_theme_for_test`
+#     (RAII guard that overrides the cross-crate macOS appearance
+#     reader) + `contrast::wcag_contrast_ratio`.
+#   - All 9 example-app crates already wired above as dev-deps.
+openapp-style    = { workspace = true, features = ["__test-support"] }
+# The subtest 3 viewport-invariants test reaches the `openapp-scene`
+# crate's `SceneView` / `ZOOM_MIN` / `ZOOM_MAX` types directly to
+# construct an independent SceneView for the clamp-guard mechanism
+# witness. The umbrella re-exports these (`crates/openapp/src/lib.rs`
+# line 355), but the test names them through the sub-crate to keep
+# the `SceneView<EditorNode>::new()` constructor reach explicit on
+# the call site. Both paths compile + run identically.
+openapp-scene           = { workspace = true, features = ["default", "skia"] }
+
+# ── P4.26e — DevTools dev-dep for V-23 user-binary data-real tests ──
+#
+# The P4.26e V-23 user-binary "data is real" smoke tests at
+# `tests/v23_counter_devtools_*.rs` / `tests/v23_multi_window_counter_devtools_*.rs`
+# / `tests/v23_panic_safety_devtools_*.rs` reach
+# `openapp_devtools::panes::{EventLog, SignalBacktrace, DirtyDiff,
+# SignalGraph}` directly to query the captured trace stream. The
+# umbrella re-exports only `install_devtools` / `DevToolsSubscriber`
+# / `open_devtools_window` / `signal_hotkey` / `take_hotkey_request`
+# / `DevToolsConfig` / `DevToolsHotkey` / `DevToolsWindowId` /
+# `DevToolsInstallRefused` / `OpenError` / `TraceFilter`; the `panes` module
+# is internal-to-devtools per `crates/openapp/src/lib.rs:784`.
+# Pulling `openapp-devtools` as a workspace-root dev-dep gives the
+# V-23 tests direct reach to the pane types. The crate compiles to
+# an empty rlib under default features (per the P4.16 INDEX Q2
+# RESOLUTION binding); body activates only when
+# `--features openapp/devtools` (or workspace-root `devtools`) is
+# passed at the `cargo test` invocation.
+openapp-devtools = { workspace = true, features = ["__test-support"] }
+
+# ── P4.16 — DevTools feature gate forwarding ───────────────────────────
+#
+# The P4.16 ship-gate test (`tests/phase4_devtools_e2e.rs`) needs to
+# activate the `openapp/devtools` feature + the `counter/devtools`
+# feature in lock-step so its `#[cfg(feature = "devtools")]` block
+# compiles when the user runs
+# `cargo test --workspace --features devtools` from the worktree root.
+# The workspace-root package's `devtools` feature forwards to the umbrella
+# and counter gates above. dev-07 also activates widget_showcase/devtools so
+# the showcase factory witness runs under this existing root feature profile.
+[features]
+devtools = ["openapp/devtools"]
+
+[profile.dev]
+# split-debuginfo = "off" (2026-09-02): do NOT keep per-target .o files next to the
+# binaries. With the default "unpacked", target/debug/deps held 166k .o files, and
+# EVERY test process paid 2–6 s before its own code ran: the first Skia FontMgr
+# makes CoreText register bundle fonts, and CoreFoundation treats the executable's
+# directory as the app bundle and reads all 187k entries. Same binary, same test:
+# 6 s from deps/, 0.1 s from an 800-entry directory. Panic locations are unaffected
+# (Location::caller); only RUST_BACKTRACE frames lose file:line — restore them for a
+# debugging session with `CARGO_PROFILE_DEV_SPLIT_DEBUGINFO=unpacked cargo nextest run …`
+# (that relinks into the same deps/, so prune the .o files afterwards:
+# scripts/prune_stale_test_binaries.py --drop-objects).
+split-debuginfo = "off"
+opt-level = 1                  # Skia is unacceptably slow at opt-level 0
+# Reuse compilation work across edits in ALL workspace packages, including
+# examples and the root ship-gate host. Tests have been consolidated into
+# family targets since the old 3,380-per-file-target cache measurement.
+# Registry dependencies stay non-incremental below; their sources do not change
+# in the edit loop. CI/cold builds can opt out with CARGO_INCREMENTAL=0.
+# Measure the full multi-crate edit with scripts/bench_build.py (see
+# docs/build/workspace-build-benchmark.md), rather than a single leaf crate.
+incremental = true
+# debug = "line-tables-only" — test-loop speed lever (2026-09-02). Full DWARF
+# (the dev default, `debug = 2`) costs rustc codegen time and, under macOS's
+# split-debuginfo=unpacked, leaves every test target's object files next to
+# the binary (measured 33 GB of .o per target dir). Line tables keep panics
+# and backtraces pointing at file:line, which is what the test loop uses;
+# variable-level debugging in a debugger wants `debug = 2` per shell
+# (`CARGO_PROFILE_DEV_DEBUG=2`).
+debug = "line-tables-only"
+
+[profile.release]
+opt-level    = 3
+lto          = "thin"
+codegen-units = 1
+strip        = true
+
+# Cargo's wildcard package override covers non-workspace dependencies only.
+# Keep downloaded dependency caches bounded while every local package gets
+# incremental compilation from profile.dev (profile.test inherits it).
+[profile.dev.package."*"]
+incremental = false
+
+[profile.dev.package.skia-safe]
+opt-level = 3                  # Skia is always release-optimized even in debug
+[profile.dev.package.skia-bindings]
+opt-level = 3
+
+[lints]
+workspace = true
+
+# ── OPENAPP-PATCH-LAYOUT-CHANGED (2026-07-12) ───────────────────────────────
+# Vendored accesskit_macos 0.26.2 + the per-element geometry-notification fix
+# (third_party/accesskit_macos/src/event.rs — search the marker). VoiceOver
+# keeps its cursor locked to moved elements on scroll. Remove this patch once
+# the upstream AccessKit PR lands (chip task_54731e7d prepares the filing).
+[patch.crates-io]
+# Preserve notify 8.2.0; correct native direct-child and replacement watch registration.
+notify = { path = "vendor/notify-8.2.0" }
+skia-safe = { path = "third_party/rust_skia_m158/skia-safe" }
+skia-bindings = { path = "third_party/rust_skia_m158/skia-bindings" }
+accesskit_macos = { path = "third_party/accesskit_macos" }
+# R11 owner approval: preserve 0.30.13; correct only the Windows cursor fallback.
+winit = { path = "vendor/winit-0.30.13" }
+# Preserve the recursive dispatch boundary for bounded-stack layout traversal.
+taffy = { path = "vendor/taffy-0.14.0" }
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }

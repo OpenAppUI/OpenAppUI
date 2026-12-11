@@ -1,0 +1,10 @@
+error[E0624]: method `get_mut` is private
+  --> tests/ui/arena_no_mut_widget_access.rs:54:33
+   |
+54 |     let _w: &mut dyn Widget = a.get_mut(id).unwrap();
+   |                                 ^^^^^^^ private method
+   |
+  ::: src/arena.rs
+   |
+   |     pub(crate) fn get_mut(&mut self, id: WidgetId) -> Option<&mut dyn Widget> {
+   |     ------------------------------------------------------------------------- private method defined here

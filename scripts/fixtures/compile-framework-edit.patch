@@ -1,0 +1,516 @@
+diff --git a/crates/openapp-paint/src/skia/metal_painter.rs b/crates/openapp-paint/src/skia/metal_painter.rs
+index b5889fcea..33189c93d 100644
+--- a/crates/openapp-paint/src/skia/metal_painter.rs
++++ b/crates/openapp-paint/src/skia/metal_painter.rs
+@@ -1824,7 +1824,7 @@ impl MetalSkiaPainter {
+     /// the persistent OFFSCREEN GPU surface on the production path, the
+     /// persistent test `RasterSurface`'s canvas on the headless seam.
+     fn frame_canvas(&mut self) -> Option<&skia_safe::Canvas> {
+-        if let Some(layer)=self.layers.last_mut(){return Some(layer.surface.canvas());}
++        if let Some(layer)=self.layers.last_mut(){layer.accessed();return Some(layer.surface.canvas());}
+         // **phase7.2-glass G2 — overlay-phase retarget.** Once engaged, route
+         // all ops onto the composite destination so the overlay pass lands on
+         // the fresh composite, NOT the persistence store — which is what keeps
+@@ -2128,6 +2128,7 @@ impl SkiaTarget for MetalSkiaPainter {
+     }
+ 
+     fn draw_parts(&mut self) -> DrawParts<'_> {
++        if let Some(layer)=self.layers.last_mut(){layer.accessed();}
+         // Disjoint field borrows — same shape as SkiaPainter's `draw_parts`.
+         // **phase7.2-glass G2 — overlay-phase retarget FIRST:** once
+         // `begin_overlay_phase` engaged, the fill/paragraph ops record onto the
+diff --git a/crates/openapp-paint/src/skia/painter.rs b/crates/openapp-paint/src/skia/painter.rs
+index 652852810..3066ca46b 100644
+--- a/crates/openapp-paint/src/skia/painter.rs
++++ b/crates/openapp-paint/src/skia/painter.rs
+@@ -2024,7 +2024,18 @@ fn rect_area_pixels(rect: Rect) -> u64 {
+ /// through three separate `&mut self` accessor calls. The implementor borrows
+ /// its own disjoint fields once and hands them back bundled here, so the shared
+ /// blanket bodies route through `SkiaTarget` without aliasing.
+-pub(crate) struct NativeLayer {pub(crate) surface:skia_safe::Surface,opacity:f32,parent_depth:usize}
++#[derive(Clone,Copy)]
++enum LayerReplay {
++    Empty,
++    Solid {rect:openapp_geo::space::Rect<openapp_geo::space::Committed>,radius:Option<f32>,color:crate::Color},
++    Unavailable,
++}
++pub(crate) struct NativeLayer {pub(crate) surface:skia_safe::Surface,opacity:f32,parent_depth:usize,replay:LayerReplay}
++impl NativeLayer {
++    // Any other drawing/state access disqualifies the single-primitive route.
++    // This is deliberately conservative, including read-only canvas queries.
++    pub(crate) fn accessed(&mut self){self.replay=LayerReplay::Unavailable;}
++}
+ 
+ pub(crate) struct DrawParts<'a> {
+     /// The Skia canvas to draw into this frame (`None` on the zero-size
+@@ -2437,6 +2448,7 @@ impl<T: SkiaTarget> Painter for T {
+     }
+ 
+     fn fill_rect(&mut self, rect: openapp_geo::space::Rect<openapp_geo::space::Committed>, paint: &Paint) {
++        let single=self.layers().last().is_some_and(|layer|matches!(layer.replay,LayerReplay::Empty));
+         // P4.5 — route gradient paints through the GradientCache so
+         // hello-window / Toolbar / Toast / Badge backgrounds amortize
+         // shader compilation across frames. [`DrawParts`] hands back the
+@@ -2460,14 +2472,21 @@ impl<T: SkiaTarget> Painter for T {
+                 .fill_pixel_count
+                 .saturating_add(rect_area_pixels(rect));
+         }
++        if single && let Paint::Solid(color)=paint && let Some(layer)=self.layers().last_mut() {
++            layer.replay=LayerReplay::Solid{rect,radius:None,color:*color};
++        }
+     }
+ 
+     fn fill_rrect(&mut self, rect: openapp_geo::space::Rect<openapp_geo::space::Committed>, radius: f32, paint: &Paint) {
++        let single=self.layers().last().is_some_and(|layer|matches!(layer.replay,LayerReplay::Empty));
+         let parts=self.draw_parts();
+         if let Some(canvas)=parts.canvas {
+             parts.rounded_coverage.draw_fill(canvas,rect,radius,paint,parts.gradient_cache,parts.effect_cache);
+             *parts.fill_pixel_count=parts.fill_pixel_count.saturating_add(rect_area_pixels(rect));
+         }
++        if single && let Paint::Solid(color)=paint && let Some(layer)=self.layers().last_mut() {
++            layer.replay=LayerReplay::Solid{rect,radius:Some(radius),color:*color};
++        }
+     }
+ 
+     fn stroke_rect(&mut self, rect: openapp_geo::space::Rect<openapp_geo::space::Committed>, paint: &Paint, stroke: &Stroke) {
+@@ -2607,6 +2626,7 @@ impl<T: SkiaTarget> Painter for T {
+     }
+ 
+     fn push_layer(&mut self,opacity:f32) {
++        let parent_replay=self.layers().last().map(|layer|layer.replay);
+         let Some(canvas)=self.canvas() else{return;};
+         let dimensions=canvas.base_layer_size();let parent_depth=canvas.save_count();
+         let info=skia_safe::ImageInfo::new_n32_premul((dimensions.width,dimensions.height),None);
+@@ -2618,13 +2638,40 @@ impl<T: SkiaTarget> Painter for T {
+         // Virtual depth stays monotonic across the owned receiving surfaces.
+         while layer_canvas.save_count()<=parent_depth {layer_canvas.save();}
+         self.draw_parts().rounded_coverage.begin_layer(parent_depth);
+-        self.layers().push(NativeLayer{surface,opacity,parent_depth});
++        // Creating a child does not draw into or alter the parent's canvas.
++        if let (Some(replay),Some(parent))=(parent_replay,self.layers().last_mut()){parent.replay=replay;}
++        self.layers().push(NativeLayer{surface,opacity,parent_depth,replay:LayerReplay::Empty});
+     }
+ 
+     fn pop_layer(&mut self) {
+         let mut layer=self.layers().pop().expect("painter-layer: pop without matching push");
++        let parent_replay=self.layers().last().map(|parent|parent.replay);
+         let image=layer.surface.image_snapshot();let parts=self.draw_parts();
+         parts.rounded_coverage.end_layer(layer.parent_depth);
++        // A single solid primitive at unit opacity is exactly the same
++        // composition operation on the parent. Submit its owned declaration
++        // there to avoid an intermediate RGBA8 quantization. No callback,
++        // destination-reading effect, child state change or multi-draw group
++        // can enter this route. The owned receiving surface remains real.
++        if layer.opacity==1.0 && let LayerReplay::Solid{rect,radius,color}=layer.replay {
++            if let Some(canvas)=parts.canvas {
++                let material=Paint::Solid(color);
++                if let Some(radius)=radius {
++                    parts.rounded_coverage.draw_fill(canvas,rect,radius,&material,parts.gradient_cache,parts.effect_cache);
++                }else{
++                    let paint=paint_convert::normalized_fill_paint(&material,parts.gradient_cache,Some(rect),
++                        &canvas.local_to_device_as_3x3(),parts.effect_cache);
++                    parts.rounded_coverage.submit(canvas,|canvas|{canvas.draw_rect(SkRect::from_xywh(rect.origin.x,rect.origin.y,rect.size.width,rect.size.height),&paint);});
++                }
++            }
++            // Propagate only into an otherwise empty parent; two children
++            // must keep group coverage at composition. Do not count this
++            // private submission as another public fill operation.
++            if matches!(parent_replay,Some(LayerReplay::Empty)) && let Some(parent)=self.layers().last_mut() {
++                parent.replay=layer.replay;
++            }
++            return;
++        }
+         if let Some(canvas)=parts.canvas {
+             let mut paint=skia_safe::Paint::default();paint.set_alpha_f(layer.opacity);
+             parts.rounded_coverage.submit(canvas,|canvas|{let count=canvas.save();canvas.reset_matrix();
+@@ -3177,6 +3224,7 @@ impl<T: SkiaTarget> Painter for T {
+     /// the composite destination, and return `true`. Mirrors the
+     /// `target_retains_content` delegation shape exactly.
+     fn begin_overlay_phase(&mut self) -> bool {
++        if let Some(layer)=self.layers().last_mut(){layer.accessed();}
+         SkiaTarget::begin_overlay_phase(self)
+     }
+ 
+@@ -3255,7 +3303,7 @@ impl SkiaTarget for SkiaPainter<'_> {
+         target.as_mut().map(|surface|surface.image_snapshot())
+     }
+     fn canvas(&mut self) -> Option<&skia_safe::Canvas> {
+-        if let Some(layer)=self.layers.last_mut(){return Some(layer.surface.canvas());}
++        if let Some(layer)=self.layers.last_mut(){layer.accessed();return Some(layer.surface.canvas());}
+         // `RasterSurface::as_mut` returns `Option<&mut Surface>`; the
+         // Canvas reference it hands back has all the draw methods take
+         // `&self`, matching the old `surface.canvas()` access exactly.
+@@ -3270,6 +3318,7 @@ impl SkiaTarget for SkiaPainter<'_> {
+     }
+ 
+     fn draw_parts(&mut self) -> DrawParts<'_> {
++        if let Some(layer)=self.layers.last_mut(){layer.accessed();}
+         // Disjoint field borrows — the exact no-alias discipline the
+         // original `fill_*` bodies hand-coded (`&mut self.gradient_cache`
+         // alongside `self.raster.as_mut()`).
+diff --git a/crates/openapp-paint/src/skia/rounded_coverage.rs b/crates/openapp-paint/src/skia/rounded_coverage.rs
+index c21764737..78083100d 100644
+--- a/crates/openapp-paint/src/skia/rounded_coverage.rs
++++ b/crates/openapp-paint/src/skia/rounded_coverage.rs
+@@ -24,14 +24,20 @@ struct Recipe {
+ struct TileKey {recipe:Recipe,x:i32,y:i32}
+ 
+ #[derive(Clone)]
+-struct CoverageTile {image:Image,full:Vec<[u16;4]>}
+-fn full_rects(pixels:&[u8])->Vec<[u16;4]> {
++struct CoverageTile {image:Image,full:Vec<[u16;4]>,nonzero:[u16;4]}
++fn full_rects(pixels:&[u8])->(Vec<[u16;4]>,[u16;4]) {
+     let mut rects:Vec<[u16;4]>=Vec::new();
++    let mut support=[TILE as u16,TILE as u16,0,0];
+     for y in 0..TILE as usize {
+         let mut x=0;
+         while x<TILE as usize {
++            if pixels[y*TILE as usize+x]>0 {
++                support[0]=support[0].min(x as u16);support[1]=support[1].min(y as u16);
++                support[2]=support[2].max((x+1) as u16);support[3]=support[3].max((y+1) as u16);
++            }
+             if pixels[y*TILE as usize+x]!=255 {x+=1;continue;}
+             let left=x;while x<TILE as usize && pixels[y*TILE as usize+x]==255 {x+=1;}
++            support[2]=support[2].max(x as u16);
+             if let Some(last)=rects.last_mut().filter(|r|r[0]==left as u16 && r[2]==x as u16 && r[3]==y as u16) {
+                 last[3]=(y+1) as u16;
+             } else {rects.push([left as u16,y as u16,x as u16,(y+1) as u16]);}
+@@ -39,7 +45,9 @@ fn full_rects(pixels:&[u8])->Vec<[u16;4]> {
+     }
+     // Filled rounded rectangles are convex, so each row has at most one
+     // full run. This bounds metadata before it enters the shared budget.
+-    assert!(rects.len()<=TILE as usize,"rounded-fill: full-run metadata bound");rects
++    assert!(rects.len()<=TILE as usize,"rounded-fill: full-run metadata bound");
++    if support[2]==0 {support=[0;4];}
++    (rects,support)
+ }
+ 
+ /// One cache moves with its window through both backend frame handoffs.
+@@ -76,8 +84,8 @@ impl RoundedCoverage {
+         // has no receiving canvas/clip and no native raster delegation.
+         let image=skia_safe::images::raster_from_data(&info,skia_safe::Data::new_copy(&self.pixels),TILE as usize)
+             .expect("rounded-stroke: A8 image allocation refused");
+-        let full=if key.recipe.kind==ShapeKind::FilledRoundedRect {full_rects(&self.pixels)}else{Vec::new()};
+-        let tile=CoverageTile{image,full};
++        let (full,nonzero)=if key.recipe.kind==ShapeKind::FilledRoundedRect {full_rects(&self.pixels)}else{(Vec::new(),[0;4])};
++        let tile=CoverageTile{image,full,nonzero};
+         self.tiles.insert(key.clone(),tile.clone());self.lru.push_back(key);
+         #[cfg(test)] {self.misses+=1;}
+         assert!(self.owned_bytes()<=self.budget,"coverage byte budget");tile
+@@ -125,7 +133,7 @@ impl RoundedCoverage {
+                 let mut mapping=original;mapping.post_translate((-placement.0,-placement.1));
+                 composition.set_shader(shader.with_local_matrix(&mapping));
+             }
+-            if kind==ShapeKind::FilledRoundedRect && !tile.full.is_empty() {
++            if kind==ShapeKind::FilledRoundedRect {
+                 let mut interior=skia_safe::Region::new();
+                 for &[left,top,right,bottom] in &tile.full {
+                     interior.op_rect(skia_safe::IRect::new(placement.0 as i32+i32::from(left),placement.1 as i32+i32::from(top),
+@@ -140,10 +148,23 @@ impl RoundedCoverage {
+                 // use the original native material, avoiding its shader/image
+                 // path's one-level translucent blend change.
+                 let mut edge=skia_safe::Region::new();
+-                edge.set_rect(skia_safe::IRect::new(placement.0 as i32,placement.1 as i32,placement.0 as i32+TILE,placement.1 as i32+TILE));
++                // The padded coverage tile contains zero-alpha space outside
++                // its actual nonzero samples. Exclude it from submissions:
++                // a containing damage clip must not choose a different
++                // scalar/SIMD blend span at the real last edge pixel.
++                // Support comes from the immutable A8 bytes, preserving
++                // every covered pixel even at large transformed extents.
++                let [left,top,right,bottom]=tile.nonzero;
++                edge.set_rect(skia_safe::IRect::new(placement.0 as i32+i32::from(left),placement.1 as i32+i32::from(top),
++                    placement.0 as i32+i32::from(right),placement.1 as i32+i32::from(bottom)));
+                 edge.op_region(&interior,skia_safe::region::RegionOp::Difference);
+                 let count=canvas.save();canvas.clip_region(&edge,Some(skia_safe::ClipOp::Intersect));
+-                canvas.draw_image(&tile.image,placement,Some(&composition));canvas.restore_to_count(count);
++                // Filled shapes and receiving clips submit the same A8 shader,
++                // avoiding the host-specific image/solid blend rounding split.
++                let coverage=tile.image.to_shader((skia_safe::TileMode::Decal,skia_safe::TileMode::Decal),skia_safe::SamplingOptions::default(),
++                    Some(&Matrix::translate(placement))).expect("rounded-fill: coverage shader allocation refused");
++                canvas.clip_shader(coverage,Some(skia_safe::ClipOp::Intersect));
++                canvas.draw_rect(Rect::from_xywh(placement.0,placement.1,TILE as f32,TILE as f32),&native);canvas.restore_to_count(count);
+             } else {canvas.draw_image(&tile.image,placement,Some(&composition));}
+         }}
+         });
+diff --git a/crates/openapp-paint/src/skia/rounded_coverage_tests.rs b/crates/openapp-paint/src/skia/rounded_coverage_tests.rs
+index 51331eabf..e5773eaa3 100644
+--- a/crates/openapp-paint/src/skia/rounded_coverage_tests.rs
++++ b/crates/openapp-paint/src/skia/rounded_coverage_tests.rs
+@@ -622,6 +622,12 @@ fn a_backdrop_cannot_read_the_destination_between_clip_partition_passes() {
+     assert!(fixed==reversed,"both production partitions share one immutable original input");
+ }
+ 
++
++fn pixel_differences(a:&[u8],b:&[u8])->String {
++    let differences:Vec<_>=a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate().filter(|(_, (a,b))|a!=b).collect();
++    format!("{} differing pixels; samples={:?}",differences.len(),differences.iter().take(12).map(|(at,(a,b))|((at%800,at/800),a,b)).collect::<Vec<_>>())
++}
++
+ // w7-02c: one shape recipe must cover both paint and the receiving clip.
+ fn production_clip_frame(clipped:bool,damage:bool)->Vec<u8> {
+     use crate::Painter;
+@@ -643,7 +649,7 @@ fn production_rounded_clip_and_filled_shape_have_one_exact_coverage() {
+     let fill=production_clip_frame(false,false);let clip=production_clip_frame(true,false);
+     assert!(clip.chunks_exact(4).any(|p|p[0]==255),"missing artwork fails");
+     let changed=fill.chunks_exact(4).zip(clip.chunks_exact(4)).filter(|(a,b)|a!=b).count();
+-    assert!(fill==clip,"clip and fill use the same coverage: {changed} differing pixels");
++    assert!(fill==clip,"clip and fill use the same coverage: {changed} differing pixels; {}",pixel_differences(&fill,&clip));
+ }
+ #[test]
+ fn production_rounded_clip_damage_does_not_change_its_coverage() {
+@@ -726,7 +732,8 @@ fn opacity_layer_applies_the_inherited_rounded_clip_once_at_composition() {
+         painter.restore();assert_eq!(super::super::painter::SkiaTarget::draw_parts(&mut painter).rounded_coverage.clip_bytes,0);assert!(super::super::painter::SkiaTarget::layers(&mut painter).is_empty());
+         let mut target=crate::test_support::drain_test_painter(painter).unwrap();bytes(&mut target)
+     };
+-    assert!(render(false)==render(true),"no second coverage multiplication at the inherited edge");
++    let direct=render(false);let layered=render(true);
++    assert!(direct==layered,"no second coverage multiplication at the inherited edge: {}",pixel_differences(&direct,&layered));
+ }
+ 
+ #[test]
+@@ -959,9 +966,57 @@ fn nested_unit_opacity_layers_preserve_receiving_clip_matrix_and_exact_pixels()
+         for _ in 0..depth {painter.push_layer(1.0);}
+         painter.fill_rrect(GeometryRect::new(25.0,25.0,240.0,180.0),12.0,&Paint::Solid(Color::rgb(21,100,201)));
+         for _ in 0..depth {painter.pop_layer();}painter.restore();
++        assert_eq!(*super::super::painter::SkiaTarget::draw_parts(&mut painter).fill_pixel_count,240*180,"a private composition cannot duplicate public fill counters");
+         let mut target=crate::test_support::drain_test_painter(painter).unwrap();bytes(&mut target)
+     };
+-    assert_eq!(render(0),render(2),"nested receiving surfaces apply material and inherited coverage once");
++    // Was: assert_eq! emitted two whole-frame arrays. Keep exact equality with bounded diagnostics.
++    let direct=render(0);let layered=render(2);
++    assert!(direct==layered,"nested receiving surfaces apply material and inherited coverage once: {}",pixel_differences(&direct,&layered));
++}
++
++#[test]
++fn unit_opacity_groups_keep_inherited_edge_coverage_out_of_overlapping_children() {
++    use crate::Painter;
++    let render=|layered:bool| {
++        let mut p=crate::test_support::build_test_painter(surface());p.clear_active_clip(Color::rgb(45,45,45));
++        p.save();p.clip_rrect(GeometryRect::new(88.0,4.0,424.0,392.0),8.0);
++        if layered {p.push_layer(1.0);}
++        p.fill_rect(GeometryRect::new(0.0,0.0,800.0,600.0),&Paint::Solid(Color::rgb(230,20,30)));
++        p.fill_rect(GeometryRect::new(0.0,0.0,800.0,600.0),&Paint::Solid(Color::rgba(20,40,220,128)));
++        if layered {p.pop_layer();}p.restore();
++        assert!(super::super::painter::SkiaTarget::layers(&mut p).is_empty());
++        let mut target=crate::test_support::drain_test_painter(p).unwrap();bytes(&mut target)
++    };
++    let direct=render(false);let grouped=render(true);let inside=(20*800+100)*4;
++    assert_eq!(&direct[inside..inside+4],&grouped[inside..inside+4],"opaque interior keeps the child draw order");
++    assert!(direct!=grouped,"a group applies the inherited antialiased edge once; unit opacity cannot bypass a multi-draw group");
++}
++
++#[test]
++fn unit_opacity_group_keeps_its_child_transform() {
++    use crate::Painter;
++    let mut p=crate::test_support::build_test_painter(surface());p.clear_active_clip(Color::rgb(45,45,45));
++    p.push_layer(1.0);p.translate(9.0,17.0);
++    p.fill_rect(GeometryRect::new(5.0,5.0,10.0,10.0),&Paint::Solid(Color::rgb(230,20,30)));p.pop_layer();
++    let mut target=crate::test_support::drain_test_painter(p).unwrap();let pixels=bytes(&mut target);
++    let origin=(5*800+5)*4;let translated=(22*800+14)*4;
++    assert_eq!(&pixels[origin..origin+4],&[45,45,45,255],"parent coordinates must stay clear");
++    assert_eq!(&pixels[translated..translated+4],&[230,20,30,255],"the child transform survives composition");
++}
++
++#[test]
++fn overlapping_damage_rectangles_cannot_change_translucent_rounded_edge_pixels() {
++    use crate::Painter;
++    let render=|damage:bool| {
++        let mut p=crate::test_support::build_test_painter(surface());p.clear_active_clip(Color::rgb(245,245,247));
++        if damage {p.clip_to_damage_rects(&[openapp_geo::Rect::new(240.0,210.0,320.0,180.0),openapp_geo::Rect::new(350.0,230.0,80.0,100.0)]);}
++        p.fill_rect(GeometryRect::new(240.0,210.0,320.0,180.0),&Paint::Solid(Color::rgb(44,44,47)));
++        p.fill_rrect(GeometryRect::new(548.0,232.0,12.0,146.0),6.0,&Paint::Solid(Color::rgba(255,255,255,15)));
++        p.fill_rrect(GeometryRect::new(548.0,232.0,12.0,111.02084),6.0,&Paint::Solid(Color::rgba(255,255,255,120)));
++        let mut target=crate::test_support::drain_test_painter(p).unwrap();bytes(&mut target)
++    };
++    let direct=render(false);let clipped=render(true);
++    assert!(direct==clipped,"a fully containing integer damage union changes no material or coverage: {}",pixel_differences(&direct,&clipped));
+ }
+ 
+ #[test]
+diff --git a/crates/openapp-paint/src/skia/vulkan_painter.rs b/crates/openapp-paint/src/skia/vulkan_painter.rs
+index 0e5048003..0d7beb964 100644
+--- a/crates/openapp-paint/src/skia/vulkan_painter.rs
++++ b/crates/openapp-paint/src/skia/vulkan_painter.rs
+@@ -851,6 +851,7 @@ impl SkiaTarget for VulkanSkiaPainter<'_> {
+     }
+     fn canvas(&mut self) -> Option<&skia_safe::Canvas> {
+         if let Some(layer) = self.layers.last_mut() {
++            layer.accessed();
+             Some(layer.surface.canvas())
+         } else if self.overlay_phase {
+             Some(self.surface.canvas())
+@@ -859,6 +860,7 @@ impl SkiaTarget for VulkanSkiaPainter<'_> {
+         }
+     }
+     fn draw_parts(&mut self) -> DrawParts<'_> {
++        if let Some(layer)=self.layers.last_mut(){layer.accessed();}
+         let caches = self
+             .state
+             .caches
+diff --git a/crates/openapp-widget/src/runtime.rs b/crates/openapp-widget/src/runtime.rs
+index 3411aecc5..ae46139a9 100644
+--- a/crates/openapp-widget/src/runtime.rs
++++ b/crates/openapp-widget/src/runtime.rs
+@@ -7530,13 +7530,14 @@ impl Runtime {
+ 
+     fn t1_try_downgrade_same_size(&self, widget_id: WidgetId) -> bool {
+         if self.root.is_none() { return false; }
+-        let (memo, last_populated) = match self.detached_layout_for(widget_id) {
+-            Some(layout) => {
+-                let layout = layout.borrow();
+-                let Some(frame) = layout.last_solved_frame else { return false; };
+-                (Rc::clone(&layout.memo), frame)
+-            }
+-            None => (Rc::clone(&self.main_layout_handle().borrow().memo), self.last_populated_layout_frame),
++        // Was: the main memo used the broader runtime frame while detached
++        // memos used their actual solve frame. A root may skip that frame;
++        // freshness belongs to the same owner that populated this memo.
++        let (memo, last_populated) = {
++            let owner = self.detached_layout_for(widget_id).unwrap_or_else(|| self.main_layout_handle());
++            let owner = owner.borrow();
++            let Some(frame) = owner.last_solved_frame else { return false; };
++            (Rc::clone(&owner.memo), frame)
+         };
+         // (Step 1) freshness + direction epoch. A skip bumped the frame counter
+         // but recorded nothing, so key on the LAST NON-SKIPPED solve. Cheapest
+diff --git a/crates/openapp-widget/src/shadow.rs b/crates/openapp-widget/src/shadow.rs
+index 054619b88..a495fa4a6 100644
+--- a/crates/openapp-widget/src/shadow.rs
++++ b/crates/openapp-widget/src/shadow.rs
+@@ -8875,7 +8875,10 @@ fn solve_measured(
+     tree.compute_layout_with_measure(node, available, |inputs, node, mut ctx, style| {
+         let mut output = taffy::compute_leaf_layout(inputs, style, |_, _| 0.0,
+             |known, available| measure_node(known, available, node, ctx.as_deref_mut(), style));
+-        if let Some(measure) = ctx.as_ref().and_then(|ctx| ctx.measure.as_ref()) {
++        if let Some(measure) = ctx.as_ref().and_then(|ctx| ctx.measure.as_ref())
++            .filter(|_| inputs.run_mode == taffy::RunMode::PerformLayout) {
++            // Was: size-only probes also ran final-box baseline queries.
++            // Taffy requests baseline participants with PerformLayout.
+             // Preserve the intrinsic answer for the size-equality short circuit,
+             // then resolve the truthful baseline in the final known box.
+             let _ = measure(MeasureInput { width: Some(output.size.width), height: None });
+diff --git a/crates/openapp-widgets/src/code_area.rs b/crates/openapp-widgets/src/code_area.rs
+index 885e3f968..0a6ab5407 100644
+--- a/crates/openapp-widgets/src/code_area.rs
++++ b/crates/openapp-widgets/src/code_area.rs
+@@ -2651,7 +2651,8 @@ impl<M: TextModel + 'static> CodeArea<M> {
+             // line start/end, ⌘↑/⌘↓ document start/end; ⇧ extends. `!alt`
+             // keeps ⌘⌥-combos free for app commands.
+             UiEvent::KeyDown { key, modifiers, .. }
+-                if openapp_platform::Shortcut::modifiers_match(
++                if crate::editor::caret_edit::nav_platform().accelerator_is_command()
++                    && openapp_platform::Shortcut::modifiers_match(
+                     openapp_platform::Modifiers::ACCELERATOR | (*modifiers & openapp_platform::Modifiers::SHIFT), *modifiers,
+                     openapp_geo::Platform::current(), openapp_platform::ModifierMatch::Exact)
+                     && matches!(
+@@ -2724,6 +2725,12 @@ impl<M: TextModel + 'static> CodeArea<M> {
+                         let target = { next_word_boundary(&self.doc.borrow().text, at) };
+                         motion(target, openapp_text::Affinity::Upstream)
+                     }
++                    // Linux/Windows document bounds accompany Ctrl word motion.
++                    Key::Home => motion(0, openapp_text::Affinity::Downstream),
++                    Key::End => {
++                        let target=self.doc.borrow().text.len();
++                        motion(target, openapp_text::Affinity::Upstream)
++                    }
+                     Key::Backspace => {
+                         let sel = self
+                             .selection_range()
+diff --git a/crates/openapp-widgets/src/rich_doc_area.rs b/crates/openapp-widgets/src/rich_doc_area.rs
+index 68083547a..2585393fa 100644
+--- a/crates/openapp-widgets/src/rich_doc_area.rs
++++ b/crates/openapp-widgets/src/rich_doc_area.rs
+@@ -144,7 +144,7 @@
+ //!     paragraph (the GR1 `StyledParagraphCell` fast path, written through
+ //!     the wrapped grid's interior-mutable `set_cell`). **Esc** leaves TEXT
+ //!     mode (`editing_cell` → `None`) and enters **CELL mode** — a GR2
+-//!     [`Selection2D`](openapp_grid::engine::Selection2D) whose rects cover
++//!     [`Selection2D`] whose rects cover
+ //!     the just-edited cell. At the DOCUMENT caret the whole table block is
+ //!     ONE atomic unit (the caret steps OVER it at its boundary, D8 /
+ //!     [`RichDocModel::clamp`]); cell text is reachable only by entering the
+@@ -14214,7 +14214,7 @@ impl RichDocArea {
+             }
+ 
+             // ⌘-arrows: paragraph start/end (←/→) and document
+-            // start/end (↑/↓); ⇧ extends (the document-editor
++            // start/end (↑/↓ or accelerator Home/End); ⇧ extends (the document-editor
+             // convention, matching the ported Theme-1 set).
+             UiEvent::KeyDown { key, modifiers, .. }
+                 if openapp_platform::Shortcut::modifiers_match(
+@@ -14222,7 +14222,7 @@ impl RichDocArea {
+                     openapp_geo::Platform::current(), openapp_platform::ModifierMatch::Exact)
+                     && matches!(
+                         key,
+-                        Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
++                        Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End
+                     ) =>
+             {
+                 self.history.borrow_mut().break_run();
+@@ -14239,7 +14239,7 @@ impl RichDocArea {
+                             block: at.block,
+                             pos: m.paragraph(at.block).len(),
+                         },
+-                        Key::ArrowUp => m.clamp(DocCaret::start()),
++                        Key::ArrowUp | Key::Home => m.clamp(DocCaret::start()),
+                         _ => match m.prev_paragraph(m.block_count()) {
+                             Some(p) => DocCaret {
+                                 block: p,
+@@ -14251,7 +14251,7 @@ impl RichDocArea {
+                 };
+                 // w5-141b2 — the End family stands upstream (normalised),
+                 // the Home family downstream.
+-                let affinity = if matches!(key, Key::ArrowRight | Key::ArrowDown) {
++                let affinity = if matches!(key, Key::ArrowRight | Key::ArrowDown | Key::End) {
+                     openapp_text::Affinity::Upstream
+                 } else {
+                     openapp_text::Affinity::Downstream
+@@ -15573,7 +15573,7 @@ impl Widget for RichDocArea {
+     /// `DocBlock::Table` block ADDITIONALLY publishes a live grid/row/cell AX
+     /// subtree — an `AxRole::Grid` over `AxRole::Row` → `AxRole::Cell` nodes
+     /// carrying `position_in_set` / `size_of_set` / `row_index` / `col_index` —
+-    /// via the [`Widget::accessibility_grids`](openapp_widget::Widget::accessibility_grids)
++    /// via the [`Widget::accessibility_grids`]
+     /// hook this widget overrides ([`Self::accessibility_grids`], Phase 7.7 GR5,
+     /// p7-7-28), so the publish engine emits the grid subtree as synthetic
+     /// descendants of this node. That is a real navigable emission into the
+@@ -15606,7 +15606,7 @@ impl Widget for RichDocArea {
+     /// [`openapp_a11y::AxGrid`] per `DocBlock::Table` block — keyed by the block
+     /// index so a table keeps its synthetic NodeIds across an edit to a sibling
+     /// block — built by the SSOT [`Self::table_accessibility`]. The publish
+-    /// engine ([`Widget::accessibility_grids`](openapp_widget::Widget::accessibility_grids))
++    /// engine ([`Widget::accessibility_grids`])
+     /// expands each into synthetic Grid → Row → Cell descendants parented under
+     /// this widget's own node, preserving the `position_in_set` / `size_of_set`
+     /// / `row_index` / `col_index` stamps. A surfaced structure op
+diff --git a/crates/openapp-widgets/src/text_area.rs b/crates/openapp-widgets/src/text_area.rs
+index 09ccdb972..86322512e 100644
+--- a/crates/openapp-widgets/src/text_area.rs
++++ b/crates/openapp-widgets/src/text_area.rs
+@@ -535,7 +535,7 @@ pub fn text_area_shared<M: TextModel + 'static>(
+ ///   `text_signal()` (published at the single commit convergence point
+ ///   [`TextArea::publish_observation`]) — owner ruling #1: the committed text
+ ///   is STATE, there is no `on_change` callback.
+-/// - **signal → area:** a reactive [`root_effect`](openapp_signals::root_effect)
++/// - **signal → area:** a reactive [`root_effect`]
+ ///   subscribed to `value` pushes external writes into the area via a handle,
+ ///   guarded so it never re-applies text already shown. The two guards together
+ ///   make the binding cycle-free.
+@@ -730,7 +730,7 @@ impl<M: TextModel + 'static> TextAreaBuilder<M> {
+     /// # How it coexists with `IntrinsicFill`
+     ///
+     /// Unlike a fixed `Renderable::layout` size, this rides
+-    /// [`Widget::layout_style`](openapp_widget::Widget::layout_style) as a
++    /// [`Widget::layout_style`] as a
+     /// `min_height` clamp the reconciler stamps onto this leaf's Taffy
+     /// `min_size.height` (composed with the reconciler's content floor). Declaring
+     /// a definite min on the parent's MAIN axis (height in a `Column`) also stops
+@@ -754,7 +754,7 @@ impl<M: TextModel + 'static> TextAreaBuilder<M> {
+     /// with the wrapped-paragraph clip in `paint`). So `max_rows(Some(4))` on a
+     /// 10-line body is 4 rows tall.
+     ///
+-    /// Rides [`Widget::layout_style`](openapp_widget::Widget::layout_style) as a
++    /// Rides [`Widget::layout_style`] as a
+     /// `max_height` clamp on this leaf's Taffy `max_size.height`, coexisting with
+     /// [`IntrinsicFill`](openapp_widget::TaffyStyleContribution::IntrinsicFill).
+     /// A `max_rows` BELOW a set [`Self::min_rows`] is overridden by the floor

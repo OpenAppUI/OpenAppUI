@@ -1,0 +1,96 @@
+[package]
+name          = "openapp-signals"
+description = "Reactive primitives for OpenApp: signals, derived values and effects on a thread-local runtime. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[features]
+# Test-support exemption (README §"Public API discipline", CRATES.md Crate 3
+# L849-859). Gates `Signal::id_for_test_support` (the Phase-2 opaque-u64-key
+# accessor used by ship-gate tests to partition `signal::set` trace events by
+# user-named signal). Empty feature — no stable v0.1 public surface is exposed.
+__test-support = ["frame-diagnostics", "__runtime-internal", "openapp-trace/__test-support", "openapp-geo/__test-support"]  # geo: the fixture id door (A35)
+# Production diagnostics for the DevTools frame report. This does not expose
+# reset hooks or __test-support surfaces. Opaque owner/dependency ids are
+# available for the DevTools window publication under this same diagnostic feature.
+frame-diagnostics = []
+# W7-16: scheduler bridge for the widget runtime. Widget consumers declare
+# RepaintHandle instead of calling the raw dirty/wake mechanisms.
+__runtime-internal = []
+
+[dependencies]
+# Fast hashing for the widget subscription index, keyed by framework-minted
+# identities (never user keys).
+rustc-hash = { workspace = true }
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+# Internal storage for the typed signal arena. Per CRATES.md Crate 3 the
+# only third-party dep this crate ships in v0.1.
+slotmap = { workspace = true }
+
+# `log` is the facade for the release-mode cycle-break diagnostic
+# (ARCH §4.3:732 — "logs an error" without specifying the mechanism).
+# Pinned via the workspace; pure facade — no transitive runtime.
+log = { workspace = true }
+
+# P1.5.2: named-trace-event emission at the canonical signal sites
+# (`signal::set`, `derived::recompute`, `effect::run`) per ARCH §15.2 +
+# PLAN §8.2 #1. The emit macros (`event!`) short-circuit when no
+# subscriber is installed (one atomic-relaxed load + branch), so
+# production `cargo run` cost is nil. The crate's default `instrumentation`
+# feature stays on; no additional feature gating at this crate.
+openapp-trace = { workspace = true }
+
+# Q40 (Staff Adj 7) extension — the slotmap drop-handler in P1.12 needs
+# a `pub(crate)` API on `SignalRuntime` keyed by `WidgetId`. Per
+# Staff Adjudication 7-amendment (Q41) the canonical home for
+# `WidgetId` is `openapp-geo` (the bottom-of-tree zero-dep crate);
+# this crate imports the type directly from there. The dep flow is:
+#
+#     openapp-geo → openapp-signals (this dep)
+#     openapp-geo → openapp-platform (re-exports WidgetId)
+#     openapp-geo → openapp-widget   (uses WidgetId via re-export)
+#
+# No cycle. The previous Q40-era `openapp-platform` dep was the
+# Q41 driver — dropped in this card alongside the canonical-home
+# migration.
+openapp-geo = { workspace = true }
+
+[dev-dependencies]
+# w7-08a: budget witnesses consume the one audit/root implementation.
+xtask = { path = "../../xtask" }
+openapp-test-worker = { workspace = true }
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# Activate the `__test-support` feature for this crate's OWN integration
+# tests (same self-dev-dep pattern as openapp-layout/Cargo.toml). The
+# lib is compiled WITHOUT `cfg(test)` when building `tests/*.rs`, so the
+# gated `Signal::id_for_test_support` accessor is otherwise invisible to
+# them — `spec_p4_14_3_signal_unsubscribe_emit.rs` partitions
+# `signal::unsubscribe` trace events by signal key through it.
+openapp-signals = { path = ".", features = ["__test-support"] }
+
+# Property tests for diamond convergence (#1) and effect dependency
+# tracking (#5). Pinned exactly per Q25 / MSRV-drift discipline.
+proptest = { workspace = true }
+
+# P3.3.11b — `seam_d11_l1_signal_allocation_budget` samples process RSS
+# via `sysinfo::Process::memory()` to assert the Phase 3.3 D11 × L1
+# resource-bound budget against the `BudgetTracker::assert_within` API
+# (P3.3.11a foundation). Same dep + same usage shape as
+# `tests/p0_14_phase0_soak.rs` (workspace-root soak ship-gate). Dev-dep
+# only; does NOT propagate to the production tree.
+sysinfo  = { workspace = true }
+
+[lints.clippy]
+doc_lazy_continuation = "allow"   # cosmetic markdown lint on witness banners
+doc_overindented_list_items = "allow"
+# MSRV 1.88 (audit A34): same two allows as [workspace.lints.clippy] (see the root Cargo.toml).
+collapsible_if = "allow"
+manual_is_multiple_of = "allow"

@@ -1,0 +1,16 @@
+error[E0631]: type mismatch in closure arguments
+ --> tests/ui/drag_source_type_mismatch.rs:5:17
+  |
+5 |     let _target=DropDecl::<NoteId>::new(|_payload:TabId,_pos|{});
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^---------------------^^^
+  |                 |                       |
+  |                 |                       found signature defined here
+  |                 expected due to this
+  |
+  = note: expected closure signature `fn(NoteId, openapp_geo::space::Point<openapp_geo::space::Local>) -> _`
+             found closure signature `fn(TabId, _) -> _`
+note: required by a bound in `DropDecl::<T>::new`
+ --> src/mount.rs
+  |
+  | ...andler:impl Fn(T,openapp_geo::space::Point<openapp_geo::space::Local>)+'static)->Self {Self {handler:Rc::new(handler),resolver:Rc...
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DropDecl::<T>::new`

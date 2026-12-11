@@ -1,0 +1,976 @@
+# Authoritative staff/CI leg roster. Generate CI with scripts/generate_ci.py.
+# Bootstrap actions live in ci.template.json; every gate command lives here.
+schema_version = 1
+target_env = "CARGO_TARGET_DIR"
+cache_prefix = "openapp-legs-v1"
+staff_order = ["generated-ci-current", "leg-controls", "known-red-controls", "fold-controls", "feature-coverage-controls", "feature-drift", "workspace-doctests", "miri-trace-soundness", "trace-default", "trace-testing", "trace-no-default", "trace-no-default-testing", "trace-release", "trybuild-drivers", "real-frame-p99", "shared-target-policy", "devtools-world", "feature-matrix", "example-smoke", "onscreen-readback", "native-lifecycle", "unsafe-allowlist", "workspace-tests-all-features", "workspace-tests"]
+
+[[leg]]
+name = "cargo-fmt-check"
+title = "cargo fmt --check"
+command = "cargo fmt --all -- --check"
+blocking = true
+world = "default"
+ci_jobs = ["fmt"]
+staff = false
+
+[[leg]]
+name = "isolated-default-feature-umbrella-and-example-checks"
+title = "isolated default-feature umbrella and example checks"
+command = "@PYTHON@ scripts/style_axes_gate.py default-features"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+[[leg]]
+name = "cargo-clippy-linux"
+title = "cargo clippy (Linux)"
+command = "cargo clippy --workspace --all-targets -- -D warnings"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+[[leg]]
+name = "cargo-clippy-windows"
+title = "cargo clippy (Windows)"
+command = "cargo clippy --workspace --all-targets -- -D warnings"
+blocking = true
+world = "default"
+ci_jobs = ["windows"]
+staff = false
+
+[[leg]]
+name = "cargo-clippy-for-x86-64-pc-windows-msvc-cross-check-no-link"
+title = "cargo clippy for x86_64-pc-windows-msvc (cross-check, no link)"
+command = "env -u SKIA_BINARIES_URL scripts/win_cross_check.sh clippy"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+[[leg]]
+name = "cargo-clippy-for-aarch64-apple-darwin-cross-check-no-link"
+title = "cargo clippy for aarch64-apple-darwin (cross-check, no link)"
+command = "env -u SKIA_BINARIES_URL scripts/mac_cross_check.sh clippy"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+[[leg]]
+name = "audit-all"
+title = "cargo xtask audit-all (shared audit group)"
+command = "cargo run --quiet --package xtask -- audit-all --scope=L1,L2,L4,L6,L7,L8"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux", "windows"]
+staff = false
+
+[[leg]]
+name = "audit-resource-budgets"
+title = "cargo xtask audit-resource-budgets --assert (D11 drift detection per Phase 3.3 P3.3.11d)"
+command = "cargo run --quiet --package xtask -- audit-resource-budgets --assert"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+[[leg]]
+name = "audit-test-taxonomy"
+title = "cargo xtask audit-test-taxonomy --exclude-flake-tolerated (D14 flake quarantine per Phase 3.3 P3.3.14d)"
+command = "cargo run --quiet --package xtask -- audit-test-taxonomy --exclude-flake-tolerated"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux", "windows"]
+staff = false
+
+[[leg]]
+name = "audit-mechanism-witness"
+title = "cargo xtask audit-mechanism-witness --strict (D14 mechanism-witness ship-gate per Phase 3.3 P3.3.14b + P3.3.14d)"
+command = "cargo run --quiet --package xtask -- audit-mechanism-witness --strict"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux", "windows"]
+staff = false
+
+[[leg]]
+name = "audit-foreign-types"
+audit_all_order = 7
+title = "cargo xtask audit-foreign-types (Dependency_Roadmap §Fix"
+command = "cargo run --quiet --package xtask -- audit-foreign-types"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux", "windows"]
+staff = false
+
+[[leg]]
+name = "audit-host-neutral"
+audit_all_order = 8
+title = "cargo xtask audit-host-neutral (public-API policy P4: one surface on every host)"
+command = "cargo run --quiet --package xtask -- audit-host-neutral"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux", "windows"]
+staff = false
+
+# The public-API ceiling (audit S2 / A16). LAST in audit-all: the cheap gates run first.
+# skip_exit: exit 3 = no nightly toolchain (api-baseline) / no v* tag or no tool
+# (semver-checks); audit-all reports SKIPPED, the CI step maps it to success.
+[[leg]]
+name = "api-baseline"
+audit_all_order = 9
+skip_exit = 3
+title = "cargo xtask api-baseline --check (public-API ceiling: rustdoc-JSON snapshot vs api/)"
+command = "cargo run --quiet --package xtask -- api-baseline --check || test $? -eq 3"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+[[leg]]
+name = "semver-checks"
+audit_all_order = 10
+skip_exit = 3
+title = "cargo xtask semver-checks (cargo-semver-checks vs the last v* tag; on at the first tag)"
+command = "cargo run --quiet --package xtask -- semver-checks || test $? -eq 3"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+# API heat 1 census (api-h1): advisory while RED. GREEN since API heat 3 lane T closed the
+# trait arm (its known-red row, xtask audit_api_shape::tests::the_live_umbrella_has_no_shape_findings,
+# left scripts/known_red_tests.txt). api-residue (2026-10-24) added the residue census, whose A40
+# accessor-naming arm stayed RED (35 findings outside openapp-widgets) until the owner ruled the
+# naming table for every crate (A40 strict, 2026-10-24); the API closer renamed the 35 and flipped
+# the leg to blocking: every arm (P1, P2, P5, A20b, A31, A35, A36, A25b, A26, A8, A38, A13, A40)
+# is at zero.
+[[leg]]
+name = "audit-api-shape"
+audit_all_order = 11
+title = "cargo xtask audit-api-shape (public-API census: P1 non_exhaustive, P2 sealed or marked traits)"
+command = "cargo run --quiet --package xtask -- audit-api-shape"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+[[leg]]
+name = "audit-release-profile"
+title = "cargo xtask audit-release-profile (release TEST-PROFILE rot gate)"
+command = "cargo run --quiet --package xtask -- audit-release-profile"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+[[leg]]
+name = "known-red-controls"
+title = "DevTools feature gate adjudicator self-tests"
+command = "@PYTHON@ scripts/test_known_red.py"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux", "windows"]
+staff = true
+
+[[leg]]
+name = "example-smoke-self-test-binary-names-incl-the-windows-exe-path-w5-69"
+title = "example smoke self-test (binary names incl. the Windows .exe path; w5-69)"
+command = "@PYTHON@ scripts/example_smoke.py --self-test"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux", "windows"]
+staff = false
+
+[[leg]]
+name = "fold-controls"
+title = "landing-gate entry points (fold_stray / feature-drift ports) self-tests"
+command = "@PYTHON@ scripts/test_fold_stray_tests.py"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux", "windows"]
+staff = true
+
+[[leg]]
+name = "feature-coverage-controls"
+title = "feature-coverage audit self-test (CI-command parsing)"
+command = "@PYTHON@ scripts/test_feature_test_coverage.py"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = true
+
+[[leg]]
+name = "macos-test-target-selection-resolves-no-stale-linux-known-red-entry"
+title = "macOS test-target selection resolves (no stale Linux known-red entry)"
+command = "@PYTHON@ scripts/macos_test_targets.py --list"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+[[leg]]
+name = "cargo-doc"
+title = "cargo doc"
+command = "cargo doc --workspace --no-deps"
+blocking = true
+world = "default"
+ci_jobs = ["docs-deny-linux"]
+staff = false
+
+[[leg]]
+name = "cargo-doc-each-crate"
+title = "cargo doc, each library crate on its own (-D warnings)"
+command = "@PYTHON@ scripts/doc_each_crate.py"
+blocking = true
+world = "default"
+ci_jobs = ["docs-deny-linux"]
+staff = false
+
+[[leg]]
+name = "cargo-doc-for-aarch64-apple-darwin-cross-check"
+title = "cargo doc for aarch64-apple-darwin (cross-check)"
+command = "env -u SKIA_BINARIES_URL scripts/mac_cross_check.sh doc"
+blocking = true
+world = "default"
+ci_jobs = ["docs-deny-linux"]
+staff = false
+
+[[leg]]
+name = "cargo-deny-check"
+title = "cargo deny check"
+command = "cargo deny check"
+blocking = true
+world = "default"
+ci_jobs = ["docs-deny-linux", "windows"]
+staff = false
+
+[[leg]]
+name = "pdf-owning-native"
+title = "native PDF owning packages"
+command = "cargo nextest run -p openapp-text -p openapp-paint -p openapp-widgets -p openapp --features openapp/pdf --no-fail-fast --retries 0 --test-threads 2"
+blocking = true
+world = "pdf"
+ci_jobs = ["pdf-native-linux"]
+staff = false
+kind = "nextest-adjudicated"
+transcript = "pdf-owning-native.log"
+
+[[leg]]
+name = "feature-leg-openapp-devtools-devtools-overlay-devtools-only-run"
+title = "feature leg — openapp-devtools (devtools overlay; devtools-only RUN)"
+command = "cargo nextest run -p openapp-devtools --features devtools"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "feature-leg-openapp-devtools-widget-body-compile-gate-a6-10-a6-11"
+title = "feature leg — openapp-devtools widget-body COMPILE gate (A6-10/A6-11)"
+command = "cargo test -p openapp-devtools --features devtools,widget-body --no-run"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "devtools-world"
+title = "feature leg — complete openapp-devtools widget-body suite (dr-04)"
+command = "@PYTHON@ scripts/devtools_gate.py"
+blocking = true
+world = "devtools,widget-body"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+
+[[leg]]
+name = "feature-leg-runtime-devtools-bridge-unit-controls"
+title = "feature leg — runtime devtools bridge unit controls"
+command = "cargo nextest run -p openapp-widget --lib --features devtools-bridge --no-fail-fast --retries 0"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "feature-leg-workspace-root-devtools-e2e-openapp-devtools"
+title = "feature leg — workspace-root devtools e2e (openapp/devtools)"
+command = "cargo nextest run -p openapp-workspace-tests --features devtools"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "umbrella-optional-devtools-surfaces"
+title = "umbrella optional DevTools surfaces"
+command = "cargo nextest run -p openapp --features devtools"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "network-without-the-bundled-client"
+title = "network without the bundled client"
+command = "cargo nextest run -p openapp-net --no-default-features"
+blocking = true
+world = "no-default-features"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "feature-leg-openapp-text-stub-paragraph-backend"
+title = "feature leg — openapp-text stub paragraph backend"
+command = "cargo nextest run -p openapp-text --no-default-features --lib"
+blocking = true
+world = "no-default-features"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "feature-leg-openapp-async-smol-spawner-conformance-a6-10"
+title = "feature leg — openapp-async smol spawner conformance (A6-10)"
+command = "cargo nextest run -p openapp-async --no-default-features --features smol"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "feature-leg-umbrella-smol-executor"
+title = "feature leg — umbrella async surface on the smol executor"
+command = "cargo nextest run -p openapp --features async-smol --test misc_3"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "openapp-trace-feature-lattice-no-op-corners-doctest-al3-gaps-1-3-4-7"
+title = "openapp-trace — feature-lattice no-op corners + doctest (AL3 gaps 1/3/4/7)"
+command = "cargo check -p openapp-trace --no-default-features\ncargo nextest run -p openapp-trace --no-default-features\ncargo nextest run -p openapp-trace --no-default-features --features testing\ncargo test -p openapp-trace --doc --no-default-features\n"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "feature-leg-openapp-style-hot-reload"
+title = "feature leg — openapp-style hot-reload"
+command = "cargo nextest run -p openapp-style --features hot-reload"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "feature-leg-openapp-i18n-hot-reload"
+title = "feature leg — openapp-i18n hot-reload"
+command = "cargo nextest run -p openapp-i18n --features hot-reload"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "feature-leg-openapp-async-hot-patch"
+title = "feature leg — openapp-async hot-patch (patch source rule through the apply door)"
+command = "cargo nextest run -p openapp-async --features hot-patch"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "feature-leg-openapp-platform-services-serde-preferences-a6-10"
+title = "feature leg — openapp-platform-services serde Preferences (A6-10)"
+command = "cargo nextest run -p openapp-platform-services --features serde"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["feature-legs-linux"]
+staff = false
+
+[[leg]]
+name = "openapp-trace-release-thread-affinity-leg-al3-gap-5"
+title = "openapp-trace — release thread-affinity leg (AL3 gap 5)"
+command = "cargo nextest run -p openapp-trace --features testing --release"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["release-substrate-linux"]
+staff = false
+
+[[leg]]
+name = "async-substrate-miri-unsafe-is-ub-clean"
+title = "async substrate — miri (unsafe is UB-clean)"
+command = "export MIRIFLAGS=\"-Zmiri-strict-provenance -Zmiri-tree-borrows\"\ncargo +nightly miri test -p openapp-trace --test misc_1 miri_subscriber_dispatch_aliasing:: -- --test-threads=1\ncargo +nightly miri test -p openapp-trace --test misc_1 miri_swap_during_dispatch_soundness:: -- --test-threads=1\nunset MIRIFLAGS\ncargo +nightly miri test -p openapp-async --test misc_1 miri_spawner_threadlocal_and_queue::\n"
+blocking = true
+world = "miri"
+ci_jobs = ["release-substrate-linux"]
+staff = false
+env = { "CARGO_TARGET_DIR" = "@TARGET@/miri" }
+
+[[leg]]
+name = "async-substrate-loom-post-drain-ordering-all-interleavings"
+title = "async substrate — loom (post/drain ordering, all interleavings)"
+command = "RUSTFLAGS=\"--cfg loom\" cargo test -p openapp-async --test misc_1 loom_main_thread_queue_post_drain_ordering::\n"
+blocking = true
+world = "default"
+ci_jobs = ["release-substrate-linux"]
+staff = false
+
+[[leg]]
+name = "phase-3-3-p3-3-2d-v-23-panic-safety-user-binaries-d2-l8-closure"
+title = "Phase 3.3 P3.3.2d — V-23 panic-safety user binaries (D2×L8 closure)"
+command = "cargo test --release -p openapp-workspace-tests --test misc_10 v23_panic_safety_user_binaries:: -- --nocapture\n"
+blocking = true
+world = "release"
+ci_jobs = ["release-substrate-linux"]
+staff = false
+
+[[leg]]
+name = "phase-1-ship-gate-multi-window-state-isolation-p1-17-release"
+title = "Phase 1 ship-gate — multi-window state isolation (P1.17, release)"
+command = "cargo test --release -p openapp-workspace-tests --test misc_2 phase1_multi_window::\n"
+blocking = true
+world = "release"
+ci_jobs = ["release-substrate-linux"]
+staff = false
+
+[[leg]]
+name = "gate-fuzz-smoke-composition-grapheme-replace"
+title = "GATE — fuzz smoke (composition + grapheme + replace)"
+command = "cargo +nightly fuzz run text_model_composition -- -max_total_time=20 -rss_limit_mb=4096\ncargo +nightly fuzz run grapheme_boundary      -- -max_total_time=20 -rss_limit_mb=4096\ncargo +nightly fuzz run text_model_replace     -- -max_total_time=20 -rss_limit_mb=4096\n"
+blocking = true
+world = "fuzz"
+ci_jobs = ["openapp-text-fuzz"]
+staff = false
+
+[[leg]]
+name = "cargo-nextest-run-workspace-ci-linux-profile-under-xvfb-known-red-verdic"
+title = "cargo nextest run --workspace (ci-linux profile, under Xvfb) + known-red verdict"
+command = "set +e\nscripts/with_linux_test_fonts.sh xvfb-run -a -s \"-screen 0 1280x800x24\" \\\n  cargo nextest run --workspace -P ci-linux --no-fail-fast 2>&1 | tee nextest-linux.log\nrc=${PIPESTATUS[0]}\n@PYTHON@ scripts/known_red_gate.py --exit-code \"$rc\" --transcript nextest-linux.log --full-run \\\n  --registry scripts/known_red_tests.txt --section default --section linux\n"
+blocking = true
+world = "default"
+ci_jobs = ["nextest-linux"]
+staff = false
+
+[[leg]]
+name = "workspace-doctests"
+title = "cargo test --workspace --doc (doctests)"
+command = "cargo test --workspace --doc"
+blocking = true
+world = "default"
+ci_jobs = ["nextest-linux", "windows"]
+staff = true
+
+[[leg]]
+name = "compiler-inventory-for-actual-linux-feature-worlds"
+title = "compiler inventory for actual Linux feature worlds"
+command = "@PYTHON@ scripts/feature_test_coverage.py --partial --report feature-coverage-linux.json"
+blocking = true
+world = "default"
+ci_jobs = ["nextest-linux"]
+staff = false
+
+[[leg]]
+name = "real-window-opens-draws-and-closes-x11-xvfb"
+title = "real window opens, draws and closes — X11 (Xvfb)"
+command = "xvfb-run -a -s \"-screen 0 1280x800x24\" cargo nextest run -p openapp-platform --run-ignored all -E 'test(window_opens_and_closes_cleanly_with_real_display)'"
+blocking = true
+world = "default"
+ci_jobs = ["display-linux"]
+staff = false
+
+[[leg]]
+name = "real-window-opens-draws-and-closes-wayland-headless-weston"
+title = "real window opens, draws and closes — Wayland (headless Weston)"
+command = "scripts/with_headless_weston.sh cargo nextest run -p openapp-platform --run-ignored all -E 'test(window_opens_and_closes_cleanly_with_real_display)'"
+blocking = true
+world = "default"
+ci_jobs = ["display-linux"]
+staff = false
+
+[[leg]]
+name = "example-sweep-x11-xvfb-every-example-paints-a-real-frame"
+title = "example sweep — X11 (Xvfb; every example paints a real frame)"
+command = "xvfb-run -a -s \"-screen 0 1920x1200x24\" @PYTHON@ scripts/example_smoke.py --all"
+blocking = true
+world = "default"
+ci_jobs = ["display-linux"]
+staff = false
+
+[[leg]]
+name = "example-sweep-wayland-headless-weston"
+title = "example sweep — Wayland (headless Weston)"
+command = "scripts/with_headless_weston.sh @PYTHON@ scripts/example_smoke.py --all"
+blocking = true
+world = "default"
+ci_jobs = ["display-linux"]
+staff = false
+
+[[leg]]
+name = "glibc-libstdc-floor-of-the-release-binaries-ldev-09-l-r20"
+title = "glibc / libstdc++ floor of the release binaries (ldev-09, L-R20)"
+command = "@PYTHON@ scripts/glibc_floor.py --self-test\n@PYTHON@ scripts/glibc_floor.py @TARGET@/example-smoke/release/hello-window \\\n  @TARGET@/example-smoke/release/widget-showcase\n"
+blocking = true
+world = "default"
+ci_jobs = ["display-linux"]
+staff = false
+
+[[leg]]
+name = "cargo-nextest-run-macos-host-targets-process-per-test"
+title = "cargo nextest run (macOS-host targets; process-per-test)"
+command = "@PYTHON@ scripts/macos_test_targets.py --list\n@PYTHON@ scripts/macos_test_targets.py --run --no-fail-fast\n"
+blocking = true
+world = "default"
+ci_jobs = ["test"]
+staff = false
+
+[[leg]]
+name = "cargo-xtask-test-real-winit-sanity-ime-smoke-tests"
+title = "cargo xtask test-real-winit (sanity + IME smoke tests)"
+command = "set +e\ncargo xtask test-real-winit\nXTASK_EXIT=$?\n# Sanity test result is what gates this step; check stderr for\n# the canonical pass marker. Full IME results visible in logs.\nif cargo xtask test-real-winit 2>&1 | grep -q \"sanity::open_and_close_window PASSED\"; then\n  echo \"[ci] xtask sanity passed\"\n  exit 0\nelse\n  echo \"[ci] xtask sanity FAILED — runner cannot open a real winit window\"\n  exit 1\nfi\n"
+blocking = false
+world = "default"
+ci_jobs = ["native-macos"]
+staff = false
+
+[[leg]]
+name = "feature-leg-openapp-text-spellcheck-macos-nsspellchecker-ffi"
+title = "feature leg — openapp-text spellcheck (macOS NSSpellChecker FFI)"
+command = "cargo nextest run -p openapp-text --features spellcheck"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["native-macos"]
+staff = false
+
+[[leg]]
+name = "feature-leg-gpu-metal-backend-election-fallback-logic-no-real-gpu"
+title = "feature leg — gpu-metal backend election/fallback logic (no real GPU)"
+command = "cargo nextest run -p openapp-platform --features gpu-metal\ncargo nextest run -p openapp-paint --features gpu-metal\n"
+blocking = true
+world = "feature-corner"
+ci_jobs = ["native-macos"]
+staff = false
+
+[[leg]]
+name = "phase-1-ship-gate-counter-e2e-p1-16-release"
+title = "Phase 1 ship-gate — counter e2e (P1.16, release)"
+command = "cargo test --release -p openapp-workspace-tests --test misc_2 phase1_counter_e2e:: -- --nocapture\n"
+blocking = true
+world = "release"
+ci_jobs = ["native-macos"]
+staff = false
+
+[[leg]]
+name = "compiler-inventory-for-actual-macos-feature-worlds"
+title = "compiler inventory for actual macOS feature worlds"
+command = "@PYTHON@ scripts/feature_test_coverage.py --partial --report feature-coverage-macos.json"
+blocking = true
+world = "default"
+ci_jobs = ["native-macos"]
+staff = false
+
+[[leg]]
+name = "gate-coverage-floor-openapp-text-94-lines"
+title = "GATE — coverage floor (openapp-text >= 94% lines)"
+command = "cargo llvm-cov -p openapp-text --summary-only --fail-under-lines 94"
+blocking = true
+world = "default"
+ci_jobs = ["openapp-text-airtight-macos"]
+staff = false
+
+[[leg]]
+name = "gate-mutation-spot-check-critical-functions"
+title = "GATE — mutation spot-check (critical functions)"
+command = "bash scripts/mutation-spotcheck.sh"
+blocking = true
+world = "default"
+ci_jobs = ["openapp-text-airtight-macos"]
+staff = false
+
+[[leg]]
+name = "cargo-build"
+title = "cargo build"
+command = "cargo build --workspace --all-targets"
+blocking = true
+world = "default"
+ci_jobs = ["windows"]
+staff = false
+
+[[leg]]
+name = "cargo-nextest-run-workspace-ci-windows-profile-known-red-verdict"
+title = "cargo nextest run --workspace (ci-windows profile) + known-red verdict"
+command = "cargo nextest run --workspace -P ci-windows 2>&1 | Tee-Object -FilePath nextest.log\n$rc = $LASTEXITCODE\n@PYTHON@ scripts/known_red_gate.py --exit-code $rc --transcript nextest.log\n"
+blocking = true
+world = "default"
+ci_jobs = ["windows"]
+staff = false
+
+[[leg]]
+name = "example-smoke"
+title = "example smoke (live hello-window frame; card w5-69, was tests/misc_8)"
+command = "@PYTHON@ scripts/example_smoke.py"
+blocking = true
+world = "default"
+ci_jobs = ["windows"]
+staff = true
+
+[[leg]]
+name = "cargo-doc-windows"
+title = "cargo doc"
+command = "cargo doc --workspace --no-deps"
+blocking = true
+world = "default"
+ci_jobs = ["windows"]
+staff = false
+
+[[leg]]
+name = "compiler-inventory-for-actual-windows-feature-worlds"
+title = "compiler inventory for actual Windows feature worlds"
+command = "@PYTHON@ scripts/feature_test_coverage.py --partial --report feature-coverage-windows.json"
+blocking = true
+world = "default"
+ci_jobs = ["windows"]
+staff = false
+
+[[leg]]
+name = "require-compiler-backed-coverage-across-the-real-runner-hosts"
+title = "require compiler-backed coverage across the real runner hosts"
+command = "@PYTHON@ scripts/feature_test_coverage.py --aggregate feature-coverage-linux.json feature-coverage-macos.json feature-coverage-windows.json --report feature-coverage-union.json"
+blocking = true
+world = "default"
+ci_jobs = ["feature-coverage-union"]
+staff = false
+
+[[leg]]
+name = "feature-drift"
+title = "feature drift"
+command = "@PYTHON@ scripts/check_feature_drift.py"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = true
+
+[[leg]]
+name = "miri-trace-soundness"
+title = "miri trace soundness"
+command = "cargo +nightly miri test -p openapp-trace --config 'target.aarch64-apple-darwin.runner=\"cargo-miri runner\"' --test misc_1 miri_subscriber_dispatch_aliasing:: -- --test-threads=1\ncargo +nightly miri test -p openapp-trace --config 'target.aarch64-apple-darwin.runner=\"cargo-miri runner\"' --test misc_1 miri_swap_during_dispatch_soundness:: -- --test-threads=1"
+blocking = true
+world = "miri"
+ci_jobs = []
+staff = true
+requires = "miri"
+env = { "MIRIFLAGS" = "-Zmiri-strict-provenance -Zmiri-tree-borrows", "CARGO_TARGET_DIR" = "@TARGET@/miri" }
+
+[[leg]]
+name = "trace-default"
+title = "trace default"
+command = "cargo nextest run -p openapp-trace --no-fail-fast\ncargo test --doc -p openapp-trace"
+blocking = true
+world = "trace-default"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+
+[[leg]]
+name = "trace-testing"
+title = "trace testing"
+command = "cargo nextest run -p openapp-trace --features testing --no-fail-fast\ncargo test --doc -p openapp-trace --features testing"
+blocking = true
+world = "trace-testing"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+
+[[leg]]
+name = "trace-no-default"
+title = "trace no default"
+command = "cargo nextest run -p openapp-trace --no-default-features --no-fail-fast\ncargo test --doc -p openapp-trace --no-default-features"
+blocking = true
+world = "trace-no-default"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+
+[[leg]]
+name = "trace-no-default-testing"
+title = "trace no default testing"
+command = "cargo nextest run -p openapp-trace --no-default-features --features testing --no-fail-fast\ncargo test --doc -p openapp-trace --no-default-features --features testing"
+blocking = true
+world = "trace-no-default-testing"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+
+[[leg]]
+name = "trace-release"
+title = "trace release"
+command = "cargo nextest run -p openapp-trace --features testing --release --no-fail-fast\ncargo test --doc -p openapp-trace --features testing --release"
+blocking = true
+world = "trace-release"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+
+[[leg]]
+name = "trybuild-drivers"
+title = "trybuild drivers"
+command = "cargo nextest run --workspace --no-fail-fast --ignore-default-filter -E 'binary(trybuild_ui) | binary(ui_tr) | binary(seam_typed_embed_registration_binds_key_to_payload)'"
+blocking = true
+world = "trybuild"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+
+[[leg]]
+name = "real-frame-p99"
+title = "real frame p99"
+command = "cargo nextest run -p openapp-widgets --no-fail-fast --ignore-default-filter -E 'binary(p4_9_11_real_frame_budget) and test(=real_frame_within_budget_p99)'"
+blocking = true
+world = "timing"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+
+[[leg]]
+name = "shared-target-policy"
+title = "shared target policy"
+command = "@PYTHON@ scripts/shared_target_dir_check.py"
+blocking = true
+world = "tools"
+ci_jobs = ["lint-linux"]
+staff = true
+
+[[leg]]
+name = "feature-matrix"
+title = "feature matrix"
+command = "@PYTHON@ scripts/feature_matrix_gate.py"
+blocking = true
+world = "matrix"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+
+[[leg]]
+name = "onscreen-readback"
+title = "onscreen readback"
+command = "cargo build --release -p widget-showcase --features openapp/devtools --target-dir \"$CARGO_TARGET_DIR/onscreen\"\ncargo nextest run -p openapp-workspace-tests --no-fail-fast --ignore-default-filter -E 'binary(misc_7) and test(=seam_onscreen_present_buffer_readback::onscreen_default_partial_repaint_backdrop_matches_full_repaint)'"
+blocking = true
+world = "onscreen"
+ci_jobs = []
+staff = true
+enabled_env = "OPENAPP_ONSCREEN_E2E"
+env = { "OPENAPP_ONSCREEN_TARGET_DIR" = "@TARGET@/onscreen" }
+
+[[leg]]
+name = "native-lifecycle"
+title = "native lifecycle"
+command = "cargo nextest run -p openapp-devtools --features devtools,widget-body --no-fail-fast --ignore-default-filter -E 'binary(native_lifecycle)'\ncargo nextest run -p openapp-widget --no-fail-fast --ignore-default-filter -E 'binary(native_window_macos)'"
+blocking = true
+world = "native"
+ci_jobs = []
+staff = true
+enabled_env = "OPENAPP_NATIVE_E2E"
+
+[[leg]]
+name = "unsafe-allowlist"
+title = "unsafe allowlist"
+command = "cargo test -p openapp-workspace-tests --test misc_12 a5_06_forbid_unsafe_code_gate::"
+blocking = true
+world = "source"
+ci_jobs = ["lint-linux"]
+staff = true
+
+[[leg]]
+name = "workspace-tests-all-features"
+title = "workspace tests all features"
+command = "cargo nextest run -p openapp-workspace-tests --all-features --no-fail-fast"
+blocking = true
+world = "all-features"
+ci_jobs = ["feature-legs-linux"]
+staff = true
+kind = "nextest-adjudicated"
+transcript = "staff_test-workspace-tests-all-features.log"
+
+[[leg]]
+name = "leg-controls"
+title = "leg controls"
+command = "@PYTHON@ scripts/test_legs.py"
+blocking = true
+world = "tools"
+ci_jobs = ["lint-linux", "windows"]
+staff = true
+
+[[leg]]
+name = "workspace-tests"
+title = "workspace tests"
+command = "cargo nextest run"
+blocking = true
+world = "default"
+ci_jobs = []
+staff = true
+kind = "nextest-adjudicated"
+staff_final = true
+transcript = "staff_test-nextest.log"
+
+[[leg]]
+name = "generated-ci-current"
+title = "generated ci current"
+command = "@PYTHON@ scripts/generate_ci.py --check"
+blocking = true
+world = "tools"
+ci_jobs = ["lint-linux", "windows"]
+staff = true
+
+[[leg]]
+name = "audit-sketches"
+title = "audit-sketches"
+command = "cargo run --quiet --package xtask -- audit-sketches"
+blocking = true
+world = "source"
+ci_jobs = []
+staff = false
+audit_all_order = 1
+
+[[leg]]
+name = "audit-peek-in-reactive-scope"
+title = "audit-peek-in-reactive-scope"
+command = "cargo run --quiet --package xtask -- audit-peek-in-reactive-scope"
+blocking = true
+world = "source"
+ci_jobs = []
+staff = false
+audit_all_order = 2
+
+[[leg]]
+name = "audit-rustdoc"
+title = "audit-rustdoc"
+command = "cargo run --quiet --package xtask -- audit-rustdoc"
+blocking = true
+world = "source"
+ci_jobs = []
+staff = false
+audit_all_order = 3
+
+[[leg]]
+name = "audit-rustdoc-cross-crate"
+title = "audit-rustdoc-cross-crate"
+command = "cargo run --quiet --package xtask -- audit-rustdoc-cross-crate --scope=L1,L2,L4,L6,L7,L8"
+blocking = true
+world = "source"
+ci_jobs = []
+staff = false
+audit_all_order = 4
+
+[[leg]]
+name = "audit-anti-vapor"
+title = "audit-anti-vapor"
+command = "cargo run --quiet --package xtask -- audit-anti-vapor"
+blocking = true
+world = "source"
+ci_jobs = []
+staff = false
+audit_all_order = 5
+
+[[leg]]
+name = "audit-i18n"
+title = "audit-i18n"
+command = "cargo run --quiet --package xtask -- audit-i18n --warn-fallback"
+blocking = true
+world = "source"
+ci_jobs = []
+staff = false
+audit_all_order = 6
+
+# Windows-port build-05: explicit native controls for the disposable CI runner.
+[[leg]]
+name = "windows-native-hwnd-and-platform-controls"
+title = "Windows native HWND and platform controls"
+command = '''
+cargo nextest run -p openapp-platform --test misc_4 --features __test-support --run-ignored only --test-threads 1 -E 'test(live_window_hwnd_is_recognised_by_the_os) | test(native_hwnd_sampler_observes_the_real_topmost_client_hit) | test(native_preferences_read_and_notifications_deliver_on_owner) | test(native_open_save_cancel_preserves_sta) | test(native_clipboard_roundtrips_unicode_and_both_formats_in_one_write)'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+'''
+blocking = true
+world = "native-windows-disposable"
+ci_jobs = ["windows"]
+staff = false
+env = { "OPENAPP_LIVE_DIALOG" = "1" }
+
+# Windows-port build-05: explicit native controls for the disposable CI runner.
+[[leg]]
+name = "windows-native-accessibility-activation"
+title = "Windows native accessibility activation"
+command = '''
+cargo nextest run -p openapp-widget --test seam_14 --features __test-support --run-ignored only --test-threads 1 -E 'test(hidden_initial_and_deferred_windows_activate_then_show)'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+'''
+blocking = true
+world = "native-windows-disposable"
+ci_jobs = ["windows"]
+staff = false
+
+# Windows-port build-05: explicit native controls for the disposable CI runner.
+[[leg]]
+name = "windows-owned-tray-and-notification-controls"
+title = "Windows owned tray and notification controls"
+command = '''
+# Measure display scale in a separate DPI-aware helper process. This
+# changes that helper's DPI context only, without changing OS settings.
+$env:OPENAPP_EXPECT_NATIVE_SCALE = @PYTHON@ -c "import ctypes; u=ctypes.WinDLL('user32',use_last_error=True); u.SetProcessDpiAwarenessContext.argtypes=[ctypes.c_void_p]; ok=u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)); assert ok or ctypes.get_last_error()==5; u.GetThreadDpiAwarenessContext.restype=ctypes.c_void_p; u.GetAwarenessFromDpiAwarenessContext.argtypes=[ctypes.c_void_p]; assert u.GetAwarenessFromDpiAwarenessContext(u.GetThreadDpiAwarenessContext())>=1; dpi=u.GetDpiForSystem(); assert dpi>0; print(dpi/96.0)"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+cargo nextest run -p openapp-platform-services --test misc_4 --run-ignored only --test-threads 1 -E 'test(/seam_win_(tray|notification)_native/)'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+'''
+blocking = true
+world = "native-windows-disposable"
+ci_jobs = ["windows"]
+staff = false
+
+[[leg]]
+name = "windows-native-printing-controls"
+title = "Windows native print cancellation and virtual-printer output"
+command = "cargo nextest run --locked -p openapp-platform-services --lib --run-ignored only --test-threads 1 -E 'test(windows::print::tests::native_panel_cancellation) | test(windows::print::tests::native_virtual_printer)'"
+blocking = true
+world = "native-windows-disposable"
+# Requires an interactive Windows desktop and Microsoft Print to PDF installed.
+ci_jobs = []
+staff = false
+
+# api-h1-publish (audit S1, A1): the packaging twin of tests/misc_13/conf_api_publishable.rs.
+# blocked_exit: exit 4 = the only findings are members that build through the workspace
+# [patch.crates-io] forks (unverifiable until the forks are published); audit-all reports
+# BLOCKED and names them on every run, the CI step maps the exit to success.
+[[leg]]
+name = "audit-publishable"
+audit_all_order = 21
+blocked_exit = 4
+title = "cargo xtask audit-publishable (package; name fork-dependent crates; verify-build the rest)"
+command = "cargo run --quiet --package xtask -- audit-publishable || test $? -eq 4"
+blocking = true
+world = "default"
+ci_jobs = ["lint-linux"]
+staff = false
+
+# api-h1-publish (audit S1, A34): MSRV check at the declared rust-version, only when that toolchain is installed (never installs).
+[[leg]]
+name = "audit-msrv"
+title = "cargo xtask audit-msrv (cargo +<rust-version> check --workspace when installed)"
+command = "cargo run --quiet --package xtask -- audit-msrv"
+blocking = true
+world = "default"
+ci_jobs = []
+staff = false
+
+[[leg]]
+name = "wgpu-compositor-metal"
+title = "Metal compositor: feature compilation, CPU contracts, evidence gates"
+command = """
+python3 scripts/compositor/check_metal_compile_contract.py
+cargo nextest run -p openapp-paint --lib --features wgpu-compositor,__test-support -E 'test(compositor::) & not test(compositor::executor::)'
+cargo test -p openapp-widgets --test compositor_viewport --test retained_overlays --features wgpu-compositor,__test-support,openapp-paint/__compositor-test-support --no-run
+cargo check -p openapp-platform --features wgpu-compositor
+cargo check -p openapp-platform --example wgpu_native_scheduling_probe --features wgpu-compositor,__test-support,openapp-paint/__compositor-test-support
+cargo check -p openapp-paint --example resource_churn --example wgpu_metal_hardware_acceptance --features __compositor-test-support
+python3 -m unittest discover -s scripts/hardware-acceptance -p 'test_*.py'
+python3 -m unittest discover -s scripts/compositor -p 'test_*.py'
+"""
+blocking = true
+world = "feature-corner"
+ci_jobs = ["native-macos"]
+staff = false

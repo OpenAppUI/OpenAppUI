@@ -1,0 +1,225 @@
+[package]
+name          = "openapp-text"
+description = "The OpenApp text subsystem: text models, carets, IME composition, selection and layout. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+openapp-clock = { workspace = true }
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+openapp-env = { workspace = true }
+# Portable monotonic clock for typing-run idle boundaries, including wasm.
+web-time = { workspace = true }
+# `Point` / `Size` / `Rect` consumed by `LaidOutParagraph::intrinsic_size`
+# / `Paragraph::paint(painter, origin)` / Phase-2 `caret_rect` /
+# `selection_rects` signatures. P1.6.5 first dep.
+openapp-geo   = { workspace = true }
+# `Color`, `Paragraph` trait, `Painter` trait. `LaidOutParagraph`
+# implements `Paragraph`: it records owned paint commands
+# (`Paragraph::record`) that the painter replays. The paint `skia` feature
+# is forwarded by this crate's default-on `skia` feature (below) — the
+# base dep is skia-free so the logic half (TextModel / caret / IME /
+# grapheme / findable / bidi) compiles on wasm32 with
+# `--no-default-features` (wasm compile-parity sweep).
+openapp-paint = { workspace = true }
+# P2.3: typography enums (`FontWeight` / `FontStyle` / `TextAlign`)
+# hosted in `openapp-style` per Q33 / SA10 (breaks the
+# `openapp-style` ↔ `openapp-text` dep cycle); `openapp-text`
+# re-exports for ergonomic access from text-engine clients.
+openapp-style = { workspace = true }
+# Skia-textlayout-backed paragraph shaping + measurement. Optional,
+# activated by the default-on `skia` feature: skia-textlayout is the
+# crate's text shaper and measurement oracle (it feeds layout's Taffy
+# measure pass, caret geometry, and hit-testing), so every native build
+# keeps it on; `--no-default-features` drops the shaping/geometry half
+# (layout / paragraph / font_collection / hit_test / selection_rects /
+# line_layout) for wasm32 compile-parity while the logic half stays.
+skia-safe     = { workspace = true, optional = true }
+# Canonical workspace logging facade. P2.4's `FontCollection::register_ttf`
+# logs a warning via `log::warn!` when Skia rejects supplied bytes (no
+# panic). The card cited `tracing` but the canonical workspace dep is
+# `log` (used by `openapp-platform::dialog`); deviation recorded in
+# impl doc Decisions section per anti-pattern #7.
+log           = { workspace = true }
+# UAX#29 grapheme cluster walking. Drives `prev_boundary` /
+# `next_boundary` (consumed by the `String` reference impl of
+# `TextModel`, by future Caret left/right movement, and by IME preedit
+# cursor placement). P2.2: activated atomically with the TextModel trait.
+# P2.5: also drives `move_word_left` / `move_word_right` via
+# `UnicodeSegmentation::split_word_bound_indices` (Pitfall 14 — UAX-29
+# word boundaries; consistent with the boundary library used by the
+# §8.3 #4 grapheme-boundary oracle).
+# Reuse the workspace ICU4X Unicode property family, not CLDR locale data or
+# another script/range classifier. This is also available in feature-free text.
+icu_properties = { workspace = true }
+unicode-segmentation = { workspace = true }
+# A4-04: the UAX#9 `Bidi_Class` property source backing `bidi::bidi_class`'s
+# first-strong paragraph-direction scan. Replaces the former in-crate toy range
+# table (ASCII-L / basic-Hebrew / core-Arabic only) with the genuine, stable
+# Unicode `Bidi_Class` assignments for EVERY strong script (Cyrillic, Greek, CJK,
+# Devanagari, Latin-1, Armenian, … = strong L; all Arabic-script incl.
+# Persian/Urdu + presentation forms, Hebrew, Thaana, NKo, Syriac = strong R/AL).
+# `#![no_std]` + `alloc`, no icu provider / CLDR blob — stays in the feature-free
+# "logic half" that wasm-compiles under `--no-default-features` (RD1b no-data
+# fence preserved).
+unicode-bidi         = { workspace = true }
+# P2.5: `Signal<T>` consumed by the Caret's three observable signals
+# (`cursors`, `primary_index`, `visible`) plus the derived `position`
+# mirror (Sub-Approach 2a from the P2.5 card).
+openapp-signals = { workspace = true }
+# P2.5: `TextModelRegistry` trait shape + `TextModelToken` opaque
+# token + the process-wide factory hook. Approach 1 Option C from the
+# P2.5 card — the trait lives in `openapp-widget` (Layer 6); the
+# concrete `TextModelRegistryImpl` lives here in `openapp-text` and
+# impls the trait. `openapp-text → openapp-widget` is a fresh edge
+# that does NOT close a cycle (`openapp-widget` does not depend on
+# `openapp-text`).
+openapp-widget = { workspace = true }
+# SA57: `Caret::set_position` / `Caret::set_selection` emit the
+# `caret::set_position` / `caret::set_selection` trace events so the
+# observability stream covers caret mutations (Bug B). `openapp-trace`
+# does NOT depend on `openapp-text`, so this is a fresh edge with no
+# cycle risk; the `instrumentation` feature is on by default at the
+# workspace and the macro no-ops when off.
+openapp-trace = { workspace = true }
+# Phase 7.7 GR5 (p7-7-25): the `DocBlock::Table(DocTable)` block wraps a GR1
+# `SparseGridModel` of styled-paragraph cells. `openapp-model` deps only
+# `openapp-signals`/`openapp-trace` (which this crate already deps) — it does
+# NOT depend on `openapp-text`, so `openapp-text → openapp-model` is a fresh,
+# ACYCLIC edge (GR1 is DAG-below the text tier).
+openapp-model = { workspace = true }
+# Orthogonal document cell selection shares the existing pure grid algebra in native history.
+openapp-grid = { workspace = true }
+
+# p6-07 (Phase 6, DECISIONS.md D4) — the spell-check worker substrate. The
+# `spellcheck` feature's §13.3 channel-poll worker (p6-08) drives the macOS
+# `NSSpellCheckerProvider` off-main via `openapp_async::spawn_blocking` and
+# marshals the misspelled-range result home via `main_thread_post` /
+# `drain_main_thread_queue` (`openapp-async/src/lib.rs:298/357/371`). Declared
+# `optional` and turned on ONLY by the `spellcheck` feature below — the default
+# feature-free build (and the always-present cross-platform provider surface) name
+# no async symbol, so this edge is invisible unless `--features spellcheck`. The
+# edge is ACYCLIC: `openapp-async` deps only `openapp-trace` (which this crate
+# already deps), so it closes no cycle. This card lands the edge; p6-08 wires the
+# worker body behind `#[cfg(feature = "spellcheck")]`.
+openapp-async = { workspace = true, optional = true }
+# W5-195: provider vocabulary is always available from its platform owner.
+openapp-platform-services = { workspace = true, default-features = false }
+
+[features]
+# 2026-08 *_for_test gating pass — widens the `#[cfg(any(test, feature =
+# "__test-support"))]` test seams (e.g. `glyph_boxes_for_test`,
+# `para_mut_for_test`) to external test crates. Mirrors the openapp-net
+# idiom; production consumers never enable it.
+__test-support = ["openapp-trace/__test-support", "openapp-clock/__test-support"]
+
+# Default-on native feature (wasm compile-parity sweep pattern — the
+# off-switch is `--no-default-features`, same as openapp-async / i18n /
+# layout / platform). Gates the Skia shaping + geometry half of the
+# crate: the `layout` / `paragraph` / `font_collection` / `font_enum` /
+# `hit_test` / `selection_rects` / `synthetic_geometry` / `line_layout`
+# modules and their re-exports. The logic half (TextModel + EditHistory
+# + GapBuffer + grapheme/word boundaries + Caret + Findable + styled
+# models + normalize_html + spellcheck surface + bidi) stays present
+# feature-free so it wasm-compiles.
+default = ["skia"]
+skia    = ["dep:skia-safe", "openapp-paint/skia"]
+# p6-07 (Phase 6, DECISIONS.md D4) — the spell-check feature. The cross-platform
+# provider surface (`SpellCheckProvider` / `WordVerdict` / `SpellCheckStore` /
+# `NoOpSpellChecker`, D5) is ALWAYS present (it names no optional dep), so this
+# feature is ADDITIVE + OFF by default: it enables the platform-owned native
+# provider and the text worker. Native dependencies stay in platform-services;
+# Windows uses its COM worker, Linux Hunspell and macOS NSSpellChecker.
+spellcheck = [
+    "openapp-platform-services/spellcheck",
+    "dep:openapp-async",
+]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+openapp-layout = { path = "../openapp-layout", features = ["default", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+# Native-layout source guard follows actual module attributes and method calls.
+syn = { workspace = true }
+openapp-clock = { workspace = true, features = ["__test-support"] }
+tempfile = { workspace = true }
+openapp-test-worker = { workspace = true }
+openapp-widget = { path = "../openapp-widget", default-features = false, features = ["devtools-bridge", "default", "hot-reload", "__runtime-internal", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-style = { path = "../openapp-style", features = ["hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-signals = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-platform-services = { path = "../openapp-platform-services", default-features = false, features = ["serde", "default", "fs-watch", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["default", "skia", "__test-mock-os", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-model = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# Self-edge with `__test-support` enabled so this crate's own integration tests
+# reach the `__test-support`-gated seams under `cargo test -p openapp-text`
+# (openapp-net idiom).
+# Keep native defaults on the selected package, not on this self edge: the
+# no-default-features library CI leg must actually select paragraph_stub.
+openapp-text = { path = ".", default-features = false, features = ["spellcheck", "__test-support"] }
+
+# §8.3 conformance proptests for `TextModel` / `EditHistory<M>`. P2.2.
+proptest      = { workspace = true }
+# `__test-support` exposes `MockPainter` (a non-skia recording `Painter`) so
+# tests can exercise `Paragraph::paint`'s no-op-on-non-skia-scope runtime
+# path without a real Skia surface. Test-only; not a production feature.
+openapp-paint = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
+# `compile_fail` proof that a `TypedDocEmbedRenderer<ImgPayload>` registered
+# under an `EqPayload` key is rejected by the COMPILER — the embed-registry
+# hardening's load-bearing leg (a passing runtime test cannot prove a
+# non-compile). Driven by
+# `tests/seam_typed_embed_registration_binds_key_to_payload.rs`; the fixture
+# lives in `tests/ui_typed_embed/`. Precedent: `crates/openapp-model`,
+# `crates/openapp-widget`, `crates/openapp-i18n`,
+# `crates/openapp-platform-services` (`trybuild = "1"`).
+#
+# MAINTENANCE: the driver binary spawns a nested `cargo`, so it is listed in
+# the `cargo-subprocess` `max-threads = 1` test-group in `.config/nextest.toml`.
+trybuild      = "1"
+
+[lints]
+workspace = true
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Native spelling witnesses keep explicit test edges.
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true, features = ["NSSpellChecker"] }
+objc2-foundation = { workspace = true, features = ["NSString", "NSArray", "NSEnumerator", "NSRange"] }
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+openapp-paint = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+openapp-paint = { workspace = true, features = ["gpu-vulkan"] }
+windows = { workspace = true, features = ["Win32_System_Com"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }
+
+# Native COM admission is exercised by the Windows spelling facade witness.

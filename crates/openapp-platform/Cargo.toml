@@ -1,0 +1,542 @@
+[package]
+name          = "openapp-platform"
+description = "OpenApp's OS layer: windows, the event loop, native menus, clipboard, dialogs and IME. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+openapp-clock = { workspace = true }
+# `SignalSender` posts its writes through the main-thread proxy (and the Linux
+# D-Bus bridge runs on the async substrate).
+openapp-async = { workspace = true }
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+openapp-env = { workspace = true }
+# Internal: geometric primitives consumed by the event-type vocabulary
+# (`Point`, `Size` in `UiEvent` variants; re-exported from `lib.rs` so the
+# top-level surface matches CRATES.md:373).
+openapp-geo = { workspace = true }
+
+# Internal: accessibility vocabulary (`AccessibilityNode`, `AxRole`) named by
+# the `App::ax_hits` lookup seam (`AxHit`), which lets test harnesses resolve
+# widgets by the SAME accessibility metadata AT clients consume. Pure data
+# types — this crate already depends on `accesskit`; `openapp-a11y` is the
+# in-house vocabulary layer over it, so no new external surface.
+openapp-a11y = { workspace = true }
+
+# Internal: Painter trait + SkiaPainter backend. Per Staff Adj 6 P0.10-
+# onboarding constraint, `OpenAppHandler::redraw` constructs a real
+# `SkiaPainter` (not `NoopPainter`) so the production `App::draw` path
+# renders actual pixels. The Phase-0 `NoopPainter` stays as a
+# `pub(crate)` test fallback for unit tests that exercise the trait
+# vocabulary without spinning up the full Skia stack.
+#
+# `openapp-paint/skia` (which pulls `skia-safe` + `softbuffer` into the dep
+# tree) is forwarded by THIS crate's default-on `skia` feature rather than
+# hard-enabled here, so a wasm32 build (`--no-default-features`) compiles the
+# windowing/event/runtime layer without the Skia raster stack
+# (docs/WEB_PORT.md §3.3) — the present arm no-ops until a Web painter exists.
+openapp-paint = { workspace = true }
+
+# P3.3.1 V-23 BINDING: optional direct `skia-safe` dep so the
+# `headless::HeadlessHarness` module (gated under `__test-support`) can
+# name `skia_safe::Surface` / `skia_safe::ImageInfo` / `skia_safe::surfaces::raster`
+# directly. `openapp-paint` already pulls `skia-safe` transitively via
+# its own `skia` feature; this entry just makes the symbol reachable
+# at this crate's edition-2021 import path. Per Q18 the __test-support
+# exemption authorizes the foreign type in the harness's public surface.
+skia-safe = { workspace = true, optional = true }
+
+# P3.3.1 V-23 BINDING: optional `png` dep for `HeadlessHarness::dump_png`.
+# Mirrors the openapp-paint pattern at `crates/openapp-paint/Cargo.toml:41`
+# (`png` is optional and gated behind `__test-support`). Pure-Rust, zero-
+# `unsafe` codec; v0.17 pinned to match openapp-paint.
+png = { version = "0.17", optional = true }
+
+# Internal: reactive primitives. P1.8.5 (FindBarController) returns
+# `Signal<bool>` / `Signal<String>` from `WindowHandle::find_bar()`. The
+# crate has no other consumer of `openapp-signals` in v0.1; the dep is
+# additive and does not introduce a cycle (`openapp-signals` is a leaf
+# crate in the workspace dep graph).
+openapp-signals = { workspace = true }
+
+# p5ps-14 (D8): the `url::Url` payload of the inbound deep-link route. The
+# macOS `NSAppleEventManager` `kAEGetURL` handler
+# (`src/macos/url_apple_event.rs`) reads each delivered `keyDirectObject`
+# URL string and parses it into a `url::Url`, feeding it to the deep-link sink
+# the consumer bridge (p5ps-15) registers. Lives in `[dependencies]` (not the
+# macOS-only table) per the card spec / DECISIONS.md D8 — `url` is a leaf
+# workspace crate, so the edge is additive and acyclic. The only consumer is
+# the macOS-gated Apple-Event module; on non-macOS the crate is linked but
+# unreferenced.
+url = { workspace = true }
+
+# Cross-platform window + event-loop substrate. Pinned at 0.30 per
+# Dependency_Roadmap §2.1; default-features = false because we don't want
+# the wayland / x11 platform shim drag on macOS, and the `rwh_06` feature
+# is required so winit's window types implement `raw-window-handle` 0.6
+# (which softbuffer 0.4 needs to allocate a surface).
+winit = { workspace = true }
+
+# Software-rendered backbuffer. v0.1 is softbuffer-only per CRATES.md:570;
+# Metal / D3D12 GpuSurfaces land in v0.2. softbuffer 0.4 requires
+# `raw-window-handle` 0.6, which winit 0.30's `rwh_06` feature provides.
+softbuffer = { workspace = true }
+
+# Diagnostic logging for the event loop (winit translation gaps, surface
+# allocation hiccups, etc.). The `log` crate is the workspace's standard
+# diagnostic seam; openapp-trace bridges to it in P0.3 (deferred).
+log = { workspace = true }
+
+# Accessibility tree. Phase 0 pulls the dep so the type is in scope for
+# Phase 4's `openapp-a11y` wiring per CRATES.md:384; no `TreeUpdate` is
+# built in P0.5.
+accesskit = { workspace = true }
+
+# P3.1: openapp-style — the theme vocabulary (`Theme::dark()`/`light()`, the
+# neutral-backdrop palette the cross-platform clear-color fallback in
+# app.rs reads). Consumed by UNGATED code, so it lives in the unconditional
+# `[dependencies]` table — it sat in the macOS target table until the wasm
+# compile-parity pass (2026-07-20) revealed non-macOS targets never linked it.
+openapp-style = { workspace = true, features = ["__runtime-internal"] }  # api-residue (A38): the platform_bridge hooks
+
+# openapp-trace span/event emit-points. NON-OPTIONAL — the production
+# `redraw` path emits a live `present::pass` span and stamps each redraw
+# with the window's `TraceOriginScope`; those call sites are UNGATED, so
+# the crate path must always be in scope on EVERY target. (The dep block
+# always said "Lives in [dependencies]" but physically sat inside the
+# macOS target table until the wasm compile-parity pass moved it.)
+# `openapp-trace` ships `default = ["instrumentation"]`, so spans are LIVE
+# in production; with instrumentation off they compile to no-ops.
+openapp-trace = { workspace = true }
+
+# macOS direct AppKit. Per-crate `[target.'cfg(...)'.dependencies]` table —
+# the workspace root cannot host platform-conditional dep tables (see the
+# workspace `Cargo.toml` comment block). Pins live in `[workspace.dependencies]`
+# (objc2 = "0.5", objc2-app-kit = "0.2", objc2-foundation = "0.2") per
+# Dependency_Roadmap §2.1 (Q5 in `docs/build/questions.md`).
+[target.'cfg(target_os = "macos")'.dependencies]
+# P4.4: AccessKit macOS platform adapter. Per ARCH §12.6:4856-4862 + P4.4
+# Sub-deliverable F, the per-window `accesskit_macos::Adapter` consumes
+# `TreeUpdate`s produced by `openapp_widget::Runtime::publish_ax` and
+# exposes them to NSAccessibility. The adapter is constructed at window-
+# create time bound to the window's NSView; `update_if_active` fires once
+# per frame (step 10); the registered `ActionHandler` channel-poll-forwards
+# `ActionRequest`s through the seam in
+# `openapp_widget::accessibility_publish` (Sub-deliverable D).
+accesskit_macos  = { workspace = true }
+objc2            = { workspace = true }
+# Per-symbol features must be enabled at the consumer site (objc2-app-kit
+# and objc2-foundation 0.2 ship with `default = ["std"]` only — every
+# class / constant is gated). The `NSPasteboard` feature pulls in
+# `bitflags` and the foundation pieces it needs (NSArray, NSData, NSDictionary,
+# NSError, NSObject, NSString, NSURL).
+objc2-app-kit    = { workspace = true, features = [
+    "NSPasteboard",
+    # P0.8 file dialogs: NSOpenPanel inherits NSSavePanel → NSPanel →
+    # NSWindow → NSResponder; the per-symbol feature flags must be enabled
+    # explicitly because objc2-app-kit 0.2 does NOT auto-pull super-class
+    # features. Per `~/.cargo/registry/src/index.crates.io-*/objc2-app-kit-0.2.2/src/generated/NSOpenPanel.rs`
+    # all NSOpenPanel methods are gated behind these four features.
+    "NSOpenPanel",
+    "NSSavePanel",
+    "NSPanel",
+    "NSWindow",
+    "NSGraphics",
+    "NSResponder",
+    # P3.2 (AccessibilityPreferences macOS production backend): adds
+    # `NSWorkspace` (for `sharedWorkspace()`) plus the explicit
+    # `NSAccessibility` feature for the `NSWorkspaceAccessibilityDisplay`
+    # extension category that exposes
+    # `accessibilityDisplayShouldIncreaseContrast` /
+    # `accessibilityDisplayShouldReduceMotion` /
+    # `accessibilityDisplayShouldReduceTransparency` (see
+    # `~/.cargo/registry/src/index.crates.io-*/objc2-app-kit-0.2.2/src/generated/NSAccessibility.rs:114-132`).
+    # The two features must BOTH be enabled — `NSWorkspace` alone
+    # doesn't surface the category methods because the `extern_methods!`
+    # block in `NSAccessibility.rs` is gated `#[cfg(feature = "NSWorkspace")]`
+    # but the whole `NSAccessibility.rs` module itself is `#[cfg(feature
+    # = "NSAccessibility")]`-gated in `src/generated/mod.rs`.
+    "NSWorkspace",
+    "NSAccessibility",
+    # P3.1: `NSApplication` + `NSAppearance` are required for the macOS
+    # dark-mode auto-follow observer (`Theme::system_signal()`'s
+    # production body). `NSApplication` exposes `sharedApplication(mtm)`
+    # + `effectiveAppearance()`; `NSAppearance` exposes
+    # `NSAppearanceNameAqua` / `NSAppearanceNameDarkAqua` for the
+    # light/dark discriminator. Both gates are per-symbol features in
+    # objc2-app-kit 0.2 per
+    # `~/.cargo/registry/src/index.crates.io-*/objc2-app-kit-0.2.2/src/generated/NSApplication.rs`
+    # and `.../NSAppearance.rs`.
+    "NSApplication",
+    "NSAppearance",
+    # Custom window chrome (`src/macos/chrome.rs`): the standard window
+    # buttons (`standardWindowButton:` returns an `NSButton`, gated on all
+    # three) and the title-band views they sit in.
+    "NSView",
+    "NSControl",
+    "NSButton",
+    # P4.27a-macos: the production global-hotkey monitor. `NSEvent` gates the
+    # `NSEvent` class + the `NSEventMask` / `NSEventModifierFlags` NS_OPTIONS
+    # (all in `src/generated/NSEvent.rs`); `block2` gates the two monitor
+    # class methods whose signatures NAME `block2::Block` —
+    # `addGlobalMonitorForEventsMatchingMask:handler:` /
+    # `addLocalMonitorForEventsMatchingMask:handler:` (see
+    # `~/.cargo/registry/src/index.crates.io-*/objc2-app-kit-0.2.2/src/generated/NSEvent.rs:877-891`).
+    # Consumed by `src/macos/hotkey_monitor.rs`.
+    "NSEvent",
+    "block2",
+] }
+# `NSURL` is required for the `panel.URL()` accessor used by the file-dialog
+# backend (NSSavePanel returns `Option<Retained<NSURL>>` from `URL()`).
+# P3.1: `NSKeyValueObserving` is required for the NSAppearance KVO
+# observer install (`addObserver:forKeyPath:options:context:`); `NSObject`
+# is required so the `declare_class!` observer subclass can declare
+# `Super = NSObject` and override
+# `observeValueForKeyPath:ofObject:change:context:`; `NSDictionary` is
+# required because the KVO callback receives `Option<&NSDictionary<...>>`
+# as the `change` argument.
+# p5ps-14: `NSAppleEventManager` + `NSAppleEventDescriptor` are required for the
+# inbound-URL `kAEGetURL` Apple Event handler (`src/macos/url_apple_event.rs`).
+# objc2-foundation 0.2.2 gates each class behind its own per-symbol feature
+# (`NSAppleEventManager = []`, `NSAppleEventDescriptor = ["bitflags"]` per
+# `~/.cargo/registry/src/index.crates.io-*/objc2-foundation-0.2.2/Cargo.toml:110-111`).
+# `NSAppleEventManager` brings `sharedAppleEventManager()`; `NSAppleEventDescriptor`
+# brings the descriptor type + its `stringValue()` accessor (gated under
+# `NSString`, already enabled). The `setEventHandler:andSelector:forEventClass:
+# andEventID:` registration + `paramDescriptorForKeyword:` read are NOT generated
+# and are called via raw `msg_send!`/`msg_send_id!` (no extra feature needed for
+# those raw calls — only the two class features). This route does NOT install an
+# `NSApplicationDelegate` (winit owns the single NSApp delegate slot), so no
+# delegate-related feature is added here for it.
+objc2-foundation = { workspace = true, features = [
+    "NSString",
+    "NSArray",
+    "NSURL",
+    "NSKeyValueObserving",
+    "NSObject",
+    "NSDictionary",
+    "NSAppleEventManager",
+    "NSAppleEventDescriptor",
+    # A11y-live (macOS accessibility text-scale + display-options live
+    # updates): `NSUserDefaults` exposes `standardUserDefaults()` +
+    # `doubleForKey:` for the `AppleAccessibilityFontSizeScale` read;
+    # `NSNotification` exposes `NSNotificationCenter` (the
+    # `addObserver:selector:name:object:` registration for
+    # `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`) +
+    # the `NSNotificationName` type that constant is declared as;
+    # `NSThread` exposes `isMainThread` (class method) +
+    # `performSelectorOnMainThread:withObject:waitUntilDone:` — the
+    # AppKit-native main-thread marshal the observer uses so an
+    # off-main KVO/notification delivery is NEVER dropped (it re-posts
+    # itself to the main runloop; no dependency on the app having
+    # installed an openapp-async spawner).
+    "NSUserDefaults",
+    "NSNotification",
+    "NSThread",
+    # `NSRunLoop` + `NSDate` are consumed by the a11y-live observer
+    # witness (`tests/seam_a11y_change_observer_live.rs`, a
+    # `harness = false` main-thread binary) to PUMP the main runloop so
+    # the production `performSelectorOnMainThread:` marshal arm is
+    # exercised end-to-end in-process — no test-only delivery escape
+    # hatch exists in the production observer.
+    "NSRunLoop",
+    "NSDate",
+] }
+
+# P4.27a-macos: `block2` is a DIRECT dep edge because objc2 0.5.2 does NOT
+# re-export `block2` (no `pub use block2` in `objc2-0.5.2/src/lib.rs`), so
+# `src/macos/hotkey_monitor.rs` naming `block2::RcBlock` at the
+# `addGlobalMonitorForEventsMatchingMask:handler:` /
+# `addLocalMonitorForEventsMatchingMask:handler:` call sites requires the
+# edge. Mirrors the `openapp-platform-services` precedent (its
+# `crates/openapp-platform-services/Cargo.toml` block2 block); the `0.5`
+# line is the objc2-0.5-family release already resolved in `Cargo.lock`.
+block2           = { workspace = true }
+
+# Phase 7 / E2 (card p7-03 / D3): metal-rs (`metal`) — the `CAMetalLayer`
+# (`MetalLayer`) the per-window `WindowBackend::Metal` arm attaches to the
+# window's NSView at `create_window_with_id`. `optional = true` (pulled in ONLY
+# under `--features gpu-metal`, via the `dep:metal` forward in the feature below)
+# and target-gated to macOS via this `[target.'cfg(target_os = "macos")'.dependencies]`
+# table — never resolved on Linux/Windows (even under `--features gpu-metal`),
+# never on macOS without the feature, so the default/non-macOS/no-Metal softbuffer
+# fallback build is unperturbed (D4). Declaring it ONLY here (NOT in the
+# unconditional `[dependencies]`) is load-bearing (the macOS-gating shape mirrors
+# `crates/openapp-paint/Cargo.toml`); the version is pinned once in the root
+# `[workspace.dependencies]`. This dep probes for a Metal device in app.rs.
+metal            = { workspace = true, optional = true }
+
+# Windows direct accessibility backend. Per-crate
+# `[target.'cfg(windows)'.dependencies]` table — the workspace root cannot host
+# platform-conditional dep tables (see the workspace `Cargo.toml` comment
+# block). The pin lives in `[workspace.dependencies]`
+# (`accesskit_windows = "0.33"`, the line depending on accesskit ^0.24) per
+# Dependency_Roadmap §2.1.
+[target.'cfg(windows)'.dependencies]
+arboard = { workspace = true }
+rfd = { workspace = true }
+# P4.11.1.3 (Entry 18c closure): `accesskit_windows::Adapter` is the Windows
+# a11y outbound backend — the symmetric counterpart to the macOS
+# `accesskit_macos::Adapter` consumed under the `cfg(target_os = "macos")` table
+# above. The runtime wiring (per-window adapter construction + `TreeUpdate`
+# publish) is a future v0.2 deliverable (Entry 2); this cfg-gated consumer
+# reserves the dep on the Windows graph ONLY. Because no crate consumes it on
+# non-Windows targets, `accesskit_windows` is ABSENT from the macOS/Linux
+# dependency graph + `Cargo.lock` — replacing the prior inert unconditional
+# `[workspace.dependencies]` dead pin that falsely signalled "Windows a11y is
+# wired".
+accesskit_windows = { workspace = true }
+# Windows-port Wave 2 (plat-01): Win32 bindings for the `crate::windows`
+# backends (message window, COM apartment, HWND live witness). Feature set is
+# the workspace pin's union; absent from the macOS/Linux graph like
+# `accesskit_windows` above.
+windows = { workspace = true }
+
+# Linux windowing (Linux-port Wave 0, lbuild-01). The workspace winit pin is
+# `default-features = false` (only `rwh_06`), which on Linux leaves winit with
+# neither backend and trips its "platform not supported" compile_error!. This
+# table re-enables X11 + Wayland for Linux ONLY (resolver 2 keeps it out of the
+# macOS/Windows graphs). Every backend library is dlopen'd at runtime
+# (`wayland-dlopen`, x11-dl), so no -dev package is needed to build;
+# `wayland-csd-adwaita` draws the title bar GNOME's Wayland does not provide.
+# Keep this table identical in every manifest that names winit (openapp-platform
+# and xtask; pinned by tests/misc_12/conf_linux_winit_backends.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { workspace = true, features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
+zbus = { workspace = true }
+zbus_macros = { workspace = true }
+smol = { workspace = true }
+x11rb = { workspace = true, features = ["xkb"] }
+libc = { workspace = true }
+async-signal = { workspace = true }
+arboard = { workspace = true }
+wl-clipboard-rs = "=0.9.4"
+rfd = { workspace = true }
+wayland-client = "=0.31.14"
+wayland-backend = { version = "=0.3.15", features = ["client_system", "dlopen"] }
+wayland-protocols = { version = "=0.32.13", features = ["client", "staging"] }
+wayland-protocols-plasma = { version = "=0.3.12", features = ["client"] }
+
+[dev-dependencies]
+openapp-clock = { workspace = true, features = ["__test-support"] }
+# w7-08a: budget witnesses consume the one audit/root implementation.
+xtask = { path = "../../xtask" }
+tempfile = { workspace = true }
+openapp-async = { workspace = true, features = ["default", "tokio"] } # Match the workspace test world; the Linux normal graph stays async-io only.
+openapp-test-worker = { workspace = true }
+openapp-style = { path = "../openapp-style", features = ["hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-platform = { path = ".", features = ["default", "skia", "__test-mock-os", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-paint = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# p7h-03 (P3): the device-iff-Metal election totality proptest
+# (`tests/seam_p7h_election_device_iff_metal_totality.rs`) fuzzes the pure
+# `resolve_backend` election fn over the {Softbuffer,Metal,D3D12,Auto} ×
+# {Some,None} cartesian product, asserting the device-iff-Metal invariant +
+# fell_back⇒Softbuffer + concrete-launchable-backend totality. Pure logic,
+# test-only — adds no production surface.
+proptest = { workspace = true }
+# w5-68 — the harness-identity arm (`tests/misc/conf_w568_harness_primary_window.rs`)
+# parses `src/headless.rs` to pin `WindowId::MAIN` to the default constructor.
+syn = { workspace = true }
+# P4-baseline-fix (KVO cross-process serialization). Cross-process
+# advisory file-lock used by the macOS-appearance-touching seam tests
+# (`seam_d10_l7_kvo_coherence_concurrency`, `seam_d3_l7_nsappearance_decoding`)
+# to serialize against sibling test binaries in OTHER crates that
+# install `SystemThemeBackend` (openapp-style's
+# `seam_theme_system_signal_macos_appearance_kvo` + `ap15_diagnostic_*`
+# + `seam_d12_l2_nsappearance_*`) under `cargo test --workspace`. The
+# fix is dev-dep-only and never reaches production builds. See
+# workspace `Cargo.toml`'s `fs2` block for the crate-choice rationale.
+fs2 = { workspace = true }
+
+# Phase-7 planning witness (E3): the `seam_p7_present_trace_records_backend`
+# witness asserts the spec-mandated `present` trace records the active backend
+# via `openapp_trace::TestSubscriber` (ARCH §7.7 / docs/ARCHITECTURE.md:2801).
+# `TestSubscriber` lives behind `openapp-trace/testing`, which this crate's
+# `__test-support` feature does NOT activate (it pulls only
+# `openapp-trace/instrumentation`). This dev-only dependency exposes the
+# `testing` surface to the integration-test target; it never reaches production
+# builds. The workspace `openapp-trace` already ships the `testing` feature
+# (Cargo.toml:472). Test-harness infra only — adds no production API.
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }
+
+[features]
+wgpu-compositor = ["gpu-metal"] # compatibility alias; Metal always uses the compositor
+# The Skia raster present path (`SkiaPainter` + `WindowPainterState` in the
+# softbuffer redraw arm). Default-on so every native build keeps today's
+# rendering; a wasm32 build opts out (`--no-default-features`) because
+# skia-safe has no wasm build (docs/WEB_PORT.md §3.3) — the present arm
+# no-ops until a Web painter backend exists. `gpu-metal` and `__test-support`
+# both build on the Skia path, so they require it.
+default = ["skia"]
+skia    = ["openapp-paint/skia", "dep:skia-safe"]
+
+# Retained Metal compositor. Enabled by the umbrella's macOS dependency table;
+# wgpu owns native presentation while Skia rasterizes retained UI spans.
+# Explicit Backend::Softbuffer and initialization/frame failure retain software.
+gpu-metal = ["skia", "openapp-paint/wgpu-compositor", "dep:metal"]
+# Windows uses the shared wgpu compositor (Vulkan underneath) with Skia Graphite.
+gpu-vulkan = ["skia", "openapp-paint/wgpu-vulkan"]
+# Linux uses the shared wgpu compositor (Vulkan underneath) with Skia Graphite, as macOS does.
+gpu-graphite = ["skia", "openapp-paint/wgpu-graphite"]
+
+# Test-support feature: expose `clipboard::with_mock_backend` to integration
+# tests + downstream test harnesses. Per the §"Test-support exemption" in
+# `docs/build/README.md` (Q18), foreign types are allowed in `pub` signatures
+# of items gated `#[cfg(any(test, feature = "__test-support"))]`; here we
+# expose only std types (`FnOnce` + the `R` return), so the exemption is
+# unused — but the gating pattern matches the rest of the workspace. Phase 1
+# may unify this with similar OS-mocks (file-dialog, IME) under a shared
+# `__test-mock-os` flag.
+__test-mock-os = ["openapp-trace/__test-support"]
+
+# Test-support feature for in-process synthetic event injection. Adds the
+# `app::run_synthetic` entry point per Q19 (Staff Adj 2). Gated behind
+# this feature so the test harness drives `App::on_event` / `App::draw`
+# directly without spinning up a winit event loop — the soak in
+# `tests/p0_14_phase0_soak.rs` is the sole consumer in v0.1. The harness
+# emits `frame` / `event::dispatch` / `paint::pass` spans (via the now
+# non-optional `openapp-trace` dep) for the soak's trace-stream-shape
+# assertion.
+#
+# P3.3.1 V-23 BINDING: also exposes the in-process headless harness at
+# `crate::headless::HeadlessHarness`. The harness drives a real `App`
+# through frames with a real `SkiaPainter` over a caller-owned raster
+# surface so V-23 ship-gate tests can sample pixels after each frame
+# (see `crates/openapp-platform/src/headless.rs` module rustdoc for the
+# Path A vs Path B decision). Requires `openapp-paint/__test-support` to
+# reach `build_test_painter` / `drain_test_painter`; the activation here
+# pulls them in transitively. `dep:png` is required for the harness's
+# `dump_png` diagnostic helper (writes the current framebuffer to disk
+# when an observation assertion fails).
+# Native raster fixtures explicitly opt into Skia; behavioral seams stay portable.
+__test-support-native = ["__test-support", "skia", "openapp-paint/__test-support-native"]
+__test-support = [
+    # api-h3 lane P (A35): fixture ids come from `WidgetId::from_raw`, a
+    # `__test-support` door of openapp-geo.
+    "openapp-geo/__test-support",
+    "openapp-clock/__test-support",
+    "openapp-trace/__test-support",
+    # NOTE: `openapp-trace` is now a NON-optional dependency (see its
+    # `[dependencies]` entry) with `instrumentation` on by default, so
+    # __test-support no longer pulls it via `dep:openapp-trace` nor force-
+    # enables `openapp-trace/instrumentation` — the `run_synthetic` /
+    # `headless` harness spans are live unconditionally, alongside the
+    # production `redraw` spans.
+    # P3.1: activate openapp-style's __test-support so the
+    # `SystemThemeBackend::Drop` impl can call
+    # `platform_bridge::clear_appearance_observer_hook` (gated behind
+    # openapp-style's `__test-support` feature) on teardown.
+    "openapp-style/__test-support",
+    # P3.3.1 V-23 BINDING: openapp-paint/__test-support exposes
+    # `build_test_painter` + `drain_test_painter` (`SkiaPainter::for_test`
+    # over a caller-owned raster surface). Pulled by `headless.rs`.
+    "openapp-paint/__test-support",
+    # P3.3.1 V-23 BINDING: `dep:png` powers
+    # `HeadlessHarness::dump_png` (writes the current framebuffer to
+    # disk when an observation assertion fails — mirrors the golden
+    # harness's PNG-on-mismatch pattern at
+    # `openapp-paint/src/test_support/golden.rs:439`).
+    "dep:png",
+    # fix61 IME-LEAK: expose `SignalRuntime::signal_count` /
+    # `Signal::id_for_test_support` (both gated
+    # `cfg(any(test, feature = "__test-support"))` in openapp-signals) to this
+    # crate's integration tests. The IME stale-handle leak-soak witness
+    # (`tests/seam_fix61_ime_state_fallback_no_leak.rs`) needs the live
+    # signal-cell count to prove the no-runtime fallback reuses one shared
+    # sentinel instead of minting a fresh cell per call. Additive,
+    # test-only — adds no production surface.
+    "openapp-signals/__test-support",
+]
+
+# K4 coverage seam: executes the NSOpen/NSSavePanel CONFIGURATION band of
+# `src/macos/dialog.rs` (construct → configure_common → default_name) for
+# real and reads the attributes back, without ever calling the blocking
+# `runModal`. `harness = false` because `MainThreadMarker` (and the
+# `MainThreadOnly` panel types) need the REAL process main thread — the
+# default libtest harness runs `#[test]` fns on worker threads, where
+# `require_main_thread()` debug-panics by design. `required-features`
+# keeps the binary out of feature-less runs: it consumes
+# `macos::dialog::test_support`, which only exists under
+# `cfg(any(test, feature = "__test-support"))`.
+[[test]]
+name = "macos_dialog_panel_config"
+harness = false
+required-features = ["__test-support"]
+
+# P4.6 file-drop event-sequence pinning: consumes the `headless` harness
+# module, which only exists under `cfg(any(test, feature = "__test-support"))`
+# (lib.rs:77) — without this stanza the test target fails to COMPILE under
+# default-feature runs (`cargo nextest run -p openapp-platform`). Standard
+# libtest harness (its #[test] fns drive HeadlessHarness directly; no
+# main-thread pinning like the dialog seam above).
+[[test]]
+name = "file_drop_event_sequence"
+required-features = ["__test-support"]
+
+# A11y-live observer witness: `harness = false` so its `main()` runs on
+# the REAL process main thread (libtest dispatches #[test] fns to
+# worker threads) — required to drive the observer's production
+# inline-delivery arm AND to pump the main runloop for the
+# `performSelectorOnMainThread:` marshal arm. No extra features needed
+# (it consumes only the production facade).
+[[test]]
+name = "seam_a11y_change_observer_live"
+harness = false
+
+# Unsafe tests T3: the inbound Apple-event doors (kAEGetURL / kAEOpenDocuments
+# handlers + the WillFinishLaunching re-register) dispatched through the real
+# NSAppleEventManager. `harness = false` because the installs need the REAL
+# process main thread (`MainThreadMarker`); `__test-support` for
+# `launch_routes::queued_for_test_support`.
+[[test]]
+name = "macos_apple_events"
+harness = false
+required-features = ["__test-support"]
+
+[lints]
+workspace = true
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openapp-platform = { path = ".", features = ["gpu-metal"] }
+openapp-paint = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-platform = { path = ".", features = ["gpu-vulkan"] }
+openapp-paint = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-platform = { path = ".", features = ["gpu-graphite"] }
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }
+
+# w7-06: native ownership uses the same X11/Wayland libraries as winit.
+# These are host adapters, absent from other hosts and from public signatures.
+[target.'cfg(target_os = "linux")'.dependencies.x11-dl]
+version = "2.21"
+[target.'cfg(target_os = "linux")'.dependencies.wayland-sys]
+version = "0.31"
+features = ["client", "dlopen"]
+[[test]]
+name = "linux_file_dialog_native"
+harness = false
+required-features = ["__test-support"]

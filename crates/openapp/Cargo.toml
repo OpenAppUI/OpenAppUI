@@ -1,0 +1,388 @@
+[package]
+name          = "openapp"
+description = "A native, general-purpose desktop UI framework for Rust, rendered with Skia on macOS, Windows and Linux."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[dependencies]
+openapp-env = { workspace = true }
+openapp-geo               = { workspace = true }
+openapp-trace             = { workspace = true }
+# Native opt-ins (wasm compile-parity, 2026-07-21): the workspace specs for
+# platform / platform-services / widget / widgets / text are
+# `default-features = false` now. The umbrella — the crate that assembles the
+# runnable native app — re-enables the Skia present path + raster/shaper and
+# the notify-backed fs-watch through its OWN default-on `skia` / `fs-watch`
+# features (see [features]), so a wasm32 `--no-default-features` build can
+# shed the whole native stack in one flag.
+openapp-platform          = { workspace = true }
+openapp-platform-services = { workspace = true }
+openapp-paint             = { workspace = true }
+# The bundled in-house icon set (Crate 24). Re-exported through the umbrella as
+# the namespaced `openapp::icons` module (see lib.rs), so umbrella-only app code
+# can feed a built-in glyph to the `Button::icon` / `SegmentedControl::segment_*`
+# / `Toolbar::overflow_icon` builders (which take `openapp_paint::Icon`).
+openapp-icons             = { workspace = true }
+openapp-signals           = { workspace = true }
+# The workspace pin is `default-features = false` (so openapp-widget's
+# opt-down works); the tokio reference spawner is re-enabled by the umbrella's
+# default-on `async-tokio` feature (tokio's rt does not build for wasm32, so
+# the pin cannot live on this dep line; the
+# `tokio_spawner` re-export in lib.rs is gated on `async-tokio` accordingly).
+openapp-async             = { workspace = true }
+# HTTP. default-features = false: the `ureq` reference client is lit by the
+# umbrella `net-ureq` feature, which is in the umbrella default set so
+# `cargo run` fetches `https://` out of the box.
+openapp-net               = { workspace = true, default-features = false }
+openapp-model             = { workspace = true }
+openapp-test-worker = { workspace = true, optional = true }
+openapp-grid              = { workspace = true }
+# `bidi` is not an openapp-i18n default feature (it pulls openapp-text into
+# a lower crate). The umbrella re-exports the
+# `openapp_i18n::bidi::{paragraph_direction, resolve_direction}` surface
+# unconditionally (`pub mod bidi` in lib.rs), so it opts into the feature.
+openapp-i18n              = { workspace = true, features = ["bidi"] }
+openapp-text              = { workspace = true }
+openapp-layout            = { workspace = true }
+openapp-style             = { workspace = true }
+openapp-widget            = { workspace = true }
+openapp-scene             = { workspace = true }
+openapp-widgets           = { workspace = true }
+openapp-a11y              = { workspace = true }
+openapp-devtools          = { workspace = true }
+# openapp-macros is NOT linked into the umbrella: it is an empty workspace
+# member with no public surface yet.
+
+# serde JSON codec for the umbrella `net-json` feature (see [features]).
+# Optional: `serde_json` is pulled ONLY when `net-json` is on, `serde` also by
+# `typed-preferences` (its `Preferences::get` / `set` bounds name it). `serde`
+# supplies the derive consumers annotate their request/response structs with;
+# `serde_json` is the codec the sealed `RequestJsonExt` / `ResponseJsonExt`
+# ext-traits call.
+# They live here in the umbrella — NOT in `openapp-net`, whose signatures
+# stay foreign-type-free — exactly like the `net-ureq` reference client.
+serde                     = { workspace = true, optional = true }
+serde_json                = { workspace = true, optional = true }
+
+# ──────────────────────────────────────────────────────────────────────
+# GPU backends are per host and live ONLY in these target tables: Metal (the
+# retained wgpu compositor) on macOS, Vulkan on Windows and Linux. Cargo cannot
+# gate a FEATURE by target, so the umbrella has no GPU feature at all: one would
+# add nothing on its own host and ask Skia for a backend that does not build on
+# the other (pinned by tests/misc_12/conf_umbrella_features_are_host_neutral.rs).
+# A window opts out of the GPU at run time with `Backend::Softbuffer`.
+[target.'cfg(target_os = "macos")'.dependencies]
+openapp-paint    = { workspace = true, features = ["gpu-metal"] }
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the table
+# above — a stock Windows build of an OpenApp app carries the Vulkan GPU backend
+# by default (build-level default-on, exactly like Metal on macOS). At runtime
+# `Backend::Auto` elects Vulkan only when the loader + a device come up and keeps
+# softbuffer otherwise; `WindowConfig::backend = Backend::Softbuffer` opts a
+# window out. To make the backend opt-IN instead, delete this table — nothing
+# else changes.
+[target.'cfg(windows)'.dependencies]
+openapp-paint    = { workspace = true, features = ["gpu-vulkan"] }
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dependencies]
+openapp-paint    = { workspace = true, features = ["wgpu-graphite"] }
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }
+
+[features]
+# Public native application UI tests, backed by the existing headless runtime.
+ui-testing = ["skia", "__test-support", "openapp-platform/__test-mock-os", "dep:openapp-test-worker"]
+# Opt-in queries share the platform/widget __test-support capability.
+__test-support = [
+    "openapp-geo/__test-support",
+    "openapp-widget/__test-support", "openapp-platform/__test-support",
+    "openapp-devtools/__test-support", "openapp-i18n/__test-support",
+    "openapp-layout/__test-support", "openapp-model/__test-support",
+    "openapp-net/__test-support", "openapp-platform-services/__test-support",
+    "openapp-text/__test-support", "openapp-trace/__test-support",
+    "openapp-widgets/__test-support", "openapp-grid/__test-support",
+]
+# Default set — "works out of the box":
+# - `net-ureq`: `cargo run` on an example fetches `https://` out of the box
+#   (forwards `openapp-net/ureq`, the bundled rustls/ring reference client).
+# - `async-tokio`: `WidgetApp::new` installs the REAL tokio executor by default,
+#   so `openapp::executor::spawn_blocking` actually runs OFF the UI thread. WITHOUT it the
+#   fallback is `noop_spawner`, whose `spawn_blocking` runs INLINE on the calling
+#   thread — silently freezing the window for the work's full duration (no panic,
+#   no log; only the once-per-process stderr warn `noop_spawner` now emits). The
+#   tokio dependency is pulled ONLY by this default `async-tokio` feature
+#   (which forwards `openapp-async/tokio`); the `openapp-async` dep above rides
+#   the workspace pin's `default-features = false`, so it names NO tokio feature
+#   of its own. Building `--no-default-features` (or without `async-tokio`) drops
+#   tokio from the graph entirely and installs `noop_spawner`.
+# - `net-json`: the sealed `openapp::net::{RequestJsonExt, ResponseJsonExt}`
+#   serde ext-traits — `Request::post(url).json(&req)?` / `resp.json::<T>()?` —
+#   so a `cargo run` example round-trips typed JSON out of the box. Forwards
+#   the optional `serde` + `serde_json` deps; the byte-oriented `openapp-net`
+#   core is untouched (its no-foreign-types-in-signatures rule holds).
+# - `typed-preferences`: `Preferences::get::<T>` / `set::<T>` for any serde value
+#   (forwards `openapp-platform-services/serde`).
+# A consumer that wants neither the TLS stack nor a default async runtime builds
+# with `--no-default-features` and dissects the individual installs back in.
+default = ["net-ureq", "net-json", "typed-preferences", "async-tokio", "skia", "fs-watch", "spellcheck"]
+
+# The native Skia stack: the present path (platform), the raster + shaper
+# (widgets → paint/skia + text/skia). REQUIRED on every native host: the GPU
+# backends build on Skia, and a native build without this feature is a
+# `compile_error!` (crates/openapp/src/lib.rs). A build without it is wasm32 only:
+# a wasm32 build takes `--no-default-features` and compiles against
+# openapp-text's `not(skia)` stub backend.
+skia     = ["openapp-platform/skia", "openapp-widgets/skia", "openapp-scene/skia"]
+# Physical-page PDF output through the shared document renderer.
+pdf = ["skia", "openapp-widgets/pdf"]
+# The notify-backed file watcher (platform-services). In the umbrella
+# `default` set; no wasm build (notify has no wasm backend).
+fs-watch = ["openapp-platform-services/fs-watch"]
+
+# Hot reload — themes, fonts, images, files, style sheets AND `.ftl` catalogs,
+# on the one hot-reload engine (`openapp_async::hot_reload`: one watch, one
+# debounce, one content rule, one reload queue, one `pump_pending_reloads`).
+# The umbrella forwards `hot-reload` into EVERY crate that gates code on the
+# name (pinned by tests/misc_12/conf_w584_umbrella_features_reach_their_crates.rs):
+# - `openapp-style/hot-reload` — `theme_from_path` / `watched_font` /
+#   `watched_image` / `watched_file` / `watched_style`;
+# - `openapp-i18n/hot-reload` — the `.ftl` watch behind
+#   `WidgetApp::translations(Catalogs::watched(..))`;
+# - `openapp-widgets/hot-reload` — an `ImageWidget` with a `Path` source
+#   follows its file;
+# - `openapp-widget/hot-reload` — the ONE per-turn drain in
+#   `WidgetApp::about_to_wait`, so every reload applies with no manual pump.
+hot-reload = [
+    "openapp-style/hot-reload",
+    "openapp-i18n/hot-reload",
+    "openapp-widget/hot-reload",
+    "openapp-widgets/hot-reload",
+]
+# Hot reload tier 3: patch the app's Rust code while it runs, under
+# `dx serve --hot-patch --platform <os> --features hot-patch` with the app
+# forwarding `hot-patch = ["openapp/hot-patch"]` (in this repository
+# `cargo xtask hot <app>` runs it). The app is its own workspace and its UI
+# compiles into the bin target or a member crate; `openapp::hot_call` lets code
+# no window body reaches take patches.
+# Development only: a patch is machine code a dev server loads into the
+# process, so a release build (no `debug_assertions`) with `hot-patch` on is a
+# compile error that says why, and a patch loads only from the build's own
+# target directory. Never list it in an app's `default` features.
+hot-patch = ["hot-reload", "openapp-widget/hot-patch"]
+# Spell-check. Forwards BOTH the provider/worker layer
+# (`openapp-text/spellcheck` — the system provider: NSSpellChecker on macOS,
+# ISpellChecker on Windows, Hunspell on Linux) AND the widget layer
+# (`openapp-widgets/spellcheck`), so an umbrella-only app gets the whole path:
+# `openapp::SystemSpellCheckerProvider` is nameable, and a `rich_doc_area`
+# installs the system dictionary BY DEFAULT
+# (squiggles + the right-click correction menu, zero app code, zero shipped
+# dictionaries). Opt out per widget with `.spellcheck(false)`.
+#
+# IN the umbrella `default` set: spell-check is OPT-OUT, like every other
+# "works out of the box" default here. A document app gets red squiggles and a
+# correction menu with no Cargo line and no app code; an app that does not want
+# them opts a widget out with `.spellcheck(false)` (and a `password` field is
+# forced off regardless — redacted text never reaches a dictionary).
+#
+# The honest cost of default-on: a downstream test that PAINTS a text widget
+# and asserts on pixels now has the host's system dictionary in the loop (its
+# word list decides which words squiggle). Such a test should install its own
+# provider — the deterministic thing to do anyway — or opt the widget out. The
+# framework's own paint gates do exactly that.
+#
+# Weight is small: the objc2 stack this pulls on macOS is already linked by
+# openapp-platform, and `openapp-async` is already a hard dependency. Windows
+# uses the system ISpellChecker; Linux reads the installed Hunspell
+# dictionaries through a pure-Rust reader.
+spellcheck = ["openapp-text/spellcheck", "openapp-widgets/spellcheck"]
+
+# DevTools — the inspector, opened in its own window (Cmd+Shift+I on macOS,
+# Ctrl+Shift+I on Windows and Linux).
+#
+# Activates BOTH `openapp-devtools/devtools` (the trace subscriber, hotkey and
+# open API) AND `openapp-devtools/widget-body` (the DevTools window's widget
+# tree). The two-feature split avoids a cargo feature cycle through
+# `openapp-widget/devtools-test-support`; see
+# `crates/openapp-devtools/Cargo.toml` `widget-body` feature comments
+# for the rationale.
+devtools  = ["openapp-devtools/devtools", "openapp-devtools/widget-body"]
+
+# Async runtime selection. `async-tokio` is in the umbrella `default` set (above),
+# so `WidgetApp::new` installs a real off-thread executor out of the box; opt out
+# with `--no-default-features` (falling back to the inline `noop_spawner`).
+# `async-smol` is the alternative executor — opt-in, not default.
+async-tokio = ["openapp-async/tokio"]
+async-smol  = ["openapp-async/smol"]
+
+# HTTP. Forwards the bundled `ureq` reference
+# client (rustls/ring). In the umbrella `default` set (above), so `cargo run`
+# on an example fetches `https://` out of the box; opt out with
+# `--no-default-features`.
+net-ureq    = ["openapp-net/ureq"]
+
+# JSON body helpers. Lights the sealed
+# `openapp::net::{RequestJsonExt, ResponseJsonExt}` serde ext-traits +
+# the `JsonError` type, so every consumer stops re-implementing serialize +
+# `content-type: application/json` + `from_slice`. Lands ONE TIER UP from the
+# byte-oriented `openapp-net` core (whose signatures stay foreign-type-free) —
+# the `net-ureq` precedent. In the umbrella `default` set (above); opt out with
+# `--no-default-features`. Additive: the umbrella builds with AND without it.
+net-json    = ["dep:serde", "dep:serde_json"]
+
+# Typed preferences: `Preferences::get::<T>` / `Preferences::set::<T>` for any
+# serde value, through the same string/bytes store (platform-services' `serde`
+# feature; values are stored as toml). In the umbrella `default` set (above),
+# beside `net-json`; opt out with
+# `--no-default-features` and keep the string/bytes accessors. Enables the
+# umbrella's own `serde` dep so `openapp::serde` names the get/set bounds
+# without `net-json`.
+typed-preferences = ["dep:serde", "openapp-platform-services/serde"]
+
+# ──────────────────────────────────────────────────────────────────────
+# Dev-dependencies — integration tests inside `crates/openapp/tests/`.
+# These do NOT flow into the production dep-graph of any downstream
+# user (Cargo's `[dev-dependencies]` are `#[cfg(test)]`-scoped).
+#
+# **P4.11-fix1 (2026-05-19).** The behavioral keystroke ship-gate at
+# `crates/openapp/tests/seam_p4_11_fix1_cmd_p_keystroke_opens_palette.rs`
+# pins the Cmd+P production caller. Test drives a synthetic
+# `UiEvent::KeyDown { key: Key::Character("p"), modifiers: cmd }`
+# through `openapp_platform::headless::HeadlessHarness::dispatch_event`
+# against the production `openapp::WidgetApp` returned by
+# `todo::build_app()` and asserts `state.palette_visible.peek() == true`
+# post-flush+tick.
+#
+# **P4.8-fix1 (2026-05-20).** The mock-backend dispatch test +
+# registry round-trip test in `crates/openapp/tests/seam_p4_8_fix1_*`
+# drive `WidgetApp::with_menu_bar` end-to-end. The
+# `openapp-platform-services/__test-support` feature exposes
+# `reset_menu_policy_for_test` / `set_menu_bar_via_backend` /
+# `MockMenuBackend` / `registry::clear_all_for_test`; the
+# `openapp-widget/__test-support` feature exposes
+# `WidgetApp::has_menu_bar_def`.
+#
+# **P4.12-fix1 (2026-05-20).** The V-23 behavioral ship-gate at
+# `crates/openapp/tests/v23_p4_12_fix1_toast_real_button_click_paints.rs`
+# drives the production `examples/todo::build_app` factory through a
+# headless Skia harness, dispatching a real `MouseDown`+`MouseUp` on the
+# sidebar "All" button and asserting toast pixels paint at the resting
+# rect after slide-in. Shares the `todo` + `openapp-signals` +
+# `openapp-platform[__test-support]` deps with P4.11-fix1 + P4.8-fix1
+# (union — no additional deps required for P4.12-fix1).
+#
+# The `todo` example's runtime dep-graph stays umbrella-only (per the
+# layering constraint in `examples/todo/Cargo.toml`); this dev-dep
+# direction (`openapp` → `todo`) is well-formed because `[dev-deps]`
+# do not participate in the normal compilation graph that produces
+# the `openapp` rlib. Cargo handles the apparent cycle (`todo` deps
+# on `openapp` for normal builds + `openapp` deps on `todo` for test
+# builds) per the documented `[dev-dependencies]` semantics.
+
+[dev-dependencies]
+# api-foreign-types (A4): two misc_4 witnesses inspect the accesskit payload
+# behind `AxTreeUpdate` / `AxActionRequest` (through the __test-support
+# accessors). Dev-only.
+accesskit = { workspace = true }
+# Shared comment/literal-aware lexer for popup retirement source witnesses.
+xtask = { path = "../../xtask" }
+# w6-06b7: canonical widget fixture installation (development only).
+openapp-widgets-testkit = { workspace = true }
+syn = { workspace = true } # Existing workspace parser; function-scoped locale source-arm classification.
+tempfile = { workspace = true }
+openapp-test-worker = { workspace = true }
+openapp-model = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-devtools = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-widgets = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-text = { workspace = true, features = ["default", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-style = { workspace = true, features = ["hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-scene = { workspace = true, features = ["default", "skia"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-layout = { workspace = true, features = ["default", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-i18n = { workspace = true, features = ["bidi", "default", "hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp = { path = ".", features = ["__test-support", "async-tokio", "default", "fs-watch", "hot-reload", "net-json", "net-ureq", "pdf", "skia", "ui-testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# P4.11-fix1 + P4.12-fix1 — behavioral tests consume `todo::build_app()`.
+# P4.8-fix2 — behavioral right-click test consumes `counter::build_app()`
+# to drive a synthetic `MouseDown::Right` through the production
+# dispatcher and assert that the ContextMenuWidget's `Popup<Menu>`
+# mounts into the runtime's popup stack. Mirrors the `todo` dev-dep
+# shape from P4.11-fix1 / P4.12-fix1.
+# P4.7-fix1 — behavioral V-23 consumes `drag_drop_smoke::build_app()`
+# to drive a real MouseDown→MouseMove→MouseUp sequence through
+# `HeadlessHarness::dispatch_event` and assert the runtime's
+# MouseDown→DragEvent::Start translation arm fires the registered
+# DropTarget handler with the typed NoteId payload. Mirrors the
+# `todo` dev-dep shape from P4.11-fix1 + P4.12-fix1.
+# G7 (menu-bar bottom-strip) V-23 ship-gate — `v23_statusbar_demo_user_binary`
+# consumes `statusbar_demo::build_app()` to probe the window's bottom-strip
+# pixels through `HeadlessHarness` (the strip a pre-fix damage window
+# dropped). Mirrors the `todo` dev-dep shape.
+# P4.11-fix1 + P4.8-fix1 + P4.12-fix1 — `openapp-platform/__test-support`
+# activates the `HeadlessHarness` + `dispatch_event` surface the
+# behavioral tests drive.
+openapp-platform          = { workspace = true, features = ["default", "skia", "__test-mock-os", "__test-support"] }
+# P4.11-fix1 + P4.12-fix1 — Signal runtime flush helper.
+openapp-signals           = { workspace = true }
+# P4.8-fix1 — `openapp-platform-services/__test-support` exposes
+# `MockMenuBackend` / `set_menu_bar_via_backend` / registry helpers.
+openapp-platform-services = { workspace = true, features = ["serde", "default", "fs-watch", "skia", "__test-support"] }
+# P4.8-fix1 — `openapp-widget/__test-support` exposes
+# `WidgetApp::has_menu_bar_def` for the registry round-trip test.
+openapp-widget            = { workspace = true, features = ["default", "hot-reload", "skia", "__test-support"] }
+# P4.8-fix1 — WindowId construction for the mock-dispatch test.
+openapp-geo               = { workspace = true }
+# Async-audit-fix 2026-06-10 (deficiency A2) — the umbrella API-surface
+# witness `tests/seam_async_umbrella_surface.rs` pins that the
+# `openapp::{Spawner, MainThreadProxy, spawn_local, ...}` re-exports ARE
+# the openapp-async items (type-identity assertions name both crate paths).
+openapp-async             = { workspace = true, features = ["default", "tokio"] }
+# P4.7c — `__test-support` exposes `openapp_paint::test_support::{build_test_painter,
+# drain_test_painter}`, the cross-crate seam the umbrella per-window-wake
+# forwarder witness
+# (`tests/seam_p4_7c_umbrella_window_needs_redraw_forwarder.rs`) uses to drive a
+# real `App::draw` over the umbrella `openapp::WidgetApp` per window.
+openapp-paint             = { workspace = true, features = ["__test-support", "pdf"] }
+# The `skia_safe::Surface` constructor + `ImageInfo` shape the forwarder witness
+# builds the test-mode painter over (foreign-type seam — same pattern as
+# `openapp-devtools`'s test deps).
+skia-safe                 = { workspace = true }
+# K3 (`net-json`) — the `net_json_roundtrip` witness installs the landed
+# `openapp_net::test_support::MockClient` to record what the app actually sent
+# and to replay a canned JSON body, hermetically (no real network).
+openapp-net               = { workspace = true, features = ["default", "__test-support", "ureq"] }
+# used by the devtools-gated dormant invariants relocated from openapp-widget (2026-09-03)
+proptest = { workspace = true }
+
+[lints]
+workspace = true
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+# svc-19 owned native WidgetApp integration witness.
+windows = { workspace = true }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }
+

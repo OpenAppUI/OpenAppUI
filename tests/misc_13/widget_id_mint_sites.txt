@@ -1,0 +1,8 @@
+# API heat 3 lane P (audit A35): the files whose production code may call the
+# runtime minting door `openapp_geo::__runtime`. One line per file:
+#   FILE  reason (why its raw value provably comes from an arena-minted id)
+# The set is closed: a door call outside it is RED, and a line whose file no
+# longer calls the door (or is listed twice, or carries no reason) is RED too
+# (tests/misc_13/conf_api_panic_contracts.rs, `cargo xtask audit-api-shape`).
+crates/openapp-widget/src/arena.rs  the arena's allocator: every WidgetId an app ever sees is minted here, one per inserted widget
+crates/openapp-devtools/src/inner/overlays.rs  the hit-test and bounds overlays read back ids the runtime wrote into its own trace spans (raw() out, this window only), and only ask the window's bounds sidecar about them

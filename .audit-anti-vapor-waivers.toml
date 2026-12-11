@@ -1,0 +1,95 @@
+# `.audit-anti-vapor-waivers.toml` — workspace waiver file for
+# `cargo xtask audit-anti-vapor` (P4.26b BINDING).
+#
+# This file is the CONFIGURATION KNOB the P4.26b card § "Binding
+# contract" item 3 frames as the calibration mechanism preventing the
+# anti-vapor audit from being too brittle. A waiver matches when the
+# finding's workspace-relative source-file path equals the waiver's
+# `file` field verbatim (no glob support in v0.1 — keep it dumb). For
+# Feature-flag-coverage findings, the `file` field may include a
+# `#feature=<name>` suffix to scope the waiver to a specific feature
+# inside a Cargo.toml.
+#
+# Matched findings DOWNGRADE from ERROR to NOTE. NOTE-level findings
+# appear in the audit output but do NOT fail the exit code (1 ↔ 0
+# flip).
+#
+# ─── Schema ─────────────────────────────────────────────────────────
+#
+#   [[waivers]]
+#   file    = "<workspace-relative path>"  # OR "Cargo.toml#feature=<name>"
+#   reason  = "<free-form rationale>"
+#   carrier = "P{N}.{seq}"                  # tracking carrier
+#
+# `file`: the verbatim workspace-relative path the audit emits in
+# finding output. For deferred-stub findings this is the `.rs` source
+# file path; for feature-flag-coverage findings this is the
+# `Cargo.toml` path (root or per-crate), optionally with a
+# `#feature=<name>` selector to limit the waiver to a specific
+# feature (e.g., `file = "Cargo.toml#feature=devtools"`).
+#
+# `reason`: any string. Audit prints this as part of the NOTE-level
+# output so the human reader knows why the finding was downgraded.
+#
+# `carrier`: a `P{N}.{seq}` token identifying the card that tracks
+# resolving the deferred work. Verifier may cross-check that the
+# named carrier exists in the INDEX.
+#
+# ─── Discipline ─────────────────────────────────────────────────────
+#
+# Adding a waiver entry without a tracked carrier is anti-pattern #7
+# (silent deferral). Every waiver MUST cite a `carrier`.
+#
+# Waivers preserved on HEAD (post-P4.26b ship; pre-v0.2 carrier wave):
+#
+# Five legitimate v0.2 platform deferrals + three skia/hot-reload
+# feature-flag-coverage findings that have non-`Ok(_)`-shaped
+# integration tests asserting deeper state directly. These waivers
+# leave the binding-contract 2 P4.16 findings UNWAIVERED — the audit
+# fires RED on HEAD with exactly the canonical signature per the
+# P4.26b card § "Binding contract" item 2.
+#
+# Per P4.26b card § "Acceptance criteria" #2: the temporary fix-shim
+# (stub-patching either P4.16 site) flips the exit code to 0 because
+# the OTHER 10 findings are all waivered to NOTE level here. This
+# proves the detector is "reactive to fixes, not statically RED".
+
+# ─── Detector B (deferred-stub) legitimate v0.2 platform deferrals ──
+
+
+[[waivers]]
+file    = "crates/openapp-platform/src/window.rs"
+reason  = "Legitimate v0.2 plan: WindowChrome::Custom title-bar implementation is deferred to v0.2 per ARCHITECTURE.md §11.1. Rustdoc cites the canonical anchor + the typed-error return; not vapor."
+carrier = "v0.2-window-chrome-custom"
+
+[[waivers]]
+file    = "crates/openapp-platform-services/src/lib.rs"
+reason  = "Legitimate v0.2 plan: Windows production WM_POWERBROADCAST impl is deferred to v0.2 per docs/PLAN.md §7.1. v0.1 ships NoopPowerService alias on non-macOS; not vapor."
+carrier = "v0.2-power-windows"
+
+[[waivers]]
+file    = "crates/openapp-platform-services/src/power.rs"
+reason  = "Legitimate v0.2 plan: Windows WM_POWERBROADCAST impl deferred to v0.2 (same anchor as lib.rs:97; this file is the impl-side rustdoc — paired waiver). The macOS production path IS shipped; not vapor."
+carrier = "v0.2-power-windows"
+
+[[waivers]]
+file    = "crates/openapp-widgets/src/find_bar.rs"
+reason  = "Legitimate v0.2 plan: search-input-as-child-TextField wiring lands in v0.2's 'FindBar search input as proper child widget' follow-on. v0.1 path uses set_search_query directly from the dispatcher TextInput arm; the production wiring works end-to-end via the v0.1 alt path — not vapor."
+carrier = "v0.2-find-bar-child-textfield"
+
+# ─── Detector C (feature-flag-coverage) legitimate non-Ok-shaped tests ──
+
+[[waivers]]
+file    = "crates/openapp-paint/Cargo.toml#feature=skia"
+reason  = "Legitimate behavioral coverage via non-Ok-shaped assertions: damage_skia_multi_clip_path_visually_identical.rs + seam_skia_to_softbuffer.rs + seam_resource_skia_extreme_dimensions.rs assert deeper state (pixel-delta, raster-shape) directly rather than via Ok(_) wrapping. The skia path is a pure-construction surface (no fallible install)."
+carrier = "v0.2-skia-ok-shape-tests"
+
+[[waivers]]
+file    = "crates/openapp-text/Cargo.toml#feature=skia"
+reason  = "Legitimate behavioral coverage via openapp-paint's skia tests + this crate's own skia-gated LaidOutParagraph paint paths exercised at the openapp-text level via crates/openapp-widget paint tests (transitive activation). Not vapor; the surface is non-fallible."
+carrier = "v0.2-skia-ok-shape-tests"
+
+[[waivers]]
+file    = "crates/openapp-style/Cargo.toml#feature=hot-reload"
+reason  = "Legitimate behavioral coverage via tests/phase3_hot_reload_state_preservation.rs + crates/openapp-style/tests/seam_hot_reload_signal_scope_preserved.rs + seam_hot_reload_editor_save_patterns.rs + seam_hot_reload_round_trip_under_200ms.rs — these tests assert deeper invariants (signal value after file-watch tick, scope preservation, debounce window) rather than Ok(_) shape because the API surface (theme_from_path) returns the Signal<Theme> directly, not Result<Signal<Theme>>. The Ok-shape rule is calibrated for fallible install APIs; pure-construction features anchor coverage via state assertions."
+carrier = "v0.2-hot-reload-ok-shape-tests"

@@ -1,0 +1,270 @@
+[package]
+name             = "xtask"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish          = false
+description      = "OpenApp audits and real-winit desktop probes for macOS, Linux and Windows."
+
+# `tests/sanity.rs` consumes the harness types via `xtask::*`; the lib
+# target re-exports them. The bin target is the `cargo xtask` entry point.
+[[bin]]
+name = "xtask"
+test = false   # unit tests live in the lib target; skip the libtest-harness build of the bin under `cargo test --workspace`
+path = "src/main.rs"
+
+[lib]
+name = "xtask"
+path = "src/lib.rs"
+
+[dependencies]
+# winit + softbuffer in xtask: ALLOWED here per the test-runner exemption
+# (see the impl doc — xtask is the test driver, not framework code; the
+# "__test-support exemption" of README §"Public API discipline" / Q18 is
+# extended to "test-runner exemption" for this crate).
+winit          = { workspace = true }
+softbuffer     = { workspace = true }
+
+# Workspace crates the test functions consume — same shape as
+# `tests/p0_14_phase0_soak.rs`. P1.6.2 ships only the sanity test which
+# does not yet exercise the framework App trait, but the deps are
+# pre-wired for P1.6.3's IME tests.
+# `__test-support` on the umbrella: the pumped probes reach a window runtime through
+# `openapp::WidgetApp::inner_mut()` (the __test-support door since PR #164 took
+# `Deref` off the façade); probes-only, like the two features below.
+openapp          = { optional = true, workspace = true, features = ["__test-support"] }
+# `__test-support` exposes `run_app_pumped` — the bounded real-loop seam
+# the `pumped-ledger1-probe` subprocess scenario drives (see
+# `src/tests/pumped_ledger1.rs`). Zero new feature-unification blast:
+# openapp / openapp-widget / openapp-scene / openapp-style /
+# openapp-layout / openapp-devtools already activate
+# `openapp-platform/__test-support` unconditionally.
+openapp-platform-services = { optional = true, workspace = true }
+openapp-platform = { optional = true, workspace = true, features = ["__test-support"] }
+openapp-trace    = { optional = true, workspace = true, features = ["testing"] }
+openapp-geo      = { optional = true, workspace = true }
+# phase5.0-a11y A2 witness (`src/tests/pumped_action_wake.rs`): the pumped
+# probe builds a real `openapp::WidgetApp`, installs a __test-support
+# `AdapterHandle` on the MAIN per-window `Runtime`
+# (`Runtime::set_adapter_handle`), and enqueues an inbound AccessKit
+# `ActionRequest` through the router's `at_thread_send` seam. Reaching the
+# per-window `Runtime` + the `AdapterHandle` / `ActionRequestRouter` /
+# `register_action_handler` construction surface + the
+# `Interactive`/`Renderable`/`Widget`/`Ax*` traits + the spy `AxButton`'s
+# accessibility node requires `openapp-widget` directly (the umbrella
+# `openapp` does not re-export the a11y construction seam). `__test-support`
+# matches the platform dep above and adds zero feature-unification blast —
+# `openapp` already activates `openapp-widget/__test-support` transitively.
+openapp-widget   = { optional = true, workspace = true, features = ["__test-support"] }
+# `accesskit::ActionRequest` / `Action` / `NodeId` / `TreeId` — the inbound
+# action the A2 witness enqueues onto the router. Workspace-pinned (0.23)
+# so the `ActionRequest` shape matches `openapp-widget`'s
+# `accessibility_publish` / `at_thread_send` signature exactly.
+accesskit        = { workspace = true }
+
+# `syn` AST parser + `proc-macro2` tokens — consumed by the P4.20 #AUDIT-2
+# fix in `audit_ap11.rs` (replaces the prior `git grep -F` substring scan
+# with a syntactic walker that distinguishes production callers from
+# ghost-token `let _ = ...` reaches). Workspace-pinned for version
+# consistency across the audit infrastructure.
+#
+# **P4.8-fix2 — `span-locations` feature.** The floor-drop detector
+# emits human-readable diagnostics naming the construction + discard
+# line numbers (`MenuDef::new at counter:169 → let _ = ... at counter:215`).
+# `proc-macro2`'s `span-locations` feature enables
+# `Span::start() -> LineColumn` so the detector can surface accurate
+# 1-based line numbers (default-feature builds expose `Span` but with
+# `LineColumn { line: 0, column: 0 }` placeholders; the feature flag
+# activates real source locations).
+syn          = { workspace = true }
+quote        = "1"
+proc-macro2  = { workspace = true, features = ["span-locations"] }
+
+# `toml` 1.0 — P4.26b BINDING. Consumed by `audit_anti_vapor.rs` to parse
+# every workspace `Cargo.toml`'s `[features]` table for the
+# behavioral-coverage detector + to parse the optional
+# `.audit-anti-vapor-waivers.toml` template. Workspace-pinned for version
+# consistency. Default features ON (pulls serde integration) — the audit
+# uses the dynamic `toml::Table` API; the serde derive surface is
+# transitively available but not required by this consumer.
+toml         = { workspace = true }
+serde_json   = { workspace = true }
+
+# ── Phase 5.0-i18n Q8 (p5i18n-23) — `audit-i18n` cross-locale `.ftl` validator ─
+# `fluent-syntax 0.12` — the pure-Rust Fluent `.ftl` parser the Q8 cross-locale
+# validator (`audit_i18n.rs`) uses to parse every shipped-locale catalog +
+# diff its message keys / `{ $var }` sets / plural-select categories against the
+# en-US source. A **manifest-local literal pin** (NOT a workspace edge): Q6
+# already selects `fluent-syntax 0.12` for `openapp-i18n-macros` as a
+# manifest-local literal (DECISIONS.md:275-277), and the same pin here keeps the
+# workspace dep table untouched (no pin churn). Adds ZERO runtime deps — xtask
+# is `publish = false`, a build/test tool — and the package is already in
+# `Cargo.lock` (resolved for the macro crate), so this edge adds no new
+# lockfile package. Pure-Rust (no ICU / network) → the audit stays buildable on
+# a fresh checkout + pre-commit-hook fast.
+fluent-syntax = "0.12"
+
+# ── Phase 5.0-i18n C5 (p5i18n-08) — `i18n-datagen` ─────────────────────────
+# `sha2` 0.10 — the REAL sha256 the hermetic freshness verifier
+# `i18n_datagen::check()` uses for the tri-binding manifest (filter_spec_hash
+# + blob_sha256). NON-OPTIONAL on purpose: `check()` is NOT behind the
+# `i18n-datagen` feature (D-C5-1) so it runs in the default
+# `cargo xtask audit-*` build. `sha2` is already a workspace dependency in the
+# lockfile (used by `openapp-workspace-tests`), so this edge adds no new
+# workspace pin and no new lockfile line. The C5 freshness WITNESS ships its
+# own dependency-free FNV-1a stand-in (a planning witness must add no hasher
+# dep); only the PRODUCTION `check()` uses this real sha256.
+sha2         = { workspace = true }
+
+# ── i18n-datagen OPTIONAL deps (D-C5-3) ────────────────────────────────────
+# The heavy ICU4X datagen tree. All `optional = true` and pulled in ONLY by
+# the `i18n-datagen` feature below, so the PR-blocking `cargo xtask audit-all`
+# loop + the `.cargo/config.toml` `xtask` alias (which pass no `--features`)
+# never build them. Generation (`i18n_datagen::run`) needs the network (CLDR
+# sources over 443), so it is a one-time user-side / non-sandboxed step
+# (D-C5-1); the produced blob + manifest are committed and CI verifies
+# hermetically via the feature-OFF `check()`.
+#
+# `icu_provider_export` (ExportDriver + the export driver) + `icu_provider_source`
+# (the CLDR/ICU SourceDataProvider, `networking` feature ON for the one-time
+# download) are NEW xtask-local pins (NOT workspace pins — the root i18n pin
+# block at Cargo.toml:238-245 is p5i18n-01's single-owner edit, R7; this card
+# adds only xtask-local optional deps). The marker crates + `icu_provider` +
+# `icu_provider_blob` ARE already workspace-pinned at 2.2 (p5i18n-01), inherited
+# here; `icu_locale_core` (the `DataLocale` type `run()` parses into) is pinned
+# locally to the same 2.2 family.
+icu_provider_export = { version = "2.2", optional = true }
+# `unstable` is REQUIRED (not optional polish) for the currency / unit / relative-time
+# markers. `SourceDataProvider` implements those markers unconditionally, but its
+# EXPORTABLE registry (`make_exportable_provider!`, lib.rs:116-123) gates the
+# experimental half behind `#[cfg(feature = "unstable")]`. `ExportDriver` dispatches
+# markers dynamically through that registry, so without this feature the markers are
+# simply not registered and generation dies at RUNTIME with a misleading
+# `Missing data for marker (ShortHourRelativeV1)` — not a compile error. (Note the
+# crate ALSO has a feature literally named `icu_experimental`; it is an empty no-op and
+# is NOT the one that matters here.)
+icu_provider_source = { version = "2.2", optional = true, features = ["networking", "unstable"] }
+icu_provider_blob   = { workspace = true, optional = true, features = ["export"] }
+icu_provider        = { workspace = true, optional = true }
+icu_locale_core     = { version = "2.2", optional = true }
+# `unstable` exposes `DecimalCompactShortV1` / `DecimalCompactLongV1` (card w7-05: the
+# compact-decimal family in FILTER_SPEC); with it, `icu_decimal::provider::MARKERS`
+# also lists them, and `run()` deduplicates the selection.
+icu_decimal         = { workspace = true, optional = true, default-features = false, features = ["datagen", "unstable"] }
+icu_datetime        = { workspace = true, optional = true, default-features = false, features = ["datagen"] }
+icu_calendar        = { workspace = true, optional = true, default-features = false, features = ["datagen"] }
+icu_plurals         = { workspace = true, optional = true, default-features = false, features = ["datagen"] }
+icu_locale          = { workspace = true, optional = true, default-features = false, features = ["datagen"] }
+icu_time            = { workspace = true, optional = true, default-features = false, features = ["datagen"] }
+# The currency / measurement-unit / relative-time formatter markers (formerly
+# D2-deferred, now SHIPPED — see the FILTER_SPEC block in `src/i18n_datagen.rs`).
+# ICU4X 2.x homes these three families in `icu_experimental` (there is no stable
+# `icu_currency` / `icu_units` / `icu_relativetime` crate at 2.2); the shipping
+# `openapp-i18n` runtime edge carries the SAME `default-features = false` shape,
+# which is what keeps `icu_experimental_data` (the `compiled_data` sidecar) OUT of
+# the lockfile and the `spec_c5_no_compiled_data_in_lockfile` fence GREEN. The
+# `datagen` feature is what exposes the marker `::INFO` consts `run()` selects.
+# NOTE: `run()` selects INDIVIDUAL markers, NOT `icu_experimental::provider::MARKERS`
+# — that slice also carries transliterate / personnames / displaynames / duration /
+# percent, none of which any shipped formatter loads, and baking them would blow the
+# blob's size band for no benefit.
+icu_experimental    = { workspace = true, optional = true, default-features = false, features = ["datagen"] }
+
+[features]
+probes = ["dep:openapp-platform-services", "dep:openapp", "dep:openapp-platform", "dep:openapp-trace", "dep:openapp-geo", "dep:openapp-widget"]
+# Phase 5.0-i18n C5 (D-C5-3): the xtask-only datagen feature. OFF by default —
+# the heavy ICU4X datagen tree (above) only enters the build graph when this
+# is explicitly requested:
+#   cargo run -p xtask --features i18n-datagen -- i18n-datagen
+# The default `cargo xtask audit-*` build (and the `--check` freshness path)
+# never pulls it. `dep:` syntax keeps the optional deps from auto-creating
+# implicit features.
+i18n-datagen = [
+    "dep:icu_provider_export",
+    "dep:icu_provider_source",
+    "dep:icu_provider_blob",
+    "dep:icu_provider",
+    "dep:icu_locale_core",
+    "dep:icu_decimal",
+    "dep:icu_datetime",
+    "dep:icu_calendar",
+    "dep:icu_plurals",
+    "dep:icu_locale",
+    "dep:icu_time",
+    "dep:icu_experimental",
+]
+
+# Linux windowing (Linux-port Wave 0, lbuild-01). The workspace winit pin is
+# `default-features = false` (only `rwh_06`), which on Linux leaves winit with
+# neither backend and trips its "platform not supported" compile_error!. This
+# table re-enables X11 + Wayland for Linux ONLY (resolver 2 keeps it out of the
+# macOS/Windows graphs). Every backend library is dlopen'd at runtime
+# (`wayland-dlopen`, x11-dl), so no -dev package is needed to build;
+# `wayland-csd-adwaita` draws the title bar GNOME's Wayland does not provide.
+# Keep this table identical in every manifest that names winit (openapp-platform
+# and xtask; pinned by tests/misc_12/conf_linux_winit_backends.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { workspace = true }
+x11rb = { workspace = true, features = ["xtest"] }
+winit = { workspace = true, features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
+
+# Windows smoke uses only read-only HWND identity queries in this runner.
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }
+
+# macOS direct AppKit — needed for NSEvent / NSApp posting + main-thread
+# residency assertions. Gated below.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2            = { workspace = true }
+# Per-symbol features must be enabled at the consumer site (objc2-app-kit
+# 0.2 default = ["std"] only; every class / constant gated). The features
+# we pull are the minimum set to construct + post NSEvents and access
+# the running NSApplication for main-thread queries.
+objc2-app-kit    = { workspace = true, features = [
+    "NSEvent",
+    "NSApplication",
+    "NSResponder",
+    # `NSEvent::keyEventWithType_...` is gated on `NSGraphicsContext`
+    # (the `unused_pass_nil: Option<&NSGraphicsContext>` parameter
+    # type). We pass `None` — see `event_post.rs`. The feature pulls
+    # only the type definition; we never construct one.
+    "NSGraphicsContext",
+    # `NSApplication::windows()` + `NSWindow::performClose:` — consumed
+    # by `event_post::perform_close_window_titled`, the pumped lifecycle
+    # probes' driver for a REAL OS `WindowEvent::CloseRequested` (the
+    # only producer of `App::on_window_close` asks; see
+    # `src/tests/pumped_close_veto.rs`).
+    "NSWindow",
+    # `NSApplication::setAppearance:` + `NSAppearance::appearanceNamed:` +
+    # the `NSAppearanceNameDarkAqua` / `NSAppearanceNameAqua` statics —
+    # consumed by `src/tests/pumped_appearance.rs` (card K5) to flip the
+    # app-wide NSAppearance mid-pump on the main thread. THIS-process KVO
+    # observers DO fire on `setAppearance:`, so the flip drives the real
+    # `crate::macos::appearance::observe_value` KVO callback (the
+    # cross-process caveat does not apply). `setAppearance:` is gated on
+    # `NSResponder` (already enabled) + this feature.
+    "NSAppearance",
+    # `NSView` + `NSAccessibility` — consumed by
+    # `src/tests/pumped_ax_activation.rs` (phase5.0-a11y A1). The probe
+    # retains the live winit `NSView *` (from `WindowHandle::ns_view_ptr()`)
+    # as an `&NSView` and issues an IN-PROCESS NSAccessibility query
+    # (`NSAccessibility::accessibilityChildren`) against it between pumps.
+    # On winit's plain (unsubclassed) view that query routes nowhere; once
+    # the production `SubclassingAdapter` swap lands it routes through the
+    # injected `accessibilityChildren` override → `Adapter::view_children`
+    # → `request_initial_tree`, activating the adapter — the band-aid-immune
+    # activation-state-flip observable. `NSAccessibility` is the protocol
+    # trait `NSView` conforms to (`objc2-app-kit 0.2.2 NSView.rs:131`);
+    # `NSView` pulls the class definition the probe casts the raw pointer to.
+    "NSView",
+    "NSAccessibility",
+] }
+# "NSArray": `NSApplication::windows()` returns
+# `Retained<NSArray<NSWindow>>`; the per-title match in
+# `event_post::perform_close_window_titled` walks it via `to_vec()`.
+objc2-foundation = { workspace = true, features = ["NSString", "NSThread", "NSArray"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,20 @@
+error[E0277]: the trait bound `ImgRenderer: TypedDocEmbedRenderer<EqPayload>` is not satisfied
+  --> tests/ui_typed_embed/embed_renderer_for_type_mismatch_fail.rs:40:29
+   |
+40 |     reg.insert::<EqPayload>(ImgRenderer);
+   |         ------              ^^^^^^^^^^^ unsatisfied trait bound
+   |         |
+   |         required by a bound introduced by this call
+   |
+help: the trait `TypedDocEmbedRenderer<EqPayload>` is not implemented for `ImgRenderer`
+      but trait `TypedDocEmbedRenderer<ImgPayload>` is implemented for it
+  --> tests/ui_typed_embed/embed_renderer_for_type_mismatch_fail.rs:26:1
+   |
+26 | impl TypedDocEmbedRenderer<ImgPayload> for ImgRenderer {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `ImgPayload`, found `EqPayload`
+note: required by a bound in `EmbedRendererRegistry::insert`
+  --> src/doc_layout.rs
+   |
+   |     pub fn insert<P: 'static>(&mut self, renderer: impl TypedDocEmbedRenderer<P>) {
+   |                                                         ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `EmbedRendererRegistry::insert`

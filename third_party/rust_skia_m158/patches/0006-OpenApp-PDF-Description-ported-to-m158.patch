@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Thu, 3 Dec 2026 23:42:18 +0100
+Subject: [PATCH] OpenApp PDF Description (ported to m158)
+
+---
+ src/pdf/SkPDFDocument.cpp   | 27 ++++++++++++++++++++++++++-
+ src/pdf/SkPDFDocumentPriv.h |  8 ++++++++
+ 2 files changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/src/pdf/SkPDFDocument.cpp b/src/pdf/SkPDFDocument.cpp
+index 900b69f..a1bc5fa 100644
+--- a/src/pdf/SkPDFDocument.cpp
++++ b/src/pdf/SkPDFDocument.cpp
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include "include/docs/SkPDFDocument.h"
++#include "include/docs/SkPDFJpegHelpers.h"  // OpenApp: C_OpenApp_PDF_MakeDocument
+ 
+ #include "include/core/SkCanvas.h"
+ #include "include/core/SkData.h"
+@@ -278,7 +279,12 @@ SkCanvas* SkPDFDocument::onBeginPage(SkScalar width, SkScalar height) {
+ 
+         }
+ 
+-        fInfoDict = this->emit(*SkPDFMetadata::MakeDocumentInformationDict(fMetadata));
++        auto info = SkPDFMetadata::MakeDocumentInformationDict(fMetadata);
++        if (fHasOpenappDescription) {
++            static_cast<SkPDFDict*>(info.get())->insertTextString("Description",
++                                                                  fOpenappDescription);
++        }
++        fInfoDict = this->emit(*info);
+         if (fMetadata.fPDFA) {
+             fUUID = SkPDFMetadata::CreateUUID(fMetadata);
+             // We use the same UUID for Document ID and Instance ID since this
+@@ -752,3 +758,22 @@ void SkPDF::DateTime::toISO8601(SkString* dst) const {
+                     timeZoneMinutes);
+     }
+ }
++
++// OpenApp: SkPDF::MakeDocument with an optional, length-bearing /Description, written
++// beside the standard /Subject before page encoding. Like rust-skia's
++// C_SkPDF_MakeDocument, it supplies Skia's JPEG decoder and encoder, which
++// SkPDF::MakeDocument requires.
++extern "C" SkDocument* C_OpenApp_PDF_MakeDocument(SkWStream* stream,
++                                                  const SkPDF::Metadata* metadata,
++                                                  const char* description,
++                                                  size_t length,
++                                                  bool present) {
++    SkPDF::Metadata meta = *metadata;
++    meta.jpegDecoder = SkPDF::JPEG::Decode;
++    meta.jpegEncoder = SkPDF::JPEG::Encode;
++    auto document = SkPDF::MakeDocument(stream, meta);
++    if (document && present) {
++        static_cast<SkPDFDocument*>(document.get())->setOpenappDescription(description, length);
++    }
++    return document.release();
++}
+diff --git a/src/pdf/SkPDFDocumentPriv.h b/src/pdf/SkPDFDocumentPriv.h
+index 8a464d8..3974fa8 100644
+--- a/src/pdf/SkPDFDocumentPriv.h
++++ b/src/pdf/SkPDFDocumentPriv.h
+@@ -99,6 +99,11 @@ class SkPDFDocument : public SkDocument {
+ public:
+     SkPDFDocument(SkWStream*, SkPDF::Metadata);
+     ~SkPDFDocument() override;
++    // OpenApp: called only by C_OpenApp_PDF_MakeDocument, before the first page.
++    void setOpenappDescription(const char* text, size_t length) {
++        fOpenappDescription.set(text, length);
++        fHasOpenappDescription = true;
++    }
+     SkCanvas* onBeginPage(SkScalar, SkScalar) override;
+     void onEndPage() override;
+     void onClose(SkWStream*) override;
+@@ -226,6 +231,9 @@ private:
+     // Appended so existing core member offsets remain ABI-identical. Only this
+     // translation unit allocates/constructs the document; no cache is modified.
+     SkSize fRequestedPageSize = SkSize::MakeEmpty();
++    // OpenApp: a custom /Description text string in the information dictionary.
++    SkString fOpenappDescription;
++    bool fHasOpenappDescription = false;
+ 
+     void waitForJobs();
+     SkWStream* beginObject(SkPDFIndirectReference);

@@ -1,0 +1,22 @@
+[package]
+name = "openapp-clock"
+description = "The shared monotonic and wall clock behind OpenApp's semantic deadlines. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+web-time = { workspace = true }
+
+[features]
+default = []
+__test-support = []
+
+[dev-dependencies]
+openapp-clock = { path = ".", features = ["__test-support"] }
+
+[lints]
+workspace = true

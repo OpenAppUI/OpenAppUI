@@ -1,0 +1,5 @@
+error: tr!(`welcome`): argument mismatch — message references { name } , call supplies { greeting } — argument `greeting` is not referenced by the message
+  --> tests/ui_tr/tr_arg_mismatch_fail.rs:21:42
+   |
+21 |     let _ = openapp_i18n::tr!("welcome", greeting = "Ada");
+   |                                          ^^^^^^^^

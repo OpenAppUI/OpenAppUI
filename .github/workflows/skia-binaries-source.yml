@@ -1,0 +1,205 @@
+name: skia-binaries-source
+
+# Build the m158 Skia archives from the patched, pinned source
+# (`scripts/skia_prebuilt.py build-source`, third_party/rust_skia_m158) and
+# publish them to the `skia-binaries-<skia-bindings version>` release, which
+# `scripts/skia_prebuilt.py fetch` (and so CI) reads.
+#
+# skia-binaries.yml builds from rust-skia's own Skia checkout; m158 needs
+# OpenApp's Skia patches applied, which only build-source does. This workflow
+# runs on a push to a `skia-source/**` branch (a workflow_dispatch needs the
+# file on the default branch first) or by hand once it is on main.
+#
+# The feature list is the skia-bindings feature set the workspace resolves for
+# the target (`cargo tree -e features,normal,build,dev -i skia-bindings
+# --target <triple>`), without the non-key features.
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "Comma-separated target triples (x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc, aarch64-apple-darwin)"
+        type: string
+        default: "x86_64-pc-windows-msvc"
+      features:
+        description: "Comma-separated skia-safe features (forwarded to skia-bindings)"
+        type: string
+        default: "binary-cache,graphite,jpeg,pdf,textlayout,wgpu"
+  push:
+    branches: ["skia-source/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skia-binaries-source-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # A push builds the target:feature-set pairs named here; a dispatch names its
+  # targets and builds each with FEATURES. `-p <crate>` builds resolve the set
+  # without pdf/jpeg, `--workspace` builds the full one; both need an archive.
+  PUSH_BUILDS: "x86_64-unknown-linux-gnu:full,x86_64-unknown-linux-gnu:nopdf,x86_64-unknown-linux-gnu:cpu,x86_64-pc-windows-msvc:full,x86_64-pc-windows-msvc:nopdf,aarch64-apple-darwin:full,aarch64-apple-darwin:nopdf,aarch64-apple-darwin:cpu"
+  FEATURES: ${{ inputs.features || 'binary-cache,graphite,jpeg,pdf,textlayout,wgpu' }}
+  SKIA_COMMIT: b1265d0e67d5c7012be712a1758ef4268468a886
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.m.outputs.include }}
+    steps:
+      - id: m
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os
+          runners = {"x86_64-unknown-linux-gnu": "ubuntu-24.04", "x86_64-pc-windows-msvc": "windows-2022", "aarch64-apple-darwin": "macos-15"}
+          sets = {"full": os.environ["FEATURES"], "nopdf": "binary-cache,graphite,textlayout,wgpu", "cpu": "binary-cache,textlayout"}
+          if os.environ["TARGETS"]:
+              builds = [(t.strip(), "full") for t in os.environ["TARGETS"].split(",") if t.strip()]
+          else:
+              builds = [tuple(b.split(":")) for b in os.environ["PUSH_BUILDS"].split(",")]
+          print("include=" + json.dumps([{"target": t, "runner": runners[t], "variant": v, "features": sets[v]} for t, v in builds]))
+          EOF
+
+  build:
+    name: build-source ${{ matrix.target }} (${{ matrix.variant }})
+    needs: matrix
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.include) }}
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      FEATURES: ${{ matrix.features }}
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Skia build prerequisites (Windows, clang-cl + ninja as in ci.yml)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install -y llvm ninja
+          "LLVM_HOME=C:\Program Files\LLVM" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          git config --system core.longpaths true
+          rustup show active-toolchain
+          rustup target add $env:TARGET
+
+      - name: Skia build prerequisites (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ninja
+          rustup show active-toolchain
+          rustup target add "$TARGET"
+
+      - name: Skia build prerequisites (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang libclang-dev ninja-build pkg-config libfontconfig1-dev libfreetype-dev fonts-dejavu-core
+          rustup show active-toolchain
+          rustup target add "$TARGET"
+
+      - name: Release tag
+        id: tag
+        run: |
+          version=$(python - <<'EOF'
+          import re
+          text = open("Cargo.lock", encoding="utf-8").read()
+          print(re.search(r'name = "skia-bindings"\nversion = "([^"]+)"', text).group(1))
+          EOF
+          )
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=skia-binaries-$version" >> "$GITHUB_OUTPUT"
+
+      - name: Pinned Skia source with its third-party dependencies
+        env:
+          GIT_SYNC_DEPS_SKIP_EMSDK: "1"
+        run: |
+          src="$RUNNER_TEMP/skia-src"
+          git init -q "$src"
+          git -C "$src" remote add origin https://github.com/rust-skia/skia.git
+          git -C "$src" fetch -q --depth 1 origin "$SKIA_COMMIT"
+          git -C "$src" checkout -q FETCH_HEAD
+          (cd "$src" && python tools/git-sync-deps)
+
+      - name: Build Skia from the patched source and package the archive
+        run: |
+          python scripts/skia_prebuilt.py build-source \
+            --target "$TARGET" \
+            --features "$FEATURES" \
+            --vendor third_party/rust_skia_m158 \
+            --skia-source "$RUNNER_TEMP/skia-src" \
+            --skia-patches third_party/rust_skia_m158/patches \
+            --work "$RUNNER_TEMP/skia" \
+            --out "$RUNNER_TEMP/dist"
+
+      - name: Qualify — install through the vendored bindings and exercise paragraph extensions
+        run: |
+          python scripts/skia_prebuilt.py verify \
+            --target "$TARGET" \
+            --features "$FEATURES" \
+            --skia-safe "${{ steps.tag.outputs.version }}" \
+            --work "$RUNNER_TEMP/skia" \
+            --archive "$RUNNER_TEMP/dist"
+
+      - name: Checksums
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          for f in skia-binaries-*.tar.gz; do sha256sum "$f" > "$f.sha256"; done
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skia-binaries-source-${{ matrix.target }}-${{ matrix.variant }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: publish
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: skia-binaries-source-*
+          path: dist
+          merge-multiple: true
+      - name: Create the release if needed and upload the archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.tar.gz dist/*.sha256 dist/*.qualified-v1.json dist/*.source-build.json)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "no verified archives to publish" >&2
+            exit 1
+          fi
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --latest=false --prerelease \
+              --title "Prebuilt Skia (skia-bindings ${TAG#skia-binaries-})" \
+              --notes "From-source, patched Skia built by .github/workflows/skia-binaries-source.yml (scripts/skia_prebuilt.py build-source). Fetch with: python3 scripts/skia_prebuilt.py fetch. LICENSE_SKIA inside each archive."
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'

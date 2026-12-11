@@ -1,0 +1,5 @@
+error: unknown `#[column]` key `sortabel`; expected `sortable`, `resizable`, `label` or `width`
+ --> tests/ui/derive_row_malformed_column_attr.rs:9:14
+  |
+9 |     #[column(sortabel)]
+  |              ^^^^^^^^

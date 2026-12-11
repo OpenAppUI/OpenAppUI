@@ -1,0 +1,62 @@
+name: fuzz
+
+# The ci workflow runs every fuzz target for 30 seconds on each push. This workflow runs each target
+# for longer, on request, and keeps the input of any crash it finds. To run it every night, add:
+#   schedule:
+#     - cron: "0 3 * * *"
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Seconds per target"
+        type: string
+        default: "600"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: "always"
+  CARGO_TARGET_DIR: "${{ github.workspace }}/target"
+  OPENAPP_CACHE_PREFIX: "openappui-v1"
+
+jobs:
+  fuzz:
+    name: "fuzz ${{ matrix.target }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - text_model_composition
+          - text_model_replace
+          - grapheme_boundary
+          - ime_state_machine
+          - clipboard_html_paste
+          - fuzz_i18n_negotiate
+          - fuzz_i18n_bridges
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          nextest: "false"
+          cache-target: "false"
+      - name: Install nightly (cargo-fuzz)
+        run: rustup toolchain install nightly --no-self-update
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Fuzz
+        env:
+          SECONDS_PER_TARGET: ${{ inputs.seconds || '600' }}
+        run: cargo +nightly fuzz run --target x86_64-unknown-linux-gnu "${{ matrix.target }}" -- -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=4096
+      - name: Keep the crashing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crash-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}/
+          if-no-files-found: ignore
+          retention-days: 30

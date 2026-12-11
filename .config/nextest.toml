@@ -1,0 +1,170 @@
+# cargo-nextest configuration — tuned for the local-only test workflow
+# documented in scripts/staff_test.sh (the wrapper that invokes
+# `cargo nextest run` when installed). Per the staff workflow: the full
+# suite runs ~10x/day to catch subagent regressions; no CI is in the
+# loop; the suite must run to completion every time (no quarantine).
+
+[profile.default]
+# test-threads = 8 (was 12). Phase 4.1 follow-on, measured via
+# scripts/bench_tests.sh on the 10-core dev box. The suite turned out to
+# be CPU-bound, not I/O-bound: the ~40 heavy e2e tests (phase*/v23_*) each
+# spawn internal runtime/paint threads, so 12 concurrent test processes
+# over-subscribed the 10 cores badly. phase2_textfield_e2e runs 12.5s
+# alone but inflated to 142s in-suite at 12 threads (11× from CPU
+# thrash). Sweeping the global thread count:
+#   threads=12 -> wall 257s, serial-sum 2859s (heavy inflation)
+#   threads=8  -> wall 221s, serial-sum 1664s  ← sweet spot
+#   threads=6  -> wall 343s (heavy tail starves; cargo-subprocess queue backs up)
+# The 2,700 sub-second tests drain fine at 8 threads; the heavy tail sets
+# the wall, and 8 minimizes its over-subscription without starving it.
+test-threads = 8
+
+# Surface every regression in one run instead of stopping at the first
+# failure. The point of the full-suite run is to bound the blast radius
+# of subagent edits, which means seeing all damage at once.
+fail-fast = false
+
+# No silent retries — flake-tolerated tests are explicitly annotated
+# (SEAM-TEST-TAXONOMY kind=flake-tolerated) and the rest of the suite
+# is supposed to be deterministic. A flake should fail loudly.
+retries = 0
+
+# Warn after 60s but do NOT terminate — the soak tests legitimately
+# run that long. Surfacing slow tests in the summary helps spot
+# unintended performance regressions in individual tests.
+slow-timeout = { period = "60s" }
+
+# Per-test output: only show failures while running (keeps the
+# terminal readable across 2,500+ tests). The final summary still
+# lists slow tests and the full failure transcript.
+status-level = "fail"
+final-status-level = "slow"
+
+# ── Excluded from the default local sweep ───────────────────────────────
+# Card w5-68: a cargo BUILD is a gate step, not a test. The dt-symgate-3
+# release symbol-absence check is `scripts/release_symbol_gate.py`, a step of `scripts/devtools_gate.py`;
+# the shared-target concurrency check is
+# `scripts/shared_target_dir_check.py`, a `scripts/staff_test.sh` leg.
+# Card w5-58 adds the five trybuild drivers: their compile-FAIL witnesses
+# spawn a nested cargo build each (90–355 s per case), so they run in
+# `scripts/staff_test.sh`'s trybuild leg on every workspace ship gate, not in
+# the dev loop (pinned by tests/misc_1/conf_trybuild_is_gate_only.rs):
+#   cargo nextest run --workspace --ignore-default-filter -E 'binary(trybuild_ui) | binary(ui_tr) | …'
+# Card w5-59 adds the ONE p4_9_11 wall-clock smoke, `real_frame_within_budget_p99`
+# (a real frame's p99 under 3 × the ARCH §15.4 vsync interval): a wall clock
+# reads the host's load, so it runs in `scripts/staff_test.sh`'s workspace leg,
+# not the dev loop (pinned by tests/misc_1/conf_perf_witnesses_pin_work.rs).
+# Every other p4_9_11 witness pins a WORK count and runs everywhere.
+# Card w5-69 adds the on-screen present-buffer readback (misc_7): a GUI-only
+# live window whose example binary `scripts/staff_test.sh`'s on-screen leg
+# BUILDS first (a cargo build is a gate step, not a test); the leg runs it with
+# OPENAPP_ONSCREEN_E2E=1 on a GUI session.
+# Card w5-68 adds openapp-devtools' `native_lifecycle` (real OS windows; its
+# native-geometry probe needs a GUI session): `scripts/staff_test.sh`'s
+# native leg runs it with OPENAPP_NATIVE_E2E=1; unsafe-tests T4 adds
+# openapp-widget's `native_window_macos` (real AppKit windows, a cursor warp)
+# to the same leg. Every exclusion here is named by a
+# staff_test leg (pinned by tests/misc_1/conf_gate_only_tests_run_in_a_leg.rs).
+# Everything else still runs to completion per the no-quarantine workflow above.
+default-filter = "not (binary(p4_9_11_real_frame_budget) and test(=real_frame_within_budget_p99)) and not binary(trybuild_ui) and not binary(ui_tr) and not binary(seam_typed_embed_registration_binds_key_to_payload) and not (binary(misc_7) and test(=seam_onscreen_present_buffer_readback::onscreen_default_partial_repaint_backdrop_matches_full_repaint)) and not binary(native_lifecycle) and not binary(native_window_macos)"
+
+# Phase 4.1 follow-on — per-test timing is captured by
+# `scripts/bench_tests.sh` via nextest's machine-readable stream
+# (`--message-format libtest-json-plus`), parsed by
+# `scripts/bench_report.py` into a sorted slow-test report. No config is
+# needed here for that; the JSON stream is emitted on demand by the
+# bench wrapper and does not affect the normal inner-loop run.
+
+# ─────────────────────────────────────────────────────────────────────
+# Test groups — serialize tests that spawn `cargo build` / `cargo run`
+# subprocesses. Without this, nextest's process-per-test model has N
+# of them racing for `target/.cargo-lock`, paying enormous lock-wait
+# cost per test (observed: 5 demo-smoke tests at ~640s each on a run
+# where the warm-cache wallclock should be ~1.5s each).
+#
+# The rustdoc on tests/phase1_8_demo_apps_smoke.rs lines 86-95 calls
+# this out explicitly: "Concurrent `cargo run -p X` invocations across
+# cargo-test threads serialise on the workspace `target/.cargo-lock`.
+# To keep per-sub-test wall-clock at the warm-cache ~1.5 s rather
+# than cold-build 5–8 s, the ship-gate runs single-threaded."
+# That instruction targeted `cargo test --test-threads=1`; under
+# nextest the equivalent knob is a `test-group` with `max-threads=1`.
+#
+# ── Phase 4.1 follow-on (the under-5-min work) ──────────────────────
+# The original group covered only 3 binaries (the smokes, the symbol
+# audit, and audit-ap11). But `scripts/bench_tests.sh` revealed that the
+# workspace's ~10 *trybuild* tests ALSO spawn `cargo` (trybuild compiles
+# its UI fixtures via a cargo subprocess) and were NOT in the group.
+# They ran in parallel and blocked on the same global `target/.cargo-lock`
+# that audit-ap11 holds for ~150s — producing a contention storm:
+# `widget_id_opacity` measured 348s contended vs 19.6s alone;
+# `ui_drag_typed_pair_compile_fail` 327s vs ~20s. Folding every
+# cargo-spawning binary into one `max-threads=1` group means exactly one
+# cargo subprocess runs at a time: no lock-wait, each pays only its true
+# warm cost, and the rest of the suite parallelizes on the other threads.
+#
+# MAINTENANCE: run `cargo xtask nextest-groups` after a target/module change.
+# `--check` and the xtask roster witness reject a stale generated block.
+# Cargo metadata supplies the targets; the common module graph and Rust
+# expression scan supply subprocess constructors, including the five drivers.
+# ─────────────────────────────────────────────────────────────────────
+
+[test-groups]
+cargo-subprocess = { max-threads = 1 }
+display = { max-threads = 1 }
+
+[[profile.default.overrides]]
+# ldev-05: real windows share a display server. Headless layout tests remain
+# parallel; only native probes and display subprocesses take this slot.
+filter = "binary(native_lifecycle) | test(window_opens_and_closes_cleanly_with_real_display) | test(native_window_accessors_resolve_the_active_backend) | test(native_softbuffer_present_contains_exact_xrgb_pixels) | test(linux_graceful_termination_persists_window_geometry) | test(onscreen_default_partial_repaint_backdrop_matches_full_repaint)"
+test-group = "display"
+
+# xtask nextest-groups owns this block.
+# BEGIN GENERATED cargo-subprocess (xtask nextest-groups)
+[[profile.default.overrides]]
+filter = """
+    (package(=xtask) and binary(=xtask))
+    or (package(=openapp-i18n) and binary(=ui_tr))
+    or (package(=openapp-model) and binary(=trybuild_ui))
+    or (package(=openapp-text) and binary(=seam_typed_embed_registration_binds_key_to_payload))
+    or (package(=openapp-widget) and binary(=trybuild_ui))
+"""
+test-group = 'cargo-subprocess'
+# END GENERATED cargo-subprocess
+
+[[profile.default.overrides]]
+# p99 wall-clock perf witnesses + easing-settle animation witnesses measure
+# REAL time: under the suite's default 8-way parallelism they read ambient
+# CPU contention as a regression (observed: pass idle/solo, fail only
+# in-suite). Reserve every test thread so they run with the machine to
+# themselves — the honest fix; their committed baselines + tolerance arms
+# (OPENAPP_PERF_BUDGET_2X) stay untouched.
+filter = """
+    binary(p4_9_11_signal_cascade_budget)
+    or binary(p4_9_11_real_frame_budget)
+    or binary(behav_toast_slide_in_animates)
+"""
+threads-required = "num-cpus"
+
+# The five trybuild drivers
+# are enrolled by the generated cargo-subprocess group above; their gate-only
+# default-filter policy is independent and stays declared near the top.
+
+# Windows-port (build-05): schedule tests using each host's logical CPU count,
+# including larger local Windows workspaces. Heavy e2e tests retain the longer
+# timeout; display/cargo/trybuild groups, timing reservations and default-filter
+# are inherited unchanged.
+[profile.ci-windows]
+test-threads = "num-cpus"
+# Match the Linux CI bound: report genuinely hung tests instead of waiting
+# indefinitely for native thread teardown or a stuck subprocess.
+slow-timeout = { period = "120s", terminate-after = 5 }
+
+# Linux-first CI (nextest-linux job): GitHub's ubuntu-24.04 runners are small, so
+# heavy e2e tests get the same longer slow-timeout as the Windows profile.
+# test-threads stays at the host's CPU count. Everything else is inherited.
+# A test still running after 5 slow periods (10 min; the whole suite takes about
+# 4) is hung: nextest kills it and reports TIMEOUT, instead of the job stalling
+# until GitHub's 6 h job cap.
+[profile.ci-linux]
+slow-timeout = { period = "120s", terminate-after = 5 }

@@ -1,0 +1,15 @@
+# openapp-ime-trace v1
+# SYNTHETIC seed fixture (2026-07-22) — models macOS Pinyin (Simplified
+# Chinese): latin pinyin accumulates in the preedit (with the engine's
+# segmentation apostrophes), candidate selection commits a MULTI-CHARACTER
+# batch whose text shares nothing with the preedit glyphs.
+preedit "n" 1 1
+preedit "ni" 2 2
+preedit "ni h" 4 4
+preedit "ni ha" 5 5
+preedit "ni hao" 6 6
+commit "你好"
+preedit "s" 1 1
+preedit "shi" 3 3
+preedit "shi jie" 7 7
+commit "世界"

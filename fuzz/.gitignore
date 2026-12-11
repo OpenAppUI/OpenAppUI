@@ -1,0 +1,15 @@
+# cargo-fuzz runtime-generated directories.
+#
+# `corpus/<target>/`     — discovered inputs that exercise new coverage.
+# `artifacts/<target>/`  — crash reproducers (one file per minimized panic).
+# `coverage/`            — `cargo +nightly fuzz coverage` output.
+#
+# These are intentionally not committed — they're host-local fuzz state
+# that varies per run. P2.14 ships generic-random inputs; corpus curation
+# is deferred per the card's §"Out of scope" item 2.
+corpus/
+artifacts/
+coverage/
+
+# `cargo +nightly fuzz build` writes its own target dir under fuzz/.
+target/
