@@ -127,7 +127,8 @@ fn typed_doc_embed_renderer_trait_takes_the_payload_by_typed_reference() {
     // which is what removes the app-side downcast the key could disagree with.
     for sig in [
         "fn measure(&self, payload: &P, wrap_width: f32) -> f32;",
-        "fn paint(&self, payload: &P, ctx: &mut openapp_widget::LocalPaintCtx<'_, '_>, bounds: openapp_geo::space::Rect<openapp_geo::space::Local>);",
+        // rustfmt wraps this one; `normalize_ws` leaves the wrapped shape.
+        "fn paint( &self, payload: &P, ctx: &mut openapp_widget::LocalPaintCtx<'_, '_>, bounds: openapp_geo::space::Rect<openapp_geo::space::Local>, );",
         "fn offers_resize_handles(&self, payload: &P) -> bool {",
         "fn resize(&self, payload: &P, requested: Size, wrap_width: f32) -> Option<Size> {",
     ] {

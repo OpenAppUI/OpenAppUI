@@ -90,15 +90,22 @@ fn catalog_homes(crates: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// `path` relative to `base`, its parts joined by `/` on every host (a
+/// displayed Windows path joins them with `\`).
+fn label_of(path: &Path, base: &Path) -> String {
+    path.strip_prefix(base)
+        .unwrap_or(path)
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// The parity findings over every catalog home under `crates`.
 fn parity_findings(crates: &Path) -> Vec<String> {
     let mut findings = Vec::new();
     for home in catalog_homes(crates) {
-        let label = home
-            .strip_prefix(crates)
-            .unwrap_or(&home)
-            .display()
-            .to_string();
+        let label = label_of(&home, crates);
         let locales = entries(&home, |p| p.is_dir());
         if !locales.contains(SOURCE) {
             findings.push(format!("{label}: no `{SOURCE}` directory"));
@@ -177,7 +184,7 @@ fn the_sweep_reaches_the_bundled_catalog_homes() {
     let crates = crates_dir();
     let homes: Vec<String> = catalog_homes(&crates)
         .iter()
-        .map(|h| h.strip_prefix(&crates).unwrap_or(h).display().to_string())
+        .map(|h| label_of(h, &crates))
         .collect();
     for want in ["openapp-widgets/i18n", "openapp-scene/i18n"] {
         assert!(

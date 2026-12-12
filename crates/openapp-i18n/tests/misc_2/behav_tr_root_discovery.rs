@@ -85,7 +85,7 @@ fn the_not_found_error_names_both_paths_and_the_override() {
     write(&ws.join("app/Cargo.toml"), MEMBER);
 
     let err = root::discover(&ws.join("app"), None).expect_err("no catalog anywhere");
-    let crate_local = ws.join("app/i18n").display().to_string();
+    let crate_local = ws.join("app").join("i18n").display().to_string();
     let workspace = ws.join("i18n").display().to_string();
     let mut missing = Vec::new();
     for needle in [crate_local.as_str(), workspace.as_str(), "OPENAPP_I18N_DIR"] {

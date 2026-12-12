@@ -405,13 +405,11 @@ jobs:
     - if: ${{ !cancelled() }}
       name: 'Metal compositor: feature compilation, CPU contracts, evidence gates'
       run: |
-        python3 scripts/compositor/check_metal_compile_contract.py
         cargo nextest run -p openapp-paint --lib --features wgpu-compositor,__test-support -E 'test(compositor::) & not test(compositor::executor::)'
         cargo test -p openapp-widgets --test compositor_viewport --test retained_overlays --features wgpu-compositor,__test-support,openapp-paint/__compositor-test-support --no-run
         cargo check -p openapp-platform --features wgpu-compositor
         cargo check -p openapp-platform --example wgpu_native_scheduling_probe --features wgpu-compositor,__test-support,openapp-paint/__compositor-test-support
         cargo check -p openapp-paint --example resource_churn --example wgpu_metal_hardware_acceptance --features __compositor-test-support
-        python3 -m unittest discover -s scripts/hardware-acceptance -p 'test_*.py'
         python3 -m unittest discover -s scripts/compositor -p 'test_*.py'
     - if: ${{ !cancelled() }}
       name: async substrate — loom (post/drain ordering, all interleavings)

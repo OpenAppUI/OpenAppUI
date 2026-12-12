@@ -1170,6 +1170,10 @@ mod macos_only {
         }
         let mtm =
             MainThreadMarker::new().expect("harness = false: main() is the AppKit main thread");
+        // An app has its NSApplication before it installs a tray item or builds an
+        // event. On macOS 15 three tray probes that reached AppKit first aborted in
+        // `CGSConnectionByID` (the window-server connection was not set up yet).
+        let _ = NSApplication::sharedApplication(mtm);
         let mut failed = Vec::new();
         for (name, probe) in selected {
             match std::panic::catch_unwind(|| probe(mtm)) {

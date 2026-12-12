@@ -2289,8 +2289,26 @@ fn emit_wake_next(reason: &'static str, delay_ms: Option<u64>) {
 /// Windows (system parameters + UISettings) and Linux (the settings portal)
 /// report and observe the preferences; any other host reports the defaults.
 fn follow_system_accessibility() {
-    let snapshot = openapp_platform::accessibility::read_current_snapshot();
+    let snapshot = system_accessibility_seed();
     openapp_style::__install_backend(Box::new(SnapshotAccessibilityBackend { snapshot }));
+}
+
+/// The preferences a constructor starts from: what the operating system
+/// reports now.
+#[cfg(not(any(test, feature = "__test-support")))]
+fn system_accessibility_seed() -> openapp_platform::accessibility::AccessibilityPreferencesSnapshot
+{
+    openapp_platform::accessibility::read_current_snapshot()
+}
+
+/// Under test a constructor starts from the defaults, not from the machine's
+/// settings: a host with reduce motion on (GitHub's macOS and Windows runners)
+/// snapped every animation a test had just started. The observer is the same
+/// one, so a change the OS reports later, or a test delivers, still arrives.
+#[cfg(any(test, feature = "__test-support"))]
+fn system_accessibility_seed() -> openapp_platform::accessibility::AccessibilityPreferencesSnapshot
+{
+    openapp_platform::accessibility::AccessibilityPreferencesSnapshot::default()
 }
 
 /// Install `prefs` as the process-global accessibility snapshot through the
