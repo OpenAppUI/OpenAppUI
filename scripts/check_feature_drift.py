@@ -47,7 +47,10 @@ def tree(args: list[str], target: str | None) -> list[str]:
     cmd = ["cargo", "tree"] + args + ["-e", "normal,dev", "--prefix", "none", "-f", "{p}|{f}"]
     if target:
         cmd += ["--target", target]
-    run = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, check=True)
+    # No colour: with CARGO_TERM_COLOR=always (CI sets it) cargo wraps the ` (*)`
+    # repeat marker in escape codes, and the marker is then not recognised.
+    env = dict(os.environ, CARGO_TERM_COLOR="never")
+    run = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, check=True, env=env)
     return normalise_tree_lines(run.stdout)
 
 

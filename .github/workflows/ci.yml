@@ -346,7 +346,7 @@ jobs:
         scripts/with_headless_weston.sh cargo nextest run -p openapp-platform --run-ignored all -E 'test(window_opens_and_closes_cleanly_with_real_display)'
   test:
     name: nextest, macOS-host test targets only (macOS)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
     - uses: actions/checkout@v4
@@ -359,7 +359,7 @@ jobs:
         python3 scripts/macos_test_targets.py --run --no-fail-fast
   native-macos:
     name: real AppKit (IME, real-winit) + macOS-only legs (macOS)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
     - uses: actions/checkout@v4
@@ -419,7 +419,7 @@ jobs:
         RUSTFLAGS="--cfg loom" cargo test -p openapp-async --test misc_1 loom_main_thread_queue_post_drain_ordering::
   openapp-text-airtight-macos:
     name: openapp-text coverage floor + mutation spot-check (macOS)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
     - uses: actions/checkout@v4
@@ -528,12 +528,15 @@ jobs:
       name: cargo nextest run --workspace (ci-windows profile)
       run: |
         cargo nextest run --workspace -P ci-windows --no-fail-fast
+      if: ${{ !cancelled() }}
     - name: cargo test --workspace --doc (doctests)
       run: |
         cargo test --workspace --doc
+      if: ${{ !cancelled() }}
     - name: cargo doc
       run: |
         cargo doc --workspace --no-deps
+      if: ${{ !cancelled() }}
     - name: Install cargo-deny
       if: ${{ !cancelled() }}
       run: |

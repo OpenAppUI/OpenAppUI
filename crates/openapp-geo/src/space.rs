@@ -64,6 +64,9 @@ pub enum Detached {}
 pub enum ImagePixels {}
 
 /// A logical-pixel point declared in coordinate space `S`.
+///
+/// The space is part of the type: a point in one space cannot be passed where
+/// another space is expected, and there is no cast between spaces.
 pub struct Point<S = Window> {
     /// Horizontal coordinate in this space.
     pub x: f32,
@@ -109,6 +112,9 @@ impl<S> fmt::Debug for Point<S> {
 }
 
 /// An axis-aligned rectangle whose origin and point operations share `S`.
+///
+/// Its operations, `contains` and `intersection` among them, only accept
+/// geometry declared in the same space; mixing spaces does not compile.
 pub struct Rect<S = Window> {
     /// Origin in the declared coordinate space.
     pub origin: Point<S>,

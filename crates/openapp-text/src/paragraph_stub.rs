@@ -399,6 +399,9 @@ pub struct ShapedParagraphUsage {
 }
 
 /// Stub twin of the real `shaped_paragraph_usage`: nothing is ever shaped.
+///
+/// Without the `skia` feature there is no shaping backend, so every field of
+/// the answer is zero.
 pub fn shaped_paragraph_usage() -> ShapedParagraphUsage {
     ShapedParagraphUsage {
         bytes: 0,

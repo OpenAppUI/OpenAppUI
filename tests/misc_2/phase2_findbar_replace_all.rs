@@ -47,7 +47,7 @@
 //!    `EditHistory<X>`-bound widgets is the upstream defect (file as
 //!    P2.10 defect, not P2.12 — see Decision §3 below).
 //!
-//! 5. **RSS post-warmup growth bound (64 MiB; 16 MiB before glibc was measured, 5 MiB before SA68).**
+//! 5. **RSS post-warmup growth bound (16 MiB; SA68 widening from 5 MiB).**
 //!    Mirrors the P1.6.1 D1 post-warmup-stability semantic from
 //!    `tests/phase1_counter_e2e.rs`. A 100k-char document + EditHistory
 //!    snapshot + framework overhead ≈ 1.5 MB worst case; the original
@@ -184,14 +184,7 @@ const WINDOW_HEIGHT: f32 = 200.0;
 /// The semantic is post-warmup *stability*, not absolute RSS budget —
 /// see PLAN §8.2 #7 + P1.6.1 D1. SA68 ledger entry in
 /// `docs/build/questions.md` records the full reproduction characterization.
-///
-/// **Widening to 64 MiB for glibc.** The replace-all and its undo run after
-/// the warm-up sample, and glibc keeps the memory they worked in: three runs
-/// on GitHub's Linux runners measured 28,475,392, 28,483,584 and 29,323,264
-/// bytes, the same every time, against 0 to 6 MiB on macOS. One bound for
-/// every host: 64 MiB is about twice the Linux figure and still six times
-/// under the 391 MiB the SA68 leak witness reaches.
-const POST_WARMUP_RSS_GROWTH_BOUND_BYTES: u64 = 64 * 1024 * 1024;
+const POST_WARMUP_RSS_GROWTH_BOUND_BYTES: u64 = 16 * 1024 * 1024;
 
 // ──────────────────────────────────────────────────────────────────────
 // Singleton-worker thread routing (mirrors `tests/phase1_counter_e2e.rs`).
@@ -933,8 +926,8 @@ fn run_phase2_findbar_replace_all() {
         "Post-warmup RSS growth {post_warmup_growth} bytes exceeds the \
          {POST_WARMUP_RSS_GROWTH_BOUND_BYTES}-byte stability bound \
          (warmup_rss={warmup_rss} bytes, final_rss={final_rss} bytes). \
-         The 64 MiB bound (widened from 16 MiB for glibc, from 5 MiB by SA68; \
-         see the constant's comment) absorbs allocator/RSS behaviour — \
+         The 16 MiB bound (SA68-widened from 5 MiB; ledger entry in \
+         docs/build/questions.md) absorbs macOS allocator/RSS variance — \
          this is NOT a real per-frame leak. The SA66 precedent for \
          `phase1_multi_window` (200K → 1 MiB) is the structurally identical \
          template; same per-cycle TraceRecord heap-churn pattern from \
