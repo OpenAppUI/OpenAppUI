@@ -1,0 +1,93 @@
+# Temporary diagnostic runs. Lives on a diag/ branch only and changes no test and no source.
+name: diag
+on:
+  push:
+    branches: ["diag/**"]
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+  OPENAPP_CACHE_PREFIX: openappui-v1
+jobs:
+  findbar-memory:
+    name: find-bar memory growth under allocator settings (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+        cache-target: 'false'
+        free-disk: 'true'
+        xvfb: 'true'
+    - name: jemalloc, for one variant
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libjemalloc2
+        ls -l /usr/lib/x86_64-linux-gnu/libjemalloc.so.2
+        ldd --version | head -1
+    - name: Build the test binary
+      run: |
+        cargo nextest run -p openapp-workspace-tests --test misc_2 -E 'test(phase2_findbar_replace_all)' --no-run
+    - name: The test under each allocator setting
+      run: |
+        run() {
+          label="$1"; shift
+          echo "=== $label"
+          env "$@" scripts/with_linux_test_fonts.sh xvfb-run -a -s "-screen 0 1280x800x24" \
+            cargo nextest run -p openapp-workspace-tests --test misc_2 -E 'test(phase2_findbar_replace_all)' --no-capture 2>&1 \
+            | grep -E 'RSS samples|mirror:|^ +(PASS|FAIL) ' || true
+        }
+        run "default settings, run 1" DIAG=1
+        run "default settings, run 2" DIAG=1
+        run "trim threshold fixed at 128 KiB (env)" MALLOC_TRIM_THRESHOLD_=131072
+        run "mmap threshold fixed at 64 KiB (env)" MALLOC_MMAP_THRESHOLD_=65536
+        run "trim 128 KiB and mmap 64 KiB (env)" MALLOC_TRIM_THRESHOLD_=131072 MALLOC_MMAP_THRESHOLD_=65536
+        run "trim 128 KiB and mmap 64 KiB (tunables)" GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=65536
+        run "trim threshold 0 and top pad 0 (tunables)" GLIBC_TUNABLES=glibc.malloc.trim_threshold=0:glibc.malloc.top_pad=0
+        run "one arena" MALLOC_ARENA_MAX=1
+        run "jemalloc in place of glibc malloc" LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2
+  drill-in-flake:
+    name: DevTools drill-in tests, repeated (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ./.github/actions/setup-rust
+      with:
+        nextest: 'true'
+        cache-target: 'false'
+        free-disk: 'true'
+        xvfb: 'true'
+    - name: Test fonts for every step
+      run: |
+        scripts/with_linux_test_fonts.sh env | grep -E '^(FONTCONFIG_FILE|FONTCONFIG_PATH|OPENAPP_TEST_FONT_HINTING)=' >> "$GITHUB_ENV"
+    - name: Build the DevTools tests
+      run: |
+        cargo nextest run -p openapp-devtools --features devtools --no-run
+    - name: The two drill-in tests alone, 80 times
+      run: |
+        fails=0
+        for i in $(seq 1 80); do
+          if ! cargo nextest run -p openapp-devtools --features devtools --test p4_3 --test p4_4 \
+              -E 'test(drilled_in_renders_only_focused_subtree) | test(sc6_drill_in_filters_to_focused_subtree)' > out.txt 2>&1; then
+            fails=$((fails+1))
+            echo "--- alone: run $i failed"
+            grep -E '^ +FAIL |painted ids' out.txt | sort -u | head -6
+          fi
+        done
+        echo "alone: $fails of 80 runs failed"
+    - name: The whole DevTools package, 8 times
+      if: ${{ !cancelled() }}
+      run: |
+        fails=0
+        for i in $(seq 1 8); do
+          if ! cargo nextest run -p openapp-devtools --features devtools --no-fail-fast > out.txt 2>&1; then
+            fails=$((fails+1))
+            echo "--- whole package: run $i failed"
+            grep -E '^ +(FAIL|TIMEOUT) |painted ids' out.txt | sort -u | head -12
+          fi
+          grep -E 'Summary \[' out.txt | tail -1
+        done
+        echo "whole package: $fails of 8 runs failed"
