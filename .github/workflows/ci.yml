@@ -145,9 +145,9 @@ jobs:
         nextest: 'true'
         cache-target: 'false'
         free-disk: 'true'
-    - name: Test fonts for every step
+    - name: Linux test environment for every step (fonts, allocator threshold)
       run: |
-        scripts/with_linux_test_fonts.sh env | grep -E '^(FONTCONFIG_FILE|FONTCONFIG_PATH|OPENAPP_TEST_FONT_HINTING)=' >> "$GITHUB_ENV"
+        scripts/with_linux_test_fonts.sh env | grep -E '^(FONTCONFIG_FILE|FONTCONFIG_PATH|OPENAPP_TEST_FONT_HINTING|GLIBC_TUNABLES)=' >> "$GITHUB_ENV"
     - if: ${{ !cancelled() }}
       name: feature leg — openapp-devtools (devtools overlay; devtools-only RUN)
       run: |
@@ -406,7 +406,7 @@ jobs:
       name: 'Metal compositor: feature compilation, CPU contracts, evidence gates'
       run: |
         cargo nextest run -p openapp-paint --lib --features wgpu-compositor,__test-support -E 'test(compositor::) & not test(compositor::executor::)'
-        cargo test -p openapp-widgets --test compositor_viewport --test retained_overlays --features wgpu-compositor,__test-support,openapp-paint/__compositor-test-support --no-run
+        cargo test -p openapp-widgets --test compositor_viewport --test retained_overlays --features __compositor-test-support --no-run
         cargo check -p openapp-platform --features wgpu-compositor
         cargo check -p openapp-platform --example wgpu_native_scheduling_probe --features wgpu-compositor,__test-support,openapp-paint/__compositor-test-support
         cargo check -p openapp-paint --example resource_churn --example wgpu_metal_hardware_acceptance --features __compositor-test-support
@@ -434,7 +434,7 @@ jobs:
     - if: ${{ !cancelled() }}
       name: GATE — coverage floor (openapp-text >= 94% lines)
       run: |
-        cargo llvm-cov -p openapp-text --summary-only --fail-under-lines 94
+        cargo llvm-cov nextest -p openapp-text --summary-only --fail-under-lines 94
     - if: ${{ !cancelled() }}
       name: GATE — mutation spot-check (critical functions)
       run: |
@@ -559,9 +559,9 @@ jobs:
         nextest: 'true'
         cache-target: 'false'
         free-disk: 'true'
-    - name: Test fonts for every step
+    - name: Linux test environment for every step (fonts, allocator threshold)
       run: |
-        scripts/with_linux_test_fonts.sh env | grep -E '^(FONTCONFIG_FILE|FONTCONFIG_PATH|OPENAPP_TEST_FONT_HINTING)=' >> "$GITHUB_ENV"
+        scripts/with_linux_test_fonts.sh env | grep -E '^(FONTCONFIG_FILE|FONTCONFIG_PATH|OPENAPP_TEST_FONT_HINTING|GLIBC_TUNABLES)=' >> "$GITHUB_ENV"
     - name: native PDF owning packages
       run: |
         cargo nextest run -p openapp-text -p openapp-paint -p openapp-widgets -p openapp --features openapp/pdf --no-fail-fast --retries 0 --test-threads 2

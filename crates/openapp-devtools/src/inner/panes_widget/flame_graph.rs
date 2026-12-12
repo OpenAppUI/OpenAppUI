@@ -65,7 +65,8 @@ use openapp_trace::SpanId;
 use openapp_widget::{AccessibilityNode, EventCtx, EventResult, PaintCtx, Renderable, Widget};
 
 use super::flame_graph_layout::{
-    compute_back_chip_rect, compute_fps_toggle_chip_rect, compute_mode_chip_rect, rect_contains,
+    compute_back_chip_rect, compute_fps_toggle_chip_rect, compute_mode_chip_rect, drill_target,
+    rect_contains,
 };
 use super::flame_graph_paint::paint_flame_graph;
 use crate::inner::subscriber::{RingDerived, RingEpochGate};
@@ -528,6 +529,15 @@ impl FrameFlameGraphPane {
         topmost(true).or_else(|| topmost(false)).map(|bar| bar.id)
     }
 
+    /// The span a click on the painted bar `hit` drills into: the bar's own,
+    /// or for an `[other ×N]` remainder the span that holds it (see
+    /// [`drill_target`]).
+    fn drill_target_of(&self, hit: SpanId) -> Option<SpanId> {
+        let geometry = self.current_geometry.get()?;
+        let bars = &geometry.layout.as_ref()?.bars;
+        drill_target(bars, hit)
+    }
+
     /// Resolve a hit bar's depth-0 `frame` slot id by walking its
     /// `parent` chain back to the local root in the current derived bar set. Bounded by a visited-set so a
     /// malformed/cyclic ring cannot infinite-loop. If the hit bar is already a
@@ -772,8 +782,11 @@ impl Widget for FrameFlameGraphPane {
             // outer-to-inner within a block, so a reverse scan finds the
             // deepest bar at the click point first). On a hit, drill into that
             // bar's span.
-            if let Some(hit_id) = self.hit_test_current_bars(*pos) {
-                self.drill_into(hit_id);
+            if let Some(target) = self
+                .hit_test_current_bars(*pos)
+                .and_then(|hit_id| self.drill_target_of(hit_id))
+            {
+                self.drill_into(target);
                 return EventResult::Handled;
             }
         }

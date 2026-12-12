@@ -328,7 +328,7 @@ fn body_click_on_bar_drills_in_returns_handled() {
             !bars.is_empty(),
             "[P4.4.2 F4] the driven harness must paint ≥1 bar to click"
         );
-        let (target_id, target_rect) = *bars.last().expect("non-empty");
+        let (target_id, target_rect) = common::flame_native::drillable_inner_bar(&harness, &bars);
         let (cx, cy) = rect_center(target_rect);
 
         // No focus before the click.
@@ -399,7 +399,8 @@ fn drilled_in_renders_only_focused_subtree() {
         // approximate via the painted set (the rendered layer) — the spec's
         // "filter the ring to that span's children" asserted on what is
         // PAINTED, which is exactly the contract.
-        let (inner_id, inner_rect) = *full_bars.last().expect("≥2 bars");
+        let (inner_id, inner_rect) =
+            common::flame_native::drillable_inner_bar(&harness, &full_bars);
         let (cx, cy) = rect_center(inner_rect);
         let result = harness.dispatch_event(&{
             let __w606_input_0 = cx;
@@ -493,7 +494,8 @@ fn back_chip_click_drills_out() {
         assert!(full_count >= 2, "[P4.4.2 AC#6] baseline needs ≥2 bars");
 
         // Drill into a bar.
-        let (inner_id, inner_rect) = *painted_bars(&harness).last().expect("≥2 bars");
+        let (inner_id, inner_rect) =
+            common::flame_native::drillable_inner_bar(&harness, &painted_bars(&harness));
         let (cx, cy) = rect_center(inner_rect);
         let _ = harness.dispatch_event(&{
             let __w606_input_0 = cx;
@@ -677,7 +679,7 @@ fn inspector_drill_tracks_a_later_real_producer_frame() {
         );
         common::flame_witness::draw_inspector_frame(&mut harness);
         let current = painted_bars(&harness);
-        let (id, rect) = *current.last().expect("later real frame has bars");
+        let (id, rect) = common::flame_native::drillable_inner_bar(&harness, &current);
         let newest_frame = common::flame_witness::RingSnapshot::take()
             .unwrap()
             .most_recent_frame_id

@@ -143,6 +143,7 @@ filter = """
     binary(p4_9_11_signal_cascade_budget)
     or binary(p4_9_11_real_frame_budget)
     or binary(behav_toast_slide_in_animates)
+    or test(hot_reload_theme_round_trip_under_200ms_real_filesystem)
 """
 threads-required = "num-cpus"
 

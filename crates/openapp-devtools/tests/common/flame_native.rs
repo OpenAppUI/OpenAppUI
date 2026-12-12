@@ -72,3 +72,58 @@ pub fn local_rect_in(app: &WidgetApp, window: WindowId, rect: Rect<Local>) -> Re
         pane.native_point_for_test(frame, point)
     })
 }
+
+/// The painted bar a drill-in witness clicks: the last painted (innermost)
+/// bar that is a span of its own and that answers a click at its centre.
+///
+/// The last bar in paint order is not always one. When two or more sibling
+/// spans are slivers the layout bundles them into an `[other ×N]` remainder,
+/// whose id names no span, and how wide a span paints follows the host's
+/// clock: on a host with a coarse clock the last bar is that remainder. A
+/// click on it drills into the span that holds it, so a witness that expects
+/// the clicked bar's own id skips it, and skips a bar whose centre another
+/// bar covers. The frame root always qualifies.
+pub fn drillable_inner_bar(
+    h: &HeadlessHarness<WidgetApp>,
+    bars: &[(openapp_trace::SpanId, Rect<Window>)],
+) -> (openapp_trace::SpanId, Rect<Window>) {
+    let runtime = h.app().runtime(WindowId::MAIN).expect("mounted runtime");
+    let ids = runtime.find(openapp_platform::query::Query::type_name(
+        "FrameFlameGraphPane",
+    ));
+    assert_eq!(ids.len(), 1, "fixture requires exactly one Flame pane");
+    let arena = runtime.arena();
+    let pane = (arena.get(ids[0]).expect("mounted pane") as &dyn std::any::Any)
+        .downcast_ref::<openapp_devtools::FrameFlameGraphPane>()
+        .expect("the Flame pane");
+    let remainders: Vec<openapp_trace::SpanId> = pane
+        .painted_bars_detailed()
+        .into_iter()
+        .filter(|bar| bar.other_members.is_some())
+        .map(|bar| bar.id)
+        .collect();
+    let centre = |r: &Rect<Window>| {
+        (
+            r.origin.x + r.size.width / 2.0,
+            r.origin.y + r.size.height / 2.0,
+        )
+    };
+    let covers = |r: &Rect<Window>, (x, y): (f32, f32)| {
+        x >= r.origin.x
+            && x < r.origin.x + r.size.width
+            && y >= r.origin.y
+            && y < r.origin.y + r.size.height
+    };
+    bars.iter()
+        .enumerate()
+        .rev()
+        .find(|(index, (id, rect))| {
+            !remainders.contains(id)
+                && bars
+                    .iter()
+                    .enumerate()
+                    .all(|(other, (_, r))| other == *index || !covers(r, centre(rect)))
+        })
+        .map(|(_, bar)| *bar)
+        .expect("the frame root is a span of its own and alone on its row")
+}

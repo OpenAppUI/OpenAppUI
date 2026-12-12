@@ -23,4 +23,10 @@ export XDG_CACHE_HOME="$test_root/cache"
 export XDG_DATA_HOME="$test_root/data"
 export XDG_CONFIG_HOME="$test_root/config"
 mkdir -p -- "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
+# glibc raises its threshold for returning freed memory while a process runs,
+# so resident memory after the same work swings from 2 MB to 29 MB between
+# runs. Hold the threshold at its documented default (128 KiB): the memory
+# witnesses then measure what is still in use (a steady 6.6 MB for the find-bar
+# replace-all, measured on GitHub's runners; another allocator reads 4.3 MB).
+export GLIBC_TUNABLES="${GLIBC_TUNABLES:+$GLIBC_TUNABLES:}glibc.malloc.trim_threshold=131072"
 "$@"

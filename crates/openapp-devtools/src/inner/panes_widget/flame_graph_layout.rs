@@ -611,6 +611,19 @@ pub(super) struct LaidOutBar {
     pub(super) other_members: Option<Vec<String>>,
 }
 
+/// The span a click on the bar `hit` drills into.
+///
+/// An `[other ×N]` remainder bundles slivers under a collector-minted id that
+/// no span carries: a drill into that id would filter the flame down to
+/// nothing. The click drills into the span that holds the bundled slivers
+/// instead. Any other bar drills into itself.
+pub(super) fn drill_target(bars: &[LaidOutBar], hit: SpanId) -> Option<SpanId> {
+    match bars.iter().find(|bar| bar.id == hit) {
+        Some(bar) if bar.other_members.is_some() => bar.parent,
+        _ => Some(hit),
+    }
+}
+
 impl LaidOutBar {
     /// Whether the bar is a [`MIN_TICK_PX`] tick: a point event, a sliver
     /// floored to stay visible, or an `[other ×N]` remainder. The floor can
@@ -1824,6 +1837,46 @@ mod tests {
             "remainder width {} must equal the TRUE SUM of members ≈{true_sum} \
              (3 × {per:.3}px), never a faked width",
             other.rect.size.width
+        );
+    }
+
+    /// **A click on the `[other ×N]` bar drills into the span that holds it.**
+    /// The remainder's id is minted by the layout and names no span, so a drill
+    /// into it would leave the flame empty; every other bar drills into itself.
+    #[test]
+    fn a_click_on_the_other_bar_drills_into_the_span_that_holds_it() {
+        let bars = vec![
+            snap(1, None, 0, 1000, "frame"),
+            snap(2, Some(1), 0, 970, "paint::pass"),
+            snap(3, Some(1), 970, 3, "layout::commit"),
+            snap(4, Some(1), 973, 3, "a::sliver"),
+            snap(5, Some(1), 976, 3, "b::sliver"),
+        ];
+        let layout = compute_classic_flame_layout(&bars, 0.0, 0.0, VIZ_W, VIZ_H);
+        let other = layout
+            .bars
+            .iter()
+            .find(|b| b.other_members.is_some())
+            .expect("a remainder bar formed (3 slivers)");
+        assert!(
+            bars.iter().all(|b| b.id != other.id),
+            "the remainder's id names no span of the frame"
+        );
+        assert_eq!(
+            drill_target(&layout.bars, other.id),
+            other.parent,
+            "the remainder drills into the span that holds the bundled slivers"
+        );
+        assert_eq!(other.parent, Some(bars[0].id), "that span is the frame");
+        let pass = layout
+            .bars
+            .iter()
+            .find(|b| b.name == "paint::pass")
+            .expect("the wide child");
+        assert_eq!(
+            drill_target(&layout.bars, pass.id),
+            Some(pass.id),
+            "an ordinary bar drills into itself"
         );
     }
 

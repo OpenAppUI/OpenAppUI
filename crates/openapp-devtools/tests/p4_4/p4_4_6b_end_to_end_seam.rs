@@ -995,7 +995,8 @@ fn sc6_drill_in_filters_to_focused_subtree() {
         // Click the INNERMOST (deepest) painted bar — the last in paint
         // order — at its computed rect center (read from the harness's
         // structure surface, NOT a re-derived coordinate, per Risk R3).
-        let (inner_id, inner_rect) = *full_bars.last().expect("≥2 bars");
+        let (inner_id, inner_rect) =
+            common::flame_native::drillable_inner_bar(&harness, &full_bars);
         let (cx, cy) = rect_center(inner_rect);
         let result = harness.dispatch_event(&{
             let __w606_input_0 = cx;
