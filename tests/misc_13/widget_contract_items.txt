@@ -1,0 +1,77 @@
+# The widget author's contract (public-API audit A20b, API heat 3 lane W).
+#
+# Every item `openapp_widget::Widget` may carry, one `NAME  reason…` line
+# each. A custom widget supplies these to take part in layout, paint, events,
+# children, focus, text input, accessibility, find and its own identity, using
+# only umbrella-public types. Anything else the runtime, DevTools, the find
+# bar or a framework widget needs from a node is a framework probe and lives
+# on the sealed `WidgetInternals` (openapp-widget; workspace-only, off the
+# umbrella and the prelude since API W2), never on `Widget`.
+#
+# Read by xtask `audit_api_shape::contract_census` and its misc_13 twin
+# `conf_api_widget_contract`. An item on `Widget` that is not listed here is a
+# finding; so is a listed name the trait lacks, a duplicate or a missing
+# reason. Adding a line is a reviewed decision that the item is author
+# contract, not a way to park a probe.
+
+accessibility_actions  the dispatch table for the actions this widget publishes on its own node and items
+mount  the one door where a widget declares its mounted capabilities (tooltip, editor, viewport, ids)
+capture  the widget observes a descendant's event on the way down
+handle  the widget handles an event at itself or bubbling from a child
+style_properties  required: the widget hands the runtime its declared style property storage
+disabled_source  the widget hands the runtime the storage its own `.disabled(..)` builder writes
+state_opacity  the widget answers its state-layer opacity from its own style slots
+geometry  the widget declares its prepared-geometry participation once at mount
+geometry_uses_visible_rect  a virtualized widget opts into re-preparing on visible-rect changes
+prepare_geometry  the widget prepares the geometry its paint and hit-testing read
+owns_content_damage  a widget that repaints through its own damage rects says so
+content_direction  a widget whose content keeps its own orientation in a right-to-left window (a pan/zoom canvas, code lines) says so
+cancel_pointer_gesture  the widget drops its own drag latches when a held gesture ends without release
+cursor_icon  the widget's intrinsic, position-aware cursor
+pointer_gesture_cursor  a custom widget publishes its own reactive intrinsic cursor for its existing held gesture, paired with cancellation and hover cursor; no framework-only type or policy
+is_focusable  the widget says whether it takes keyboard focus
+roving_tab_stop  a composite widget declares one roving tab stop over its members
+accepts_text_input  a custom editor opts into text and IME editing input
+secure_text_input  a masked field keeps IME composition away from the OS
+wants_tab  a widget that consumes Tab opts in before the focus cycle
+children  a container enumerates its child ids
+accessibility  the widget's own accessibility node
+accessibility_snapshot  the single-read publication of the widget's interdependent accessibility hooks
+accessibility_text  an editable text surface publishes its text runs and selection
+accessibility_text_headings  semantic headings over the widget's published text
+accessibility_text_surfaces  additional text sources the widget publishes beside its primary one
+accessibility_name_suffix  a suffix the widget appends to its published name
+accessibility_items  a collection widget publishes its materialized items
+accessibility_grids  a grid-hosting widget publishes its nested grid subtrees
+ax_decl  the widget's accessibility declaration read at insert
+mapping  the widget declares its child mapping once at mount
+paint_elevation  a child lifts itself in paint order among its siblings
+type_name  the widget's identity for debugging and DevTools
+handed_over  a FRONT names the widget an arena insert of it mounts (a typed chart hands over its Chart); the default is the widget itself
+wants_continuous_repaint  an immediate-mode widget whose paint reads untracked state disables the idle skip
+register_children  a container realizes its children as arena ids at insert
+forget_child  a container prunes a removed child's id from its own buffer
+into_boxed_widget  erasure for containers; app-facing
+measure_context  a content-sized widget supplies its width-dependent measure
+intrinsic_size  a leaf supplies its width-independent intrinsic size
+taffy_style_contribution  the widget's own contribution to its layout node
+layout_style  the widget's declarative sizing
+layout_style_resolved  the widget resolves its sizing against the cascade
+layout_boundary  the widget declares a layout boundary for its subtree
+activates_on_space_enter  an activation-shaped widget consents to Space and Enter activation
+activates_on_enter  a Space-only control (a checkbox) declines Enter activation
+as_findable  a widget exposes its own find reach to the find bar
+find_focus_target  a container names its dedicated search field for Cmd+F
+as_modal_control  a custom modal dialog opts into the runtime's modal lifecycle
+as_grid_edit_control  a grid host opts into the runtime's in-cell editor lifecycle
+find_participation  the widget's live opt-out from find
+commit_layout_side_effect  the widget's layout side effect after its rect is committed
+paint_overflow  the widget's paint reach past its bounds
+ink_overflow  the widget's ink reach for damage past its bounds
+anchor_reach  the widget's reach for anchored popups past its bounds
+paint_over_children  the widget paints a layer over its children
+natural_measure_body  a container declares the body it measures naturally (paired with `MountCtx::natural_body_height`)
+structural_placement  a structural container places its solved children
+content_floor  a structural container's floor from its real children
+structural_children_align  a structural container's cross-axis child alignment
+reveal_child_rect  a viewport host's reveal of a descendant rectangle after its own child mapping

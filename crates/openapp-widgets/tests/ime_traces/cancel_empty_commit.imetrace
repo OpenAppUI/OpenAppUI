@@ -1,0 +1,13 @@
+# openapp-ime-trace v1
+# SYNTHETIC seed fixture (2026-07-22) — the termination edge shapes:
+# Escape mid-composition arrives as an EMPTY preedit (macOS cancel), and
+# some engines emit an empty COMMIT as a no-op separator. Neither may leave
+# ink or model bytes behind; composing resumes cleanly afterwards.
+preedit "て" 3 3
+preedit "てすと" 9 9
+preedit ""
+preedit "も" 3 3
+commit ""
+preedit "もじ" 6 6
+preedit "文字" 6 6
+commit "文字"

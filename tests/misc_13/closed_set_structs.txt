@@ -1,0 +1,25 @@
+# api-h1-census (policy P1) — the reviewed closed set of umbrella-reachable `pub struct`s whose
+# fields are ALL pub and stay literal-constructible on purpose: closed values (geometry, typed offsets, ranges,
+# a cell coordinate, a calendar date) whose field set can never grow. One entry per line: NAME, whitespace, the defining file
+# (workspace-relative), whitespace, the one-line reason. The census
+# (tests/misc_13/conf_api_non_exhaustive.rs, twin: cargo xtask audit-api-shape) fails for any
+# OTHER all-pub-field reachable struct without #[non_exhaustive], and for an entry whose premise
+# is false (no such struct in that file, not reachable, already #[non_exhaustive], not all-pub).
+# Not here: Point (its coordinate-space marker field is private, so it is not literal-constructible
+# and not a finding); Color (its packed sRGB u32 is a private field since api-residue, A26).
+Size            crates/openapp-geo/src/size.rs                    a 2-D extent: width and height, nothing else
+Rect            crates/openapp-geo/src/space.rs                   an axis-aligned rectangle: origin and size, nothing else
+Insets          crates/openapp-geo/src/insets.rs                  four edge insets: top, right, bottom, left
+BoxConstraints  crates/openapp-geo/src/constraints.rs             box layout constraints: a min size and a max size, nothing else
+CaretPos        crates/openapp-text/src/caret.rs                  a caret offset in Unicode scalar values: one usize, nothing else
+BytePos         crates/openapp-text/src/caret.rs                  a UTF-8 byte offset: one usize, nothing else
+DocCaret        crates/openapp-text/src/rich_doc.rs               a body text position: block index and byte offset, nothing else
+DocCellInsets   crates/openapp-text/src/rich_doc/cell_props.rs    four optional cell content insets: top, right, bottom, left
+CalendarDate    crates/openapp-civil/src/lib.rs                   a proleptic-Gregorian date: year, month and day, nothing else
+DateTime        crates/openapp-civil/src/lib.rs                   a zoneless civil date-time: a date and a time of day, nothing else
+CellAddr        crates/openapp-model/src/grid.rs                  a 2-D cell address: row and column, nothing else
+CellRect        crates/openapp-model/src/grid.rs                  an inclusive cell rectangle: near row and column, far row and column
+SeriesKey       crates/openapp-widgets/src/chart/model.rs         a chart series identity: one shared string, nothing else
+PointKey        crates/openapp-widgets/src/chart/model.rs         a chart point identity: its series and its x value, nothing else
+SheetCellDiagonals crates/openapp-widgets/src/sheet_diagonals.rs the two physical corner-to-corner cell diagonals, up and down; all stroke appearance stays inside each SheetCellBorder
+SceneNodeId     crates/openapp-scene/src/semantics.rs             a graph object's identity: one integer, nothing else

@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Thu, 3 Dec 2026 23:41:44 +0100
+Subject: [PATCH] paragraph-textblob-source-upstream
+
+---
+ modules/skparagraph/src/Run.cpp | 40 ++++++++++++++++++++++++++++++++-
+ 1 file changed, 39 insertions(+), 1 deletion(-)
+
+diff --git a/modules/skparagraph/src/Run.cpp b/modules/skparagraph/src/Run.cpp
+index 922a77b..e9ea312 100644
+--- a/modules/skparagraph/src/Run.cpp
++++ b/modules/skparagraph/src/Run.cpp
+@@ -88,7 +88,45 @@ SkShaper::RunHandler::Buffer Run::newRunBuffer() {
+ 
+ void Run::copyTo(SkTextBlobBuilder& builder, size_t pos, size_t size) const {
+     SkASSERT(pos + size <= this->size());
+-    const auto& blobBuffer = builder.allocRunPos(fFont, SkToInt(size));
++    // Preserve the original cluster text alongside positioned glyphs. PDF
++    // cannot recover contextual forms or ligatures from glyph IDs alone.
++    size_t textStart = 0;
++    size_t textEnd = 0;
++    if (size > 0 && fOwner != nullptr && !fEllipsis) {
++        const auto first = this->globalClusterIndex(pos);
++        const auto last = this->globalClusterIndex(pos + size - 1);
++        textStart = std::min(first, last);
++        const auto lastCluster = std::max(first, last);
++        textEnd = fTextRange.end;
++        if (this->leftToRight()) {
++            size_t next = pos + size;
++            while (next < this->size() && this->globalClusterIndex(next) == lastCluster) {
++                ++next;
++            }
++            if (next < this->size()) {
++                textEnd = this->globalClusterIndex(next);
++            }
++        } else {
++            size_t next = pos;
++            while (next > 0 && this->globalClusterIndex(next - 1) == lastCluster) {
++                --next;
++            }
++            if (next > 0) {
++                textEnd = this->globalClusterIndex(next - 1);
++            }
++        }
++    }
++    const bool hasText = fOwner != nullptr && textStart < textEnd && textEnd <= fOwner->text().size();
++    const auto& blobBuffer = hasText
++        ? builder.allocRunTextPos(fFont, SkToInt(size), SkToInt(textEnd - textStart))
++        : builder.allocRunPos(fFont, SkToInt(size));
++    if (hasText) {
++        sk_careful_memcpy(blobBuffer.utf8text, fOwner->text().data() + textStart,
++                         textEnd - textStart);
++        for (size_t i = 0; i < size; ++i) {
++            blobBuffer.clusters[i] = SkToU32(this->globalClusterIndex(pos + i) - textStart);
++        }
++    }
+     sk_careful_memcpy(blobBuffer.glyphs, fGlyphs.data() + pos, size * sizeof(SkGlyphID));
+ 
+     for (size_t i = 0; i < size; ++i) {

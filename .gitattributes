@@ -1,0 +1,33 @@
+# Windows-port Wave 0 (dev-02): byte-stable checkouts on every OS.
+#
+# The repo carries inputs whose BYTES are load-bearing: Fluent catalogs (`.ftl`),
+# `include_str!`-driven witnesses, source-presence tests that compare lines, and
+# `scripts/known_red_tests.txt` (the landing registry). A Git-for-Windows
+# checkout with `core.autocrlf=true` would rewrite them to CRLF and turn those
+# tests red on one machine only. Normalise everything textual to LF in the
+# working tree; mark binaries so Git never touches them.
+* text=auto eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
+*.ftl text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.txt text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.wasm binary
+*.pdf binary
+# Unified diff context uses a single space for an otherwise blank source line.
+scripts/fixtures/*.patch text eol=lf whitespace=-blank-at-eol

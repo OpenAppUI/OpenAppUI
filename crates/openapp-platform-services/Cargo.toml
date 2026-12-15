@@ -1,0 +1,689 @@
+[package]
+name          = "openapp-platform-services"
+description = "Per-OS services for OpenApp: notifications, files, URLs, MIME, single instance, tray and power. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+openapp-env = { workspace = true }
+# P4.1b — `PowerService::state_signal()` returns `openapp_signals::Signal<PowerState>`
+# per the P4.1b card § Sub-deliverable A spec. `openapp-signals` is the
+# only cross-platform runtime dep this crate needs; the macOS real impl
+# (Sub-deliverable B) adds `objc2-app-kit` + `objc2-foundation` +
+# `objc2` as target-cfg deps below.
+openapp-signals = { workspace = true, features = ["__runtime-internal"] }
+
+# Phase 5.0-i18n C7 (card p5i18n-12) — `LocaleSource::locales_signal()` returns
+# `openapp_signals::Signal<Vec<openapp_geo::Locale>>` (the ordered OS preference
+# list). `openapp-geo` is the canonical `Locale` home (DECISIONS.md Q1) and a
+# Layer-0 zero-dep leaf, so adding it here creates NO dependency inversion — geo
+# sits below this crate and 13+ crates already dep it. This is the ONLY new
+# cross-crate edge C7 introduces; it names NO i18n type (DD4).
+openapp-geo = { workspace = true }
+
+# P4.8-fix2 — `attach_target_action_to_nsmenuitem` emits a
+# `log::error!` + `openapp_trace::event!` pair on the off-main-thread
+# edge case (Framework Quality Value #4: no silent breakage). Both deps
+# are the workspace-canonical observability facade.
+log           = { workspace = true }
+openapp-trace = { workspace = true }
+
+# P4.8-diag — `set_menu_policy(policy: openapp_platform::MenuPolicy)` skeleton
+# (AP#15 diagnostic foundation per `docs/build/phase4/p4-8-native-menu-and-context-menu.md`
+# § Sub-deliverable F + INDEX § D5). The `MenuPolicy` enum shipped Phase 0/1
+# at `crates/openapp-platform/src/error.rs:32`; consumed here as the policy
+# type carried by the runtime setter. The P4.8 main maker fills the body +
+# adds `set_menu_bar` + `MenuDef` per Sub-deliverables A-D.
+#
+# `default-features = false` + the default-on `skia` forward below (wasm
+# compile-parity, 2026-07-20): native consumers keep openapp-platform's Skia
+# present path via this crate's own default feature; a wasm32 build takes
+# `--no-default-features` (skia-safe has no wasm build — WEB_PORT.md §3.3).
+# NOTE a dual `[target.'cfg(...)']` table does NOT work here — feature
+# unification does not platform-filter target tables when host units are in
+# the build (the §6.2 unification trap), so the native table's default
+# request leaked into the wasm resolve.
+openapp-platform = { workspace = true, default-features = false }
+
+# The shared encoded-icon owner is used on every native platform.
+skia-safe = { workspace = true, optional = true }
+
+# Phase 5.0-platform-services (card p5ps-11) — `UrlService::open(&Url)` takes the
+# `url::Url` type (DECISIONS.md D8, CRATES.md authority — NOT PS.md's `&str`) and
+# the inbound deep-link stream is `Signal<Option<url::Url>>`. `url 2.5` is already
+# in `[workspace.dependencies]` (workspace `Cargo.toml`) + resolved in
+# `Cargo.lock`, so this edge adds zero version churn. Pure-Rust, cross-platform —
+# no macOS / objc2 deps for the Url core; the macOS real impl (cards
+# p5ps-12/13/14) adds its objc2 features under the macOS target block below.
+url = { workspace = true }
+
+# Phase 5.0-platform-services (card p5ps-06, DECISIONS.md D8) — the macOS
+# Notification permission `impl Future` bridge in `src/macos/notification.rs`.
+# `request_permission()` wraps `UNUserNotificationCenter
+# requestAuthorizationWithOptions:completionHandler:` (a block2 callback the OS
+# fires ASYNCHRONOUSLY on an arbitrary thread) into a future resolved on the
+# !Send main thread: the handler marshals the (Send) `granted: bool` home via
+# `openapp_async::main_thread_post`, and the returned future polls a main-thread
+# oneshot completed at the frame loop's `openapp_async::drain_main_thread_queue()`
+# (`openapp-async/src/lib.rs:171-187`). The edge is ACYCLIC — `openapp-async`
+# deps only `openapp-trace`, which this crate already deps (`Cargo.lock`); it adds
+# no new transitive cycle. Blast radius of p5ps-06 only (the post/cancel paths +
+# the action-Signal delegate use no async seam). `default-features = false`
+# matches the workspace pin — the noop spawner / queue primitives this crate
+# consumes (`main_thread_post`/`drain_main_thread_queue`) are always-compiled,
+# unfeatured surface.
+openapp-async = { workspace = true }
+
+# Phase 5.0-platform-services (card p5ps-08, DECISIONS.md D8) — `notify` is the
+# workspace-canonical FS-watch backend (already a `[dependencies]` of
+# `openapp-style`'s hot-reload pipeline; `notify = "8"` in `[workspace.dependencies]`,
+# resolved 8.2.0 in `Cargo.lock`). Added `optional = true` behind the `fs-watch`
+# feature (`default = ["fs-watch"]`, below) so a non-watch consumer can drop the
+# backend with `--no-default-features`. The REAL `FsWatch` worker→main-thread-pump→
+# `Signal::set` cross-thread bridge that USES this dep lands in card p5ps-09 (gated
+# behind `#[cfg(feature = "fs-watch")]` there); p5ps-08's `FsWatch` skeleton is
+# INERT (references no `notify` symbol), so `--no-default-features` is clean here.
+notify = { workspace = true, optional = true }
+
+# Phase 6.1 App Primitives (card p61-07, DECISIONS §D-B2 / §D-DEP) — OFF-by-default
+# typed `Preferences::get::<T>` / `set::<T>`. Both reference EXISTING
+# `[workspace.dependencies]` entries (workspace `Cargo.toml`: `serde = { version =
+# "1", features = ["derive"] }` + `toml = "1.0"`) and are the EXACT precedent
+# `openapp-paint/Cargo.toml:49-50` already uses — so this adds ZERO new workspace
+# dependency and produces NO `Cargo.lock` churn (serde + toml are already resolved
+# in the graph). `default-features = false` is unnecessary (the workspace pins are
+# already minimal); gated entirely behind the `serde` feature above (NOT in
+# `default`), so the prod build never pulls serde/toml.
+serde = { workspace = true, optional = true }
+toml  = { workspace = true, optional = true }
+
+# P4.1b Sub-deliverable B — macOS `NSWorkspaceWillSleepNotification` +
+# `NSWorkspaceDidWakeNotification` observer in `src/macos/power.rs`.
+# Per-symbol features must be enabled at the consumer site (objc2-app-kit
+# 0.2 ships with `default = ["std"]` only). The `NSWorkspace` feature
+# pulls in `sharedWorkspace()` + `notificationCenter()`; the
+# `NSWorkspaceNotifications` feature gates the
+# `NSWorkspaceWillSleepNotification` /
+# `NSWorkspaceDidWakeNotification` static constants. The
+# `objc2-foundation` deps cover `NSNotification`,
+# `NSNotificationCenter`, `NSObject`, `NSString`, and the
+# `MainThreadMarker` re-export. Mirrors the dep-shape pattern in
+# `crates/openapp-platform/Cargo.toml:76-138` (the canonical workspace
+# precedent for AppKit per-symbol gating).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2            = { workspace = true }
+objc2-app-kit    = { workspace = true, features = [
+    # `NSWorkspace` feature pulls in `sharedWorkspace()`,
+    # `notificationCenter()`, AND the `NSWorkspaceWillSleepNotification`
+    # / `NSWorkspaceDidWakeNotification` static constants we observe.
+    # Per `~/.cargo/registry/src/index.crates.io-*/objc2-app-kit-0.2.2/
+    # src/generated/mod.rs:7117-7119`, the constants are gated only by
+    # `#[cfg(feature = "NSWorkspace")]` — no separate Notifications
+    # feature exists in objc2-app-kit 0.2.
+    "NSWorkspace",
+    "NSSpellChecker",
+    # P4.8 — `NSMenu` + `NSMenuItem` + `NSApplication` features for the
+    # `MenuPolicy::Native` NSMenu backend at `src/macos/menu.rs`. Per
+    # D5 BINDING (Phase 4 INDEX § D5) these symbols are referenced ONLY
+    # from `MenuPolicy::Native`-guarded call sites — the linker drops
+    # them from default-policy test binaries; the AP#15 diagnostic at
+    # `tests/seam_p4_8_no_nsmenu_in_default_policy.rs` is the structural
+    # witness. `NSResponder` is the `Super =` declaration NSApplication
+    # requires per objc2-app-kit's feature graph.
+    "NSApplication",
+    "NSMenu",
+    "NSMenuItem",
+    "NSResponder",
+    # P4.9 — `NSStatusBar` + `NSStatusItem` + `NSImage` features for the
+    # macOS tray backend (`src/macos/tray.rs`). These symbols ALWAYS link on macOS —
+    # unlike P4.8's `NSMenu` opt-in. `NSStatusBarButton`
+    # is the typed `button()` accessor's return type, brought in for
+    # forward-compat with v0.2 custom-click handlers (v0.1 uses
+    # `setMenu:` only, but the feature graph requires NSStatusBarButton
+    # to be live whenever NSStatusItem is live since `NSStatusItem::button`
+    # returns it).
+    "NSStatusBar",
+    "NSStatusItem",
+    "NSStatusBarButton",
+    "NSImage",
+    # `NSButton` is the `Super =` chain anchor NSStatusBarButton requires
+    # per objc2-app-kit's feature graph (NSStatusBarButton extends
+    # NSButton extends NSControl extends NSView extends NSResponder).
+    # Without these intermediate features the trait-resolution chain
+    # for `setMenu:` / `setImage:` breaks.
+    "NSButton",
+    "NSControl",
+    "NSView",
+    # Menu Tier-2 (2026-07-06) — `NSCell` gates `NSControlStateValue{On,Off}`
+    # + `NSMenuItem::setState:` (the reactive `checked` checkmark in
+    # `src/macos/menu.rs`).
+    "NSCell",
+    # Phase 5.0-platform-services (card p5ps-22) — the live tray click/scroll
+    # producer in `src/macos/tray.rs`. `NSEvent` gates the `NSEvent` class TYPE +
+    # its `clickCount` / `modifierFlags` / `buttonNumber` / `r#type` /
+    # `scrollingDeltaX` / `scrollingDeltaY` accessors (`NSEvent.rs:573-624`), the
+    # `NSEventType` discriminants (`LeftMouseUp` / `RightMouseUp` /
+    # `ScrollWheel`), the `NSEventMask` bitflags the `sendActionOn:` mask is built
+    # from, AND — critically — `NSControl::sendActionOn:` itself, which is
+    # `#[cfg(feature = "NSEvent")]`-gated (`NSControl.rs:178-181`). Without this
+    # feature the action target's `performAction:` would fire on the default
+    # mouse-up only (no right-click discrimination) and the
+    # `NSApp.currentEvent`-driven decode would not compile. The `scrollWheel:`
+    # override on `NSStatusBarButton` (via `NSResponder::scrollWheel:`,
+    # `NSResponder.rs:87-88`) takes `&NSEvent`, also gated here. The transitive
+    # `objc2-foundation` features `NSEvent` pulls (`NSArray` / `NSDate` /
+    # `NSGeometry` / `NSObject` / `NSSet` / `NSString`) are all already enabled
+    # above (or harmless additions) — no new direct crate dep.
+    "NSEvent",
+    # G109 — the print seam (`src/macos/print.rs`). `NSPrintOperation` gates the
+    # operation class + `printOperationWithView:printInfo:` (co-gated on
+    # `NSPrintInfo` + `NSResponder` + `NSView`, all enabled) + `runOperation` +
+    # `view` + `printInfo`. `NSPrintInfo` gates `sharedPrintInfo` + the
+    # `jobDisposition` accessor the smoke inspects. `NSImageRep` +
+    # `NSPDFImageRep` gate the `NSPDFImageRep` class (its module is
+    # `NSPDFImageRep`-gated, its contents `NSImageRep`-gated — both are needed) +
+    # `imageRepWithData:` / `pageCount` / `setCurrentPage:` / `bounds` / the
+    # inherited `NSImageRep::draw`. `NSView` / `NSResponder` are already enabled
+    # above (status-item chain). ZERO new crate dep — objc2-app-kit is already a
+    # macOS dep.
+    "NSPrintOperation",
+    "NSPrintInfo",
+    "NSImageRep",
+    "NSPDFImageRep",
+] }
+objc2-foundation = { workspace = true, features = [
+    # `NSString` is required by `NSNotificationCenter::addObserver:
+    # selector:name:object:` (the `name` arg is `Option<&NSNotificationName>`
+    # which aliases `&NSString`).
+    "NSString",
+    # `NSObject` lets the `declare_class!` `SleepObserver` declare
+    # `Super = NSObject` and call `init`.
+    "NSObject",
+    # `NSNotification` brings in `NSNotificationCenter`,
+    # `NSNotification`, and the `NSNotificationName` type alias used
+    # by the static workspace constants.
+    "NSNotification",
+    # `NSThread` gates `MainThreadMarker::new()` — the main-thread
+    # check used to guard `MacosPowerService::new()`'s observer
+    # registration. Per `~/.cargo/registry/src/index.crates.io-*/
+    # objc2-foundation-0.2.2/src/thread.rs:210` the safe `new()`
+    # constructor is `#[cfg(feature = "NSThread")]`-gated.
+    "NSThread",
+    # P4.9 — `NSData::dataWithBytes_length` for `Icon::FromBytes` →
+    # `NSImage::initWithData:` in `src/macos/tray.rs`.
+    "NSData",
+    # Native-menu buildout (2026-07-06) — `NSProcessInfo::processInfo()
+    # .processName()` names the synthesized application menu ("About
+    # <name>" / "Hide <name>" / "Quit <name>") in `src/macos/menu.rs`.
+    "NSProcessInfo",
+    # Phase 5.0-i18n C7 (card p5i18n-12) — the macOS `LocaleObserver` in
+    # `src/macos/locale.rs`. `NSLocale` gates `NSLocale::preferredLanguages()`
+    # + the `NSCurrentLocaleDidChangeNotification` static constant; `NSArray`
+    # is the `preferredLanguages()` return type `NSArray<NSString>`
+    # (in-tree precedent: `crates/openapp-platform/Cargo.toml`); `NSEnumerator`
+    # gates `NSArray::iter()`, the parse loop's iterator over the preferred-
+    # languages array (per objc2-foundation-0.2.2 src/array.rs:343 the `iter()`
+    # method is `#[cfg(feature = "NSEnumerator")]`-gated; `NSArray` alone does
+    # NOT pull it in).
+    "NSLocale",
+    "NSArray",
+    "NSEnumerator",
+    # Phase 5.0-platform-services (card p5ps-12) — `NSURL` brings in the NSURL
+    # TYPE used by `NSURL::URLWithString:` (the macOS `MacosUrlService::open`
+    # bridge in `src/macos/url.rs`; per
+    # `~/.cargo/registry/src/index.crates.io-*/objc2-foundation-0.2.2/
+    # src/generated/mod.rs:421` the whole `NSURL.rs` module — hence the `NSURL`
+    # extern_class — is `#[cfg(feature = "NSURL")]`-gated, and the
+    # `URLWithString:` method itself is additionally `NSString`-gated, already
+    # enabled above) and as the `&NSURL` arg of `NSWorkspace::openURL:`
+    # (objc2-app-kit `NSWorkspace.rs:47`, under the already-enabled `NSWorkspace`
+    # feature). `NSString` alone does NOT pull in the NSURL type. No new
+    # workspace dep — `objc2-foundation` is already a macOS dep above.
+    "NSURL",
+    # Phase 5.0-platform-services (card p5ps-10) — the macOS FileSystem
+    # `MacosFileSystemService::move_to_trash` body in `src/macos/filesystem.rs`.
+    # `NSFileManager` gates the `NSFileManager` class TYPE + its
+    # `defaultManager()` accessor + the `trashItemAtURL:resultingItemURL:error:`
+    # method (per `~/.cargo/registry/src/index.crates.io-*/objc2-foundation-0.2.2/
+    # src/generated/mod.rs:154` the whole `NSFileManager.rs` module — hence the
+    # `NSFileManager` extern_class — is `#[cfg(feature = "NSFileManager")]`-gated;
+    # the trash method is ADDITIONALLY `#[cfg(all(feature = "NSError", feature =
+    # "NSURL"))]`-gated, per `NSFileManager.rs:370-376`). `NSError` gates the
+    # `NSError` TYPE returned in the trash call's `Result<(), Retained<NSError>>`
+    # + `NSError::localizedDescription()` (`NSError.rs:154`) for the
+    # `PlatformError::FileSystem` message map (D4). `NSURL` (already enabled above
+    # for p5ps-12) provides the `&NSURL` arg + `NSURL::fileURLWithPath:`
+    # (`NSURL.rs:912`) that builds the file URL the trash call takes. ZERO new
+    # crate deps (objc2-foundation is already a macOS dep); NO `block2` (the
+    # trash/reveal calls are plain selectors, no completion handler).
+    # `NSWorkspace::selectFile:inFileViewerRootedAtPath:` (the `reveal_in_file_manager`
+    # body) needs NO new app-kit feature — it takes `NSString` paths (already
+    # enabled) + returns `bool`, under the already-enabled `NSWorkspace` feature.
+    "NSFileManager",
+    "NSError",
+    # `NSDictionary` gates the `NSDictionary` type the notification service's
+    # `userInfo` round trip (`src/macos/notification.rs`) and the volume-info
+    # resource-value reads (`src/macos/volume_info.rs`) use. `NSBundle` gates
+    # `NSBundle::mainBundle()` + `bundleIdentifier()`: the notification
+    # service's bundled-process check (`src/macos/notification.rs`) and the
+    # identity `register_scheme` registers (`src/macos/url.rs`). No new crate dep.
+    "NSBundle",
+    "NSDictionary",
+    # Phase 5.0-platform-services (card p5ps-05) — the macOS Notification post path
+    # in `src/macos/notification.rs` registers the action set as a
+    # `UNNotificationCategory` set via
+    # `UNUserNotificationCenter::setNotificationCategories(&NSSet<UNNotificationCategory>)`
+    # (`objc2-user-notifications-0.2.2/src/generated/UNUserNotificationCenter.rs:80-82`).
+    # `NSSet` gates the `NSSet` collection TYPE + its `from_id_slice` constructor
+    # (per `objc2-foundation-0.2.2/src/generated/mod.rs:388` the whole `NSSet` module
+    # is `#[cfg(feature = "NSSet")]`-gated). `NSArray` (already enabled above for the
+    # locale observer) provides the `NSArray<UNNotificationAction>` actions array +
+    # the empty `NSArray<NSString>` intent-identifiers array. ZERO new crate dep
+    # (objc2-foundation is already a macOS dep).
+    "NSSet",
+    # Volume-info service (card C4) — the macOS `MacosVolumeInfoService` in
+    # `src/macos/volume_info.rs` reads the per-volume capacity resource values,
+    # which are `NSNumber` objects. `NSValue` gates the `NSNumber` class TYPE +
+    # its `longLongValue` accessor (objc2-foundation-0.2.2 `src/generated/NSValue.rs`
+    # lives behind `#[cfg(feature = "NSValue")]` per `src/generated/mod.rs:487`).
+    # The enumeration itself
+    # (`NSFileManager::mountedVolumeURLsIncludingResourceValuesForKeys:options:`,
+    # `NSFileManager.rs:150`) + the per-URL `NSURL::resourceValuesForKeys:error:`
+    # (`NSURL.rs:1100`) + all the `NSURLVolume*Key` statics are already covered by
+    # the `NSFileManager` / `NSURL` / `NSArray` / `NSDictionary` / `NSError` /
+    # `NSString` features enabled above — `NSValue` is the only addition. ZERO new
+    # crate dep (objc2-foundation is already a macOS dep); NO `block2` (the
+    # enumeration + resource-value reads are plain selectors).
+    "NSValue",
+    # G109 — the print seam (`src/macos/print.rs`). `NSGeometry` gates the
+    # `NSRect` / `NSPoint` / `NSSize` value types used across the paginating
+    # `PdfPrintView` (frame + `rectForPage:` return + `NSPDFImageRep::bounds`);
+    # `NSRange` gates the `NSRange` struct written by `knowsPageRange:` and read
+    # by the smoke probe. Both are plain value-type features; ZERO new crate dep
+    # (objc2-foundation is already a macOS dep).
+    "NSGeometry",
+    "NSRange",
+] }
+
+# Phase 5.0-platform-services (card p5ps-05, DECISIONS.md D8) — the macOS
+# `NotificationService` real impl in `src/macos/notification.rs`. Per-symbol
+# features must be enabled at the consumer site (objc2-user-notifications 0.2
+# ships with `default = ["std"]` only); each `UN*` feature gates its class TYPE +
+# `extern_methods!` block in the generated source.
+#
+# - `UNUserNotificationCenter` gates the center class + `currentNotificationCenter()`
+#   (`.../UNUserNotificationCenter.rs:66-67`), `setNotificationCategories:`
+#   (`:80-82`, additionally `UNNotificationCategory`-gated), and the
+#   `removePendingNotificationRequestsWithIdentifiers:` (`:113-114`) /
+#   `removeDeliveredNotificationsWithIdentifiers:` (`:129-130`) cancel methods
+#   (NEITHER cancel method is `block2`-gated — only `post`'s
+#   `addNotificationRequest:` pulls the block2 requirement).
+# - `UNNotificationContent` gates the base content class; the post path uses
+#   `UNMutableNotificationContent` (the mutable subclass carrying the
+#   `setTitle:`/`setBody:`/`setCategoryIdentifier:`/`setSound:` setters at
+#   `.../UNNotificationContent.rs:170-209`) which lives in the SAME `UNNotificationContent`
+#   module → its feature gates the mutable subclass too.
+# - `UNNotificationSound` gates `UNNotificationSound::defaultSound()` / `soundNamed:`
+#   (`.../UNNotificationSound.rs:31-46`) + the content `setSound:` accessor
+#   (`.../UNNotificationContent.rs:185-191` is `#[cfg(feature = "UNNotificationSound")]`-gated)
+#   for the `NotificationSound::{Default,Named}` rich-struct field.
+# - `UNNotificationRequest` gates `requestWithIdentifier:content:trigger:`
+#   (`.../UNNotificationRequest.rs:39-46`, additionally
+#   `UNNotificationContent`+`UNNotificationTrigger`-gated) AND is a co-gate of
+#   `addNotificationRequest:withCompletionHandler:`
+#   (`.../UNUserNotificationCenter.rs:98-104` is
+#   `#[cfg(all(feature = "UNNotificationRequest", feature = "block2"))]`-gated).
+# - `UNNotificationTrigger` gates the `Option<&UNNotificationTrigger>` arg of
+#   `requestWithIdentifier:content:trigger:` (we pass `None` = immediate delivery).
+# - `UNNotificationCategory` gates the category class +
+#   `categoryWithIdentifier:actions:intentIdentifiers:options:`
+#   (`.../UNNotificationCategory.rs:73-82`, additionally `UNNotificationAction`-gated)
+#   + the center `setNotificationCategories:` co-gate.
+# - `UNNotificationAction` gates the action class +
+#   `actionWithIdentifier:title:options:` (`.../UNNotificationAction.rs:64-70`) for
+#   the ≤3-clamped action buttons.
+#
+# `block2` is MANDATORY (NOT optional): `addNotificationRequest:withCompletionHandler:`
+# is `#[cfg(all(feature = "UNNotificationRequest", feature = "block2"))]`-gated and
+# names `block2::Block` in its signature — without the feature the post path does
+# not compile (the AP#18 revert-replay arm of card p5ps-05 proves this). The
+# permission `requestAuthorizationWithOptions:completionHandler:` bridge (p5ps-06,
+# same file) reuses the same `block2` feature. The center is `MainThreadOnly` for
+# delegate work in p5ps-06, but the post/cancel class methods here take no `mtm`.
+#
+# Phase 5.0-platform-services (card p5ps-06) adds two READ-side features for the
+# inbound delegate leg in `src/macos/notification.rs`:
+#
+# - `UNNotificationResponse` gates the `UNNotificationResponse` class (the
+#   `didReceiveNotificationResponse:` payload) + `actionIdentifier()`
+#   (`.../UNNotificationResponse.rs:39-41`) + `notification()`
+#   (`:35-37`, additionally `UNNotification`-gated). It is ALSO a co-gate of the
+#   delegate protocol method
+#   `userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:`
+#   itself (`.../UNUserNotificationCenter.rs:196-203` is
+#   `#[cfg(all(feature = "UNNotificationResponse", feature = "block2"))]`-gated;
+#   `block2` already enabled above for the completion `&block2::Block<dyn Fn()>`).
+# - `UNNotification` gates the `UNNotification` class (the
+#   `response.notification()` return) + its `request()` accessor
+#   (`.../UNNotification.rs:31-33`), which yields the `UNNotificationRequest` whose
+#   `identifier()` is the cancelled-notification id AND whose `content().userInfo()`
+#   carries the echoed-back metadata the action event reports. ZERO new crate dep
+#   (objc2-user-notifications is already a macOS dep).
+objc2-user-notifications = { workspace = true, features = [
+    "UNUserNotificationCenter",
+    "UNNotification",
+    "UNNotificationContent",
+    "UNNotificationResponse",
+    "UNNotificationSound",
+    "UNNotificationRequest",
+    "UNNotificationTrigger",
+    "UNNotificationCategory",
+    "UNNotificationAction",
+    # Card C5 (outbound custom icon): gates `UNNotificationAttachment` +
+    # `attachmentWithIdentifier:URL:options:error:` AND co-gates the content
+    # `setAttachments:` accessor. Without it `with_icon` silently did nothing.
+    "UNNotificationAttachment",
+    "block2",
+] }
+
+# Phase 5.0-platform-services (card p5ps-05, DECISIONS.md D8) — `block2` is a DIRECT
+# macOS dep edge because objc2 0.5.2 does NOT re-export `block2` (no `pub use block2`
+# in `objc2-0.5.2/src/lib.rs`), so the post path's
+# `addNotificationRequest_withCompletionHandler(&request, None)` call — whose
+# `completion_handler: Option<&block2::Block<dyn Fn(*mut NSError)>>` arg NAMES
+# `block2::Block` — requires a direct dependency to satisfy the `block2::Block`
+# type path at the call site (even though we pass `None`). The permission-`Future`
+# bridge (p5ps-06) constructs a real `block2::RcBlock` over this same edge.
+block2 = { workspace = true }
+
+# Phase 5.0-platform-services (card p5ps-01, DECISIONS.md D8) — the macOS
+# `MimeService` real impl in `src/macos/mime.rs`. Per-symbol features must be
+# enabled at the consumer site (objc2-uniform-type-identifiers 0.2 ships with
+# `default = ["std"]` only). The `UTType` feature gates the `UTType` class +
+# its `typeWithFilenameExtension:` / `preferredMIMEType` class/instance methods
+# (per `~/.cargo/registry/src/index.crates.io-*/
+# objc2-uniform-type-identifiers-0.2.2/src/generated/UTType.rs:31-68` the entire
+# `extern_class!`/`extern_methods!` block is `#[cfg(feature = "UTType")]`-gated)
+# and transitively pulls `objc2-foundation/NSString` (the
+# `typeWithFilenameExtension:` arg + `preferredMIMEType` return type) — already
+# enabled above for the power/locale observers, but UTType requires it too. The
+# crate is `Send + Sync` (`UTType.rs:18-20`) so the synchronous query needs no
+# `MainThreadMarker`. No `block2` feature — Mime uses no completion-handler API
+# (unlike the Notification UN bridge, p5ps-05/06).
+objc2-uniform-type-identifiers = { workspace = true, features = ["UTType"] }
+
+# lsvc-10a: effective UID and no-follow lock-file opens on Unix. This is the
+# existing workspace libc pin (already resolved, including the macOS dev edge).
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+spellbook = { workspace = true, optional = true }
+zbus = { workspace = true }
+smol = { workspace = true }
+
+# Windows-port Wave 2 (svc-01): Win32 bindings for the `crate::windows`
+# service backends (registry, power broadcasts, pipes, shell). The feature
+# set is the workspace pin's union (root `Cargo.toml`); absent from the
+# macOS/Linux graph — a per-crate target table, like the AppKit one above.
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Globalization", "Win32_System_Com", "Win32_System_WinRT",
+    "Win32_UI_Controls_Dialogs", "Data_Pdf", "Storage_Streams", "Graphics_Imaging",
+] }
+# svc-15: reuse the existing optional Skia decoder for PNG/image tray sources.
+interprocess = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["net", "io-util"] }
+
+[features]
+# Phase 5.0-platform-services (card p5ps-08, DECISIONS.md D8 / CRATES.md Crate 19
+# `:3398-3401`). `fs-watch` is ON by default and activates the optional `notify`
+# backend for the FileSystem `watch` cross-thread bridge (the bridge body lands in
+# card p5ps-09 behind `#[cfg(feature = "fs-watch")]`). `--no-default-features`
+# drops `notify` for a consumer that does not need fs-watching — the p5ps-08
+# `FsWatch` skeleton is inert and references no `notify` symbol, so the
+# fs-watch-off build is clean.
+default  = ["fs-watch", "skia"]
+fs-watch = ["dep:notify"]
+spellcheck = ["dep:spellbook"]
+
+# Forward of openapp-platform's Skia present path (wasm compile-parity,
+# 2026-07-20): default-on so native consumers keep today's rendering; a
+# wasm32 build takes `--no-default-features` (which also drops `fs-watch` —
+# `notify` has no wasm backend). See the openapp-platform dep comment above.
+skia = ["openapp-platform/skia", "dep:skia-safe"]
+
+# Phase 6.1 App Primitives (card p61-07, DECISIONS §D-B2 / §D-DEP) — OFF-by-default
+# typed-Preferences access. Enabling `serde` lights up the `#[cfg(feature =
+# "serde")]` `Preferences::get::<T>` / `set::<T>` impl block, serialized over the
+# SAME byte layer (the workspace-blessed `toml` serde format — `serde` is the
+# "companion to toml" per the workspace `Cargo.toml`). serde stays OUT of the
+# default prod build (the string/bytes KV is the SSOT); this pulls the
+# ALREADY-PRESENT workspace `serde` + `toml` (the exact precedent in
+# `openapp-paint/Cargo.toml:49-50`) — ZERO new workspace dependency (DECISIONS
+# §D-DEP: this phase's only new dep is `usvg`, unrelated to this crate).
+serde = ["dep:serde", "dep:toml"]
+
+# Test-support shim per Q18 (`docs/build/README.md` § Public API discipline
+# §Test-support exemption). Activates the `MockPowerService` skeleton so
+# downstream test crates (e.g., `openapp-widget`'s integration tests +
+# the P4.1b main maker's runtime-subscription tests) can construct the
+# mock without enabling the crate's full test cfg.
+__test-support = ["openapp-trace/__test-support"]
+
+# Phase 5.0-platform-services (DECISIONS.md D9 / OQ5) — the real-macOS manual
+# tests are gated `#[cfg(all(target_os = "macos", feature = "manual-tests"))]`
+# + `#[ignore]` so CI never runs them under any feature set (they touch real OS
+# state: LaunchServices, the Trash, Finder, notifications, the menu-bar tray,
+# cross-process IPC). The single-writer on this hunk is p5ps-07 (the first
+# manual card by wave); p5ps-02 (Wave 2) lands BEFORE p5ps-07 (Wave 5), so per
+# INDEX §5 ("if p5ps-02 lands first it ADDS the feature and p5ps-07 dedups")
+# this card adds the empty feature here and later manual cards reference it.
+manual-tests = []
+
+[dev-dependencies]
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-test-worker = { workspace = true }
+openapp-style = { path = "../openapp-style", features = ["hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["default", "skia", "__test-mock-os", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-paint = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# P4.8 — self-dep with `__test-support` feature so integration tests
+# at `tests/*.rs` see `MockMenuBackend` + `set_menu_bar_via_backend`
+# + `reset_menu_policy_for_test`. The path-self-dep + feature-on
+# pattern is the workspace standard for activating crate-local
+# `__test-support` features inside integration tests (see
+# `crates/openapp-widgets/Cargo.toml` `openapp-widgets = { path =
+# ".", features = ["__test-support"] }` for the canonical precedent).
+# R5: `serde` joins the self dev-dep activation so the `#[cfg(feature =
+# "serde")]`-gated `misc_4::seam_serde_positive_roundtrip` module actually
+# compiles + runs under a plain `cargo test -p openapp-platform-services` — the
+# lane added that gated file with no activation leg (neither `default`, this
+# self edge, nor a whole-target CI/staff `--features serde` leg), so the
+# `t5_structural_witnesses::every_feature_gated_test_file_maps_to_an_activation_leg`
+# gate was RED. `serde` lights up the typed `Preferences::get/set::<T>` impl the
+# roundtrip exercises; it stays OFF in the default PROD build (the string/bytes
+# KV is the SSOT).
+# W5-195: the moved native spelling owner is enabled in the unified test world.
+openapp-platform-services = { path = ".", features = ["__test-support", "serde", "spellcheck"] }
+
+# Phase 5.0-platform-services (filesystem service, card -a/witness) — the
+# fs-watch round-trip de-risk probe
+# `tests/seam_p5ps_fs_watch_notify_roundtrip.rs` builds a `notify`
+# `RecommendedWatcher` whose worker-thread `EventHandler` closure pushes the
+# delivered `Event::paths` into a real `Arc<Mutex<Vec<PathBuf>>>` drained on the
+# test thread, then asserts an `fs::write` inside a watched `tempfile::TempDir`
+# propagates through notify's OS backend to that buffer. This is a GREEN
+# sanity/de-risk witness (it exercises EXISTING infra — the `notify = 8`
+# workspace dep + `std::fs` — proving the worker-thread→buffer path the
+# `FsWatch` `Signal` wrapper will later be built on, BEFORE any production code
+# lands). `notify` is the workspace-canonical FS-watch backend (already a
+# `[dependencies]` of `openapp-style` for the hot-reload pipeline); when card -a
+# adds `notify = { workspace = true, optional = true }` behind the `fs-watch`
+# feature to this crate's `[dependencies]`, this dev-dep edge stays (a test
+# target's direct `use notify::*` is made explicit by the dev-dep regardless of
+# the production optional dep). `tempfile` is the workspace-standard test
+# temp-dir helper, already a dev-dep precedent in
+# `crates/openapp-style/tests/seam_hot_reload_*.rs`.
+notify   = { workspace = true }
+tempfile = { workspace = true }
+# proptest (H2 airtight-hardening): property/"fuzz" coverage of the crate's TOTAL
+# pure-Rust logic fns — `map_notify_event` (notify->FsEvent translation), the
+# single-instance codec's frame round-trip and arbitrary-payload decode,
+# `MimeType` From/FromStr/Display round-trips, and the value-type derive
+# invariants. Matches the openapp-a11y
+# airtight precedent (high-case-count proptest for total fns; a cargo-fuzz
+# libfuzzer target is N/A here — the crate has no byte-parser surface of its own
+# and transitively links skia via openapp-platform, which cargo-fuzz's
+# sanitizer-coverage build cannot link; see `fuzz/Cargo.toml`).
+proptest = { workspace = true }
+
+# Phase 5.0-i18n C7 (card p5i18n-12), ruling R15 — the macOS roundtrip seam
+# `tests/seam_p5i18n_macos_locale_notification_roundtrip.rs` imports
+# `objc2_foundation::{NSCurrentLocaleDidChangeNotification, NSLocale, NSArray,
+# NSNotificationCenter, NSString, MainThreadMarker}` + `objc2::rc::Retained` to
+# synthesize the OS notification on the DEFAULT center and independently re-read
+# `preferredLanguages` for the equality assertion. `objc2` / `objc2-foundation`
+# are already macOS `[dependencies]` (their features unify into the test build),
+# but the dev-dep edge makes the test target's direct `use` of these crates
+# explicit. `NSEnumerator` gates the witness's `langs.iter()`.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Unsafe tests T3 — `print_macos_smoke` rasterizes the PDF a non-interactive
+# print run wrote (`NSPDFImageRep` page → `NSImage` → TIFF → `NSBitmapImageRep`
+# samples) to prove `drawRect:` drew each source page onto its printed page.
+# Unsafe tests T1 — the main-thread smoke (`tests/native_menu_macos_smoke.rs`)
+# pops the native context menu up in a real window's view (`NSWindow`,
+# `NSGraphics`) and cancels its tracking from an
+# `NSMenuDidBeginTrackingNotification` block observer (`block2`, below).
+objc2-app-kit = { workspace = true, features = [
+    "NSBitmapImageRep",
+    "NSGraphics",
+    "NSImage",
+    "NSImageRep",
+    "NSPDFImageRep",
+    "NSWindow",
+] }
+# card C4 / LEAK GATE 2 — the volume-info soak witness
+# (`tests/volume_info_soak_no_leak.rs`) samples macOS **malloc-zone** in-use
+# bytes (`libc::mstats().bytes_used` + `malloc_zone_statistics(malloc_default_zone())`)
+# rather than a Rust `#[global_allocator]` byte counter. A Rust global allocator
+# does NOT intercept the `malloc`/`calloc` the Objective-C runtime uses to
+# allocate `NS*` objects, so it CANNOT observe the ARC leak class this gate
+# guards (an empirical probe proved a Rust counter stays flat at 0 bytes across
+# 10_000 forgotten `Retained<NSArray>` while the identical Rust-`String` leak
+# grew it 780 KB). `mstats`/`malloc_zone_statistics` sit at the malloc layer —
+# below BOTH Rust's `System` allocator AND the ObjC runtime — so they capture
+# every heap byte, ObjC objects included. `libc` is already the workspace-pinned
+# `0.2` (a transitive of several substrate deps + a direct dep of openapp-net),
+# so this dev-dep edge adds no new graph node.
+libc = { workspace = true }
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true, features = [
+    "block2",
+    "NSOperation",
+    "NSTimer",
+    "NSLocale",
+    "NSArray",
+    "NSEnumerator",
+    "NSString",
+    "NSNotification",
+    "NSThread",
+    # `NSRunLoop` + `NSDate`: `tests/native_menu_macos_smoke.rs` turns the main
+    # run loop until a limit date (`runUntilDate:`) and schedules its timers on it.
+    "NSRunLoop",
+    "NSDate",
+] }
+# Unsafe tests T1 — the context-menu tracking observer's block.
+block2 = { workspace = true }
+
+# Live macOS AppKit integration band — main-thread + env-gated (OPENAPP_MACOS_LIVE).
+# `harness = false` because the scenarios need the REAL process main thread (a
+# `main()` in a harness-less binary IS the main thread; libtest runs `#[test]`
+# on worker threads where `MainThreadMarker::new()` returns None). Gated behind
+# `__test-support` (consumes `menu::reset_menu_policy_for_test`); the crate's
+# dev-dep self-activates that feature for integration tests.
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+openapp-paint = { workspace = true, features = ["gpu-metal"] }
+# G109 — the print seam's main-thread smoke uses `harness = false`.
+# The AppKit construction path
+# (`NSPDFImageRep` / `NSView` / `NSPrintOperation`) is main-thread-only, and a
+# harness-less `main()` IS the process main thread. Gated behind `__test-support`
+# so the crate's `build_print_operation_probe` seam (which it drives) is
+# compiled. Unlike the live band it is NOT env-gated — the probe constructs the
+# operation WITHOUT presenting a dialog, so it has no OS side effect.
+[[test]]
+name = "print_macos_smoke"
+harness = false
+required-features = ["__test-support"]
+
+# w5-71 — an UNBUNDLED process installs the platform defaults and posts a
+# notification without aborting. `harness = false` for the same reason as the
+# print smoke: the notification service is built only on the real main thread.
+[[test]]
+name = "notification_unbundled_smoke"
+harness = false
+required-features = ["__test-support"]
+
+# Unsafe tests T2 — the notification and single-instance AppKit sites, run in a
+# BUNDLED child process (the binary relaunches itself from a temporary `.app`
+# so UserNotifications has a bundle) on the real main thread with a pumped run
+# loop. `harness = false` for the same main-thread reason as the smokes above.
+[[test]]
+name = "macos_bundled_services_smoke"
+harness = false
+required-features = ["__test-support"]
+
+# w7-20 — the native menus (the menu bar's and a tray's NSMenus) read back from
+# AppKit on the REAL main thread: libtest never gives a `#[test]` the main
+# thread (it spawns one per test even at `--test-threads=1`), so the four
+# `#[ignore]` NSMenu tests that could not run anywhere moved here. `main()`
+# speaks nextest's `--list` protocol (the `native_lifecycle` pattern).
+[[test]]
+name = "native_menu_macos_smoke"
+harness = false
+required-features = ["__test-support"]
+
+[lints]
+workspace = true
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+openapp-paint = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }
+
+[[test]]
+name = "linux_live_services"
+harness = false
+required-features = ["__test-support", "skia"]
+
+[[test]]
+name = "linux_print_native"
+harness = false
+required-features = ["__test-support", "skia"]

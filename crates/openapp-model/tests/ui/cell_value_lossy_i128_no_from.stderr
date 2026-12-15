@@ -1,0 +1,21 @@
+error[E0277]: the trait bound `CellValue: From<i128>` is not satisfied
+  --> tests/ui/cell_value_lossy_i128_no_from.rs:13:30
+   |
+13 |     let _: CellValue = 1i128.into();
+   |                              ^^^^ the trait `From<i128>` is not implemented for `CellValue`
+   |
+   = help: `CellValue` implements trait `From<T>`:
+             From<&String>
+             From<&str>
+             From<String>
+             From<bool>
+             From<f32>
+             From<f64>
+             From<i16>
+             From<i32>
+             From<i64>
+             From<i8>
+             From<u16>
+             From<u32>
+             From<u8>
+   = note: required for `i128` to implement `Into<CellValue>`

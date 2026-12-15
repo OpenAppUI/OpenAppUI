@@ -1,0 +1,89 @@
+[package]
+name          = "openapp-trace"
+description = "OpenApp's span, event and subscriber tracing core; its one dependency is `log`, for the log bridge. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[features]
+# 2026-08 *_for_test gating pass — gates the deterministic clock freeze
+# (`freeze_for_test` / `TestClockGuard` and the `__freeze_clock_for_test`
+# root re-export) out of the shipping surface. External test consumers
+# (openapp-devtools goldens) enable it via a dev-dependency edge.
+__test-support = []  # Was: ["dep:openapp-test-worker"]; gates the std-only `__test_reset` declarations
+
+# ── Supported feature lattice (all four gated by scripts/staff_test.sh) ──────
+#
+# Two independent feature axes — `instrumentation` (do the emit macros do real
+# work?) and `testing` (is the TestSubscriber surface exposed?) — form a 2×2
+# lattice. ALL FOUR corners are first-class, build clean, and are green under
+# both plain `cargo test` and `cargo nextest run`. The canonical gate
+# `scripts/staff_test.sh --workspace` runs all four corners + `--release` for
+# this crate (the AL1 lattice leg) — that is the in-tree, runnable enforcement
+# of this claim. NOTE: the `.github/workflows/ci.yml` `cargo test --workspace`
+# step covers ONLY the default corner (corner 1); the non-default corners +
+# release are enforced by the staff_test.sh lattice leg, NOT by a CI feature
+# matrix. trace-airtight T5/T7 made the no-`testing` legs first-class and AL1
+# wired them into the gate:
+#
+#   1. default (= `instrumentation`)            — the normal build every
+#      upstream crate links against: emits dispatch through the is_active()
+#      runtime check. No TestSubscriber. (`cargo test -p openapp-trace`)
+#   2. `--features testing`                     — (1) + TestSubscriber; the
+#      delivery-asserting integration suite. The richest leg (~112 nextest
+#      tests as of AL1; grows as witnesses are added).
+#      (`cargo {test,nextest run} -p openapp-trace --features testing`)
+#   3. `--no-default-features`                  — EXTERNAL-consumer minimal
+#      build: every emit macro expands to a no-op block, the crate still builds
+#      and its unit/source-presence tests pass. No TestSubscriber.
+#      (`cargo test -p openapp-trace --no-default-features`)
+#   4. `--no-default-features --features testing` — the no-op-side witness leg:
+#      TestSubscriber is available so `tests/noop_macro_forms_contract.rs` can
+#      INSTALL a real recorder and prove the no-op macro arms deliver NOTHING
+#      (the other half of the feature-matrix airtightness pair). ~35 nextest
+#      tests as of AL1. (`cargo nextest run -p openapp-trace
+#      --no-default-features --features testing`)
+#
+# `instrumentation` gates whether the emit macros expand to real work. On by
+# default so upstream crates that emit traces always compile to the
+# is_active() runtime-check path. Turning it off (via `--no-default-features`)
+# makes every emit macro expand to a no-op block — the crate itself still
+# builds without it (corners 3+4), and the no-op forms are pinned by
+# `tests/noop_macro_forms_contract.rs` (gated `all(not(instrumentation),
+# testing)`, so it ONLY compiles under corner 4).
+default = ["instrumentation"]
+instrumentation = []
+# `testing` exposes the TestSubscriber surface used by downstream test
+# suites. Off in published builds. Orthogonal to `instrumentation`: corner 4
+# (`testing` WITHOUT `instrumentation`) is a supported config gated by the
+# `scripts/staff_test.sh --workspace` AL1 lattice leg.
+testing = []
+
+# Phase 0 shipped zero dependencies. The `log` dep below landed in Phase 4.7
+# (P4.7.12 staff pull-in) when `LogBridgeSubscriber` was pulled forward from
+# the Phase-1 deferral (questions.md Q3, APPROVED-defer → superseded). `log`
+# is referenced ONLY from `src/log_bridge.rs` — the bridge subscriber that
+# converts each `Trace` into a `log::Record!` (ARCH §15.4). It lives entirely
+# behind the installed-subscriber dispatch, so the §15.1 ~3ns no-subscriber
+# emit budget is untouched: no hot-path module (subscriber/macros/span/clock)
+# references `log`. NB: distinct from P4.7.7's `log` dep on the SEPARATE
+# `openapp-devtools` manifest (ChromeJson) — do not conflate the two.
+[dependencies]
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+log = { workspace = true }
+[dev-dependencies]
+openapp-test-worker = { workspace = true }
+openapp-trace = { path = ".", default-features = false, features = ["__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# Test helpers remain available, but this edge must not re-enable instrumentation
+# after --no-default-features. The root package still supplies its normal default.
+# Production-minimal (without any dev features) is checked with cargo check.
+
+[lints]
+workspace = true

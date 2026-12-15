@@ -1,0 +1,38 @@
+# api-deref-removal: every `pub fn` on `openapp::WidgetApp` (crates/openapp/src),
+# one per line as `name — reason`. The gate `conf_api_deref_removal` fails when a
+# method is missing here or a line names a method that no longer exists.
+root — the build-session door: insert the root widget inside `WidgetApp::new(|| ..)`
+new — the constructor; auto-installs the framework defaults
+build — constructor variant: state built once, then the kept body that borrows it, in one mount session
+new_once — __test-support one-shot body, never kept or rebuilt (doc-hidden)
+appearance — app-default Light / Dark / Auto choice
+brand — app-default theme branding projection
+with_spawner — replace the default async spawner
+translations — declare the app's catalogs (the one locale door)
+with_font_collection — install the app-wide font collection
+with_per_window_body — the body every secondary window mounts
+with_app_id — the one persistence identity (preferences, frame restore)
+theme — app-default theme signal
+no_theme — app-default theme opt-out
+quit_policy — the app-wide synchronous quit policy
+on_final_teardown — one-shot cleanup after a committed quit
+deep_links — inbound deep-link Event
+opened_documents — inbound open-documents Event
+single_instance — opt into one instance per app identity; a later launch forwards its argv and exits
+single_instance_service_for_test — __test-support host single-instance service substitute (doc-hidden)
+with_splash — show a splash window at startup, closed after the main window's first frame
+notifications — the installed OS notification service
+power — the installed sleep/wake service
+locale_service — the app's own locale service, the in-app language switch door
+with_menu_bar — the menu-bar model
+with_find_bar — replace the framework find bar
+find_bar_styles — the find bar's parts, for every window
+menu_bar_presentation — the one menu-bar presentation door (Native | Drawn | Custom)
+primary_window — the app's own window identity
+a11y_audit — the window's unnamed interactive controls (the accessibility audit)
+with_detached — install a detached widget at build time
+with_per_window_detached — install a detached widget in every window the per-window body serves
+accessibility_preferences — the app's own accessibility preferences in place of the OS's
+ignore_system_accessibility — opt out of following the OS accessibility preferences (followed by default)
+inner — __test-support door to the inner orchestrator (doc-hidden)
+inner_mut — __test-support &mut door to the inner orchestrator (doc-hidden)

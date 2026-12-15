@@ -1,0 +1,88 @@
+[package]
+name          = "openapp-widgets-testkit"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish = false
+description = "Shared integration-test helpers for openapp-widgets (dev-dependency only)"
+
+[lib]
+path = "src/lib.rs"
+
+# Feature sets mirror openapp-widgets' [dev-dependencies] so `-p` and `--workspace`
+# resolve one world (scripts/check_feature_drift.sh).
+[dependencies]
+proptest = { workspace = true } # w6-06b8: dev-only property runner policy.
+openapp-i18n = { workspace = true, features = ["bidi", "default", "hot-reload", "__test-support"] }
+sha2 = { workspace = true }
+serde_json = { workspace = true }
+# w6-06b7: compose owner declarations without introducing framework dependencies into the leaf.
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }
+openapp-devtools = { workspace = true, optional = true, features = ["devtools", "widget-body", "__test-support"] }
+openapp-env = { workspace = true }
+openapp-test-worker = { workspace = true }
+openapp-geo      = { workspace = true, features = ["__test-support"] }  # api-h3 lane P (A35): detached fixtures mint their inert id through the test door
+openapp-paint    = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
+openapp-style    = { workspace = true, features = ["hot-reload", "__test-support"] }
+openapp-platform = { workspace = true, features = ["default", "skia", "__test-mock-os", "__test-support"] }
+openapp-widget   = { workspace = true, features = ["default", "hot-reload", "skia", "__test-support"] }
+openapp-widgets  = { workspace = true, features = ["default", "hot-reload", "skia", "spellcheck", "__test-support", "pdf"] }
+skia-safe        = { workspace = true }
+png              = "0.17"
+accesskit = { workspace = true }
+accesskit_consumer = { workspace = true }
+openapp-a11y = { workspace = true }  # hu-08: `role_is_focusable` for `assert_focusable_via_accessibility`
+openapp-signals = { workspace = true }
+openapp-model = { workspace = true, features = ["__test-support"] }  # w6-07a: `tree_parent_by_search` for fixtures (was a dev-dep with the same features)
+openapp-text = { workspace = true, features = ["default", "skia", "spellcheck", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-platform-services = { workspace = true, features = ["default", "fs-watch", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+
+[lints]
+workspace = true
+
+# Present so scripts/check_feature_drift.sh can align `-p openapp-widgets-testkit` to the workspace world.
+[dev-dependencies]
+openapp-scene = { workspace = true, features = ["default", "skia"] } # Match workspace scene features reached by bundled catalogs.
+openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-i18n = { workspace = true, features = ["bidi", "default", "hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dependencies]
+openapp-paint = { workspace = true, features = ["gpu-metal"] }
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13): the Windows twin — `gpu-vulkan` activated
+# from a Windows-only table so the testkit's consumers resolve the same GPU
+# feature world as `--workspace` on Windows; never read on macOS/Linux.
+[target.'cfg(windows)'.dependencies]
+openapp-paint = { workspace = true, features = ["gpu-vulkan"] }
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dependencies]
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }
+
+# Match the full workspace test feature set.
+[dev-dependencies.openapp-platform-services]
+workspace = true
+features = ["serde", "__test-support"]
+
+[features]
+# This dev-only crate matches the workspace test world; production crates never
+# have a normal edge to the testkit. Minimal isolated probes can disable defaults.
+default = ["devtools", "__test-support"]
+# Explicit test-only crate boundary; default consumers are integration fixtures.
+__test-support = []
+# The DevTools test world composes that optional owner.
+devtools = ["dep:openapp-devtools"]

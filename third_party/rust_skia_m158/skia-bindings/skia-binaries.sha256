@@ -1,0 +1,16 @@
+# SHA-256 of the prebuilt Skia archives the default URL serves
+# (github.com/OpenAppUI/OpenAppUI releases, tag skia-binaries-0.158.0).
+# build_support/binary_cache/download.rs installs a downloaded archive only
+# when its hash is listed here. One `<sha256>  <archive>` line per archive.
+77a9344ae7b389ea6f8d876e285dfe443aa1b0fb1b074f936b55cf0aaeb00f93  skia-binaries-a94a0ae41716877790cd-aarch64-apple-darwin-graphite-jpegd-jpege-pdf-textlayout-wgpu.tar.gz
+762837ec392ad707bd00e2025dba07ad6b6e8e7b925c18718837bc9eab0c65f3  skia-binaries-a94a0ae41716877790cd-aarch64-apple-darwin-graphite-textlayout-wgpu.tar.gz
+274674ed367db1e10c06aeca1a67cd33e14036c6e75775af7d7b9822cfbac8b6  skia-binaries-a94a0ae41716877790cd-aarch64-apple-darwin-textlayout.tar.gz
+d8ebfd056bac90765ab30f81a3c81b3e1607c75431bf134cf022b1674bc8e88b  skia-binaries-a94a0ae41716877790cd-x86_64-apple-darwin-graphite-jpegd-jpege-pdf-textlayout-wgpu.tar.gz
+6018a771ec3c13db7a27151537d80d11b9e32a32ebc7bfdc1eaf71e0a32310d4  skia-binaries-a94a0ae41716877790cd-x86_64-apple-darwin-graphite-textlayout-wgpu.tar.gz
+741b1707fdd25d4dba11f83192e05036fa8b7d281978ed2d008c939f22a1c65b  skia-binaries-a94a0ae41716877790cd-x86_64-apple-darwin-textlayout.tar.gz
+9415e28680ebc43fbfd4b408fc421c4ac50a98b73da0371b4de547cb182d2f83  skia-binaries-a94a0ae41716877790cd-x86_64-pc-windows-msvc-graphite-jpegd-jpege-pdf-textlayout-wgpu.tar.gz
+8540c600c32d2ba935bb831b66e145bb3f21d98baf2e50d6a0cdb6d6dd716942  skia-binaries-a94a0ae41716877790cd-x86_64-pc-windows-msvc-graphite-textlayout-wgpu.tar.gz
+b0b1de7beef38ecfa4c51725f6e1a2c757307c486d52cf809d5402cd5d36056b  skia-binaries-a94a0ae41716877790cd-x86_64-pc-windows-msvc-textlayout.tar.gz
+d9b5122046ffb91e6fee61fc36ee1e6990d3e8742e8768056ea502d9bb0190e3  skia-binaries-a94a0ae41716877790cd-x86_64-unknown-linux-gnu-graphite-jpegd-jpege-pdf-textlayout-wgpu.tar.gz
+624b8541490641a8aab5f2c38bab485e1fcb311a8cb47782772ae3479c54340c  skia-binaries-a94a0ae41716877790cd-x86_64-unknown-linux-gnu-graphite-textlayout-wgpu.tar.gz
+a1dc2f64314d972179fc76f97996ecf687da7e90e0fbb6478438ab0ff16bc533  skia-binaries-a94a0ae41716877790cd-x86_64-unknown-linux-gnu-textlayout.tar.gz

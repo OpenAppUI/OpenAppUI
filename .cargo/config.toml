@@ -1,0 +1,85 @@
+[alias]
+ci-build  = "build --workspace --all-targets"
+ci-test   = "test --workspace"
+ci-clippy = "clippy --workspace --all-targets -- -D warnings"
+ci-fmt    = "fmt --all -- --check"
+ci-doc    = "doc --workspace --no-deps"
+# P1.6.2 — `cargo xtask <subcommand>` shorthand for the workspace test
+# runner (real-winit / real-AppKit, macOS-only v0.1). v0.1 subcommand
+# is `test-real-winit`; future subcommands extend the same `xtask` bin.
+xtask     = "run --package xtask --features probes --"
+
+[env]
+# w5-204 — the macOS floor is a BUILD FACT, declared here once: every rustc,
+# build script and linker cargo runs targets macOS 14 (Sonoma), the floor
+# CONTRIBUTING.md documents and the only floor the AppKit / HIToolbox paths
+# were ever exercised on. Asserted by tests/misc_6/seam_build_release_g3.rs (the only setter).
+MACOSX_DEPLOYMENT_TARGET = "14.0"
+
+# The Windows floor, declared once next to the macOS one: Windows 10 version 1809
+# (build 17763) or newer. The application manifest's supportedOS set
+# (packaging/windows/openapp.manifest) is the Windows 10/11 GUID this build belongs
+# to, and CONTRIBUTING.md states the same build number. Asserted by
+# tests/misc_7/conf_windows_os_floor_is_declared.rs.
+# This is a declaration only: no crate reads the variable, and nothing checks
+# the build number of the Windows the app is started on.
+OPENAPP_WINDOWS_MIN_BUILD = "17763"
+
+# Miri's leak-check flags long-lived helper threads in our test harness
+# (see openapp-trace/tests/trace_tests.rs — the singleton worker thread
+# that hosts all `set_subscriber`/`dispatch` calls so they share a
+# `ThreadId` for the `assert_main_thread()` debug-check). The leak is
+# benign — the worker is bounded by the test process lifetime — so we
+# disable Miri's leak check globally.
+MIRIFLAGS = "-Zmiri-ignore-leaks"
+
+# Phase 4.1 — inner-loop test wallclock defaults. Every workspace cargo
+# invocation (test / run / nextest / build) inherits these so the
+# 10x/day subagent iteration loop gets the speedup automatically; no
+# wrapper script or new flag needed. Caller-set env vars take
+# precedence (cargo's `[env]` defaults to `force = false`), so:
+#
+#   OPENAPP_STRESS_DIVISOR=1 cargo test --workspace      # pre-commit / ship-gate
+#   ./scripts/staff_test.sh --full --workspace           # same, via wrapper
+#
+# clears the dial-downs for full-fidelity coverage. The default-on
+# inversion (vs the original opt-in `--fast` design from commit
+# 186b08f) is deliberate per the user-stated workflow: subagents are
+# the regression risk and they should pay nothing extra to get the
+# fast loop. See docs/build/phase4.1/INDEX.md.
+
+# tests/phase{1,2}_*_e2e.rs — divides keystroke / click counts by N.
+# Default 10: 10k keystrokes → 1k; 1000 clicks → 100. Test functions
+# (total_keystrokes() / total_clicks()) read this at startup via
+# OnceLock; the per-category breakdown derives total from the sum so
+# integer-division rounding cannot break debug_assert!s.
+OPENAPP_STRESS_DIVISOR = "10"
+
+# proptest's built-in cases-override; reduces every proptest! macro's
+# trial count from the upstream default 256 to 32. The 4 slow
+# seam_caret_invariants_proptest_b{3,4}_* tests are the primary
+# beneficiaries; the change applies workspace-wide. The tests still
+# run with full assertions — only the random-trial density drops.
+PROPTEST_CASES = "32"
+
+# NOTE: OPENAPP_DEVTOOLS_DISABLE_SYMBOL_AUDIT is *deliberately not*
+# defaulted here. The opt-out is documented at
+# crates/openapp-devtools/tests/seam_p4_16_release_symbol_absence.rs:62
+# but defaulting it to "1" would SKIP the test entirely (early-return
+# with a SKIP message), not just dial it down. Per the Phase 4.1
+# contract, every long-pole test still runs — `STRESS_DIVISOR` and
+# `PROPTEST_CASES` scale workloads while preserving assertion coverage;
+# the symbol-audit has no analogous dial-down (the work is a cargo
+# build + symbol grep, no iteration count). It pays its warm-cache
+# cost on every full-suite run. Setters welcome to opt-out per-shell
+# during throw-away iteration; the workspace default keeps the audit on.
+
+
+# Every test/bin process on macOS runs through scripts/test_runner.sh, which
+# execs it via a symlink in target/<profile>/testlinks. CoreFoundation treats a
+# bundle-less executable's directory as its bundle and reads the whole
+# directory on the first CoreText call; target/debug/deps has 10k-30k entries
+# (~100 ms per process), the link dir a few hundred (15 ms). Measured on an
+# 86-test widgets family: 2.3 s -> 1.0 s.
+[target.aarch64-apple-darwin]
+runner = "scripts/test_runner.sh"

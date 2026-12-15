@@ -1,0 +1,16 @@
+error[E0407]: method `reactivity` is not a member of trait `ListModel`
+  --> tests/ui/model_contract_writes_its_own_reactivity_fail.rs:24:5
+   |
+24 | /     fn reactivity(&self) -> ModelReactivity {
+25 | |         self.own.clone()
+26 | |     }
+   | |_____^ not a member of trait `ListModel`
+
+error[E0407]: method `subscribe` is not a member of trait `ListModel`
+  --> tests/ui/model_contract_writes_its_own_reactivity_fail.rs:33:5
+   |
+33 | /     fn subscribe(&self, listener: Box<dyn FnMut(&ListChange)>) -> Subscription {
+34 | |         use openapp_model::ModelChannels;
+35 | |         self.deltas.subscribe(listener)
+36 | |     }
+   | |_____^ not a member of trait `ListModel`

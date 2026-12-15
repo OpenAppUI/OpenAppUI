@@ -1,0 +1,6 @@
+{
+  "filter_spec_hash": "a330a4676c530f00b870272d79fbdb400732ab74eba3a1e9fd7c81c68e9d8b49",
+  "locales": ["en", "ja", "ar", "de", "fr", "es", "it"],
+  "datagen_version": "icu_provider_source 0.1.0 / CLDR-tested-versions",
+  "blob_sha256": "7d7afb56669fc9ca0dc47efcab5e930cec1ac383937dcf0e747e3394bda4f04c"
+}

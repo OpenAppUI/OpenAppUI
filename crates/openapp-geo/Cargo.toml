@@ -1,0 +1,34 @@
+[package]
+name          = "openapp-geo"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+description   = "Zero-dependency geometric primitives (Point, Size, Rect, Insets, BoxConstraints, Affine) for OpenApp."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+# Zero runtime dependencies. std only. Every other framework crate sits above
+# this one in the dep graph, so a third-party dep here would propagate
+# everywhere. The [dependencies] block is intentionally empty.
+#
+# proptest below is dev-only — gates only the test target and does not
+# propagate to downstream consumers.
+[dependencies]
+[dev-dependencies]
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+proptest = { workspace = true }
+# api-h3 lane P (A35): this crate's own integration tests build fixture ids
+# through the `__test-support` door (the self-dev-dep pattern of openapp-model).
+openapp-geo = { path = ".", features = ["__test-support"] }
+
+[features]
+# api-h3 lane P (A35): compiles `WidgetId::from_raw`, the test-fixture id door.
+# Never an app feature: the arena mints through `openapp_geo::__runtime`.
+__test-support = []
+
+[lints]
+workspace = true

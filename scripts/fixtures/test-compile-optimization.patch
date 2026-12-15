@@ -1,0 +1,285 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 88e94bfda..596739944 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1146,6 +1146,14 @@ incremental = false
+ # (`CARGO_PROFILE_DEV_DEBUG=2`).
+ debug = "line-tables-only"
+ 
++[profile.test]
++# `false` still enables local ThinLTO across codegen units. Test builds avoid
++# that extra optimization pass; application/release profiles retain their own
++# settings. Keep enough units for parallel codegen without the overhead of 256.
++# Optimization levels, debug assertions and Skia's opt-level = 3 are inherited.
++lto = "off"
++codegen-units = 16
++
+ [profile.release]
+ opt-level    = 3
+ lto          = "thin"
+diff --git a/crates/openapp-test-worker/src/lib.rs b/crates/openapp-test-worker/src/lib.rs
+index 1c2518ebf..fa7ad3d48 100644
+--- a/crates/openapp-test-worker/src/lib.rs
++++ b/crates/openapp-test-worker/src/lib.rs
+@@ -10,10 +10,13 @@
+ /// Declared reset ownership and guarded execution for test state.
+ pub mod reset_registry;
+ 
++use std::any::Any;
+ use std::sync::{mpsc, Mutex, OnceLock};
+ use std::thread;
+ 
+ type Job = Box<dyn FnOnce() + Send + 'static>;
++type JobResult = Box<dyn Any + Send>;
++type ReturningJob = Box<dyn FnOnce() -> JobResult + Send>;
+ 
+ // Twenty-two existing signal-test workers request 32 MiB for deep graphs; the
+ // soak worker requests 4 MiB. Preserve the largest observed stack requirement
+@@ -54,13 +57,24 @@ where
+     F: FnOnce() -> R + Send + 'static,
+     R: Send + 'static,
+ {
+-    let (done_sender, done_receiver) = mpsc::channel::<thread::Result<R>>();
++    let result = run_on_worker(Box::new(move || -> JobResult { Box::new(f()) }));
++    *result.downcast::<R>().expect("worker result type mismatch")
++}
++
++// Every test closure has a distinct F. Keep channel management, unwinding and
++// queue synchronization out of the generic adapter so rustc compiles this body
++// once in this crate, rather than again for each closure in every test binary.
++#[inline(never)]
++fn run_on_worker(f: ReturningJob) -> JobResult {
++    let (done_sender, done_receiver) = mpsc::channel::<thread::Result<JobResult>>();
+     let job: Job = Box::new(move || {
+         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+         let _ = done_sender.send(result);
+     });
+     {
+-        let sender = worker_sender().lock().expect("worker sender mutex poisoned");
++        let sender = worker_sender()
++            .lock()
++            .expect("worker sender mutex poisoned");
+         sender.send(job).expect("worker thread vanished");
+     }
+     match done_receiver.recv().expect("worker dropped result channel") {
+@@ -68,3 +82,106 @@ where
+         Err(payload) => std::panic::resume_unwind(payload),
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::on_main;
++    use std::cell::Cell;
++    use std::sync::mpsc;
++    use std::thread::{self, ThreadId};
++
++    struct DropReport(mpsc::Sender<ThreadId>);
++
++    impl Drop for DropReport {
++        fn drop(&mut self) {
++            let _ = self.0.send(thread::current().id());
++        }
++    }
++
++    #[test]
++    fn returns_zero_sized_and_non_sync_send_values() {
++        on_main(|| ());
++        assert_eq!(on_main(|| Cell::new(42)).get(), 42);
++    }
++
++    #[test]
++    fn moves_owned_results_without_cloning() {
++        struct Owned(Vec<u8>);
++        let captured = Owned(vec![1, 2, 3]);
++        let result = on_main(move || captured);
++        assert_eq!(result.0, vec![1, 2, 3]);
++    }
++
++    #[test]
++    fn drops_closure_captures_on_worker() {
++        let (sender, receiver) = mpsc::channel();
++        let captured = DropReport(sender);
++        let worker = on_main(move || {
++            drop(captured);
++            thread::current().id()
++        });
++        assert_ne!(worker, thread::current().id());
++        assert_eq!(receiver.into_iter().collect::<Vec<_>>(), vec![worker]);
++    }
++
++    #[test]
++    fn drops_returned_values_on_calling_thread() {
++        let (sender, receiver) = mpsc::channel();
++        let value = on_main(move || DropReport(sender));
++        assert!(matches!(
++            receiver.try_recv(),
++            Err(mpsc::TryRecvError::Empty)
++        ));
++        drop(value);
++        assert_eq!(
++            receiver.into_iter().collect::<Vec<_>>(),
++            vec![thread::current().id()]
++        );
++    }
++
++    #[test]
++    fn resumes_original_panic_payload_and_reuses_worker() {
++        #[derive(Debug, PartialEq)]
++        struct PanicMarker(u64);
++        let worker = on_main(|| thread::current().id());
++        let panic = std::panic::catch_unwind(|| {
++            on_main::<(), _>(|| std::panic::panic_any(PanicMarker(73)));
++        })
++        .expect_err("worker panic must resume on caller");
++        assert_eq!(
++            *panic
++                .downcast::<PanicMarker>()
++                .expect("original panic type"),
++            PanicMarker(73)
++        );
++        assert_eq!(on_main(|| thread::current().id()), worker);
++    }
++
++    #[test]
++    fn concurrent_callers_receive_their_own_typed_results() {
++        let numbers = thread::spawn(|| {
++            (0..16)
++                .map(|n| on_main(move || (n * 2, thread::current().id())))
++                .collect::<Vec<_>>()
++        });
++        let strings = thread::spawn(|| {
++            (0..16)
++                .map(|n| on_main(move || (format!("result-{n}"), thread::current().id())))
++                .collect::<Vec<_>>()
++        });
++        let cells = thread::spawn(|| {
++            (0..16)
++                .map(|n| on_main(move || (Cell::new(n), thread::current().id())))
++                .collect::<Vec<_>>()
++        });
++        let numbers = numbers.join().expect("number caller");
++        let strings = strings.join().expect("string caller");
++        let cells = cells.join().expect("cell caller");
++        let worker = numbers[0].1;
++        for n in 0..16 {
++            assert_eq!(numbers[n], (n * 2, worker));
++            assert_eq!(strings[n], (format!("result-{n}"), worker));
++            assert_eq!((cells[n].0.get(), cells[n].1), (n, worker));
++        }
++    }
++}
+diff --git a/crates/openapp-widget/src/runtime.rs b/crates/openapp-widget/src/runtime.rs
+index 0f57802fd..21e7fa233 100644
+--- a/crates/openapp-widget/src/runtime.rs
++++ b/crates/openapp-widget/src/runtime.rs
+@@ -3834,6 +3834,19 @@ impl Runtime {
+     /// tests) call this to ensure `Signal::new` / `animated()` /
+     /// `Caret::new` all bind to the right per-window runtime.
+     pub fn scope_run<R>(&self, f: impl FnOnce() -> R) -> R {
++        let mut callback = Some(f);
++        let mut result = None;
++        self.run_in_scopes(&mut || {
++            result = Some(callback.take().expect("scope callback runs once")());
++        });
++        result.expect("scope callback must run")
++    }
++
++    // Each caller has a different closure type. Compile the nested scope
++    // installation and unwind guards once, keeping the typed adapter on the
++    // caller's stack. The callback and result may borrow caller-owned values.
++    #[inline(never)]
++    fn run_in_scopes(&self, f: &mut dyn FnMut()) {
+         // w5-78 — work run in this window's scopes is this window's work: its
+         // trace records carry this window's origin.
+         let _trace_origin = self.trace_scope();
+@@ -27062,6 +27075,89 @@ mod tests {
+     use openapp_geo::Point;
+     use openapp_platform::{Modifiers, MouseButton};
+ 
++    #[test]
++    fn scope_run_preserves_borrowed_fn_once_and_non_send_results() {
++        on_main(|| {
++            let rt = Runtime::new(WindowId::MAIN);
++            let owned = Box::new(17);
++            let mut text = String::from("borrowed");
++            let input = &mut text;
++            let output = rt.scope_run(move || {
++                drop(owned);
++                input
++            });
++            output.push_str(" result");
++            assert_eq!(text, "borrowed result");
++            let value = rt.scope_run(|| Rc::new(Cell::new(42)));
++            assert_eq!(value.get(), 42);
++            rt.scope_run(|| ());
++        });
++    }
++
++    #[test]
++    fn scope_run_restores_outer_scopes_after_nested_panic() {
++        on_main(|| {
++            let outer = Runtime::new(WindowId::MAIN);
++            let inner = Runtime::new(WindowId::from_raw(
++                std::num::NonZeroU64::new(0xC011).unwrap(),
++            ));
++            let assert_bound = |rt: &Runtime| {
++                assert!(Rc::ptr_eq(
++                    &crate::build_arena::current_build_arena().unwrap(),
++                    &rt.arena,
++                ));
++                assert!(Rc::ptr_eq(
++                    &crate::reactive_queue::current_reactive_queue().unwrap(),
++                    &rt.reactive_rebuild_queue,
++                ));
++            };
++            outer.scope_run(|| {
++                assert_bound(&outer);
++                let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++                    inner.scope_run(|| {
++                        assert_bound(&inner);
++                        std::panic::panic_any(73_u32);
++                    });
++                }));
++                assert_eq!(*panic.unwrap_err().downcast::<u32>().unwrap(), 73);
++                assert_bound(&outer);
++            });
++            assert!(crate::build_arena::current_build_arena().is_none());
++            assert!(crate::reactive_queue::current_reactive_queue().is_none());
++            assert!(crate::window_size::current_window_size().is_none());
++            assert!(crate::timer::current_timer_registry().is_none());
++            assert!(crate::animation::current_animation_registry().is_none());
++        });
++    }
++
++    #[test]
++    fn scope_run_drops_panicking_capture_before_uninstalling_scopes() {
++        on_main(|| {
++            struct Capture(Rc<RefCell<WidgetArena>>, Rc<Cell<bool>>);
++            impl Drop for Capture {
++                fn drop(&mut self) {
++                    assert!(Rc::ptr_eq(
++                        &crate::build_arena::current_build_arena().unwrap(),
++                        &self.0,
++                    ));
++                    self.1.set(true);
++                }
++            }
++            let rt = Runtime::new(WindowId::MAIN);
++            let dropped = Rc::new(Cell::new(false));
++            let capture = Capture(Rc::clone(&rt.arena), Rc::clone(&dropped));
++            let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++                rt.scope_run(move || {
++                    let _capture = capture;
++                    panic!("scope unwind");
++                });
++            }));
++            assert!(panic.is_err());
++            assert!(dropped.get());
++            assert!(crate::build_arena::current_build_arena().is_none());
++        });
++    }
++
+     /// A synthetic [`WidgetId`] for the pure-RefCell caret-damage tests (which
+     /// never insert a real widget — they drive `record_caret_damage` directly).
+     fn synthetic_id(raw: u64) -> WidgetId {

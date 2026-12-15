@@ -1,0 +1,232 @@
+[package]
+name          = "openapp-style"
+description = "The OpenApp styling system: styles, the cascade, computed styles and themes. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+# w5-211: optional lower-layer wake door for channel-poll reload producers.
+openapp-async = { workspace = true, optional = true }
+
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+# Foreign-type discipline: every type used in the public surface comes from
+# an `openapp-*` crate. Per Staff Adjudication 7 Q33 the typography enums
+# (`FontWeight`, `FontStyle`, `TextAlign`) live in this crate; per the
+# Q-entry for `CursorIcon` (questions.md 2026-05-04, P1.2) the cursor enum
+# is also defined locally to avoid a heavy `openapp-platform` dep.
+openapp-paint   = { workspace = true }
+openapp-geo     = { workspace = true }
+# Required for the `Theme::system_signal() -> Signal<Theme>` signature AND
+# its wired body: `system_signal()` constructs `Signal::new(Theme::system())`
+# and (under `cfg(target_os = "macos")`) installs the NSAppearance observer
+# via `crate::platform_bridge::install_appearance_observer` (see theme.rs:254).
+openapp-signals = { workspace = true }
+
+# The watch, its debounce and its content rule are the one hot-reload engine
+# (`openapp_async::hot_reload`), which `hot-reload` below switches on.
+
+# `log` is a non-optional workspace dep — it's already pulled by other
+# crates in the graph for unconditional error reporting; SD-7's error
+# variants emit `log::error!` from the hot-reload background callback
+# per the framework's "no silent breakage" value.
+log = { workspace = true }
+
+# `openapp-trace` powers the in-house instrumentation primitive. Pulled in
+# unconditionally so the hot-reload background callback can emit
+# `hot_reload::parse_error` / `hot_reload::watcher_error` /
+# `hot_reload::theme_set` events — observability for the file-watch
+# pipeline. The trace dep is light-weight (zero runtime deps); the macro
+# short-circuits to a single atomic-relaxed load when no subscriber is
+# installed.
+openapp-trace = { workspace = true }
+
+[features]
+# P3.10 / SD-2: style + asset hot-reload via filesystem watch. Activates the
+# `hot_reload` module exposing `theme_from_path` / `watched_font` /
+# `watched_image` / `watched_file` / `watched_style`, on the one hot-reload
+# engine (`openapp-async/hot-reload`). Off by default — building without
+# this feature pulls no watcher into the graph.
+hot-reload = ["dep:openapp-async", "openapp-async/hot-reload"]
+
+# `__test-support` is the workspace's shared test-only feature gate. Two
+# distinct sets of internals piggy-back on the same flag:
+#
+# - P3.1: gates the test-only diagnostic helpers in `platform_bridge`
+#   (`appearance_observer_hook_is_installed`, `appearance_pending_queue_len`)
+#   so downstream test crates can reach them through the public surface
+#   without forcing the helpers into production binaries. Per Q18 the
+#   foreign-type discipline allows public items gated
+#   `#[cfg(any(test, feature = "__test-support"))]` to expose internals.
+#   `clear_appearance_observer_hook` is `#[doc(hidden)]` not feature-gated
+#   because the `SystemThemeBackend::Drop` impl in `openapp-platform` must
+#   call it regardless of openapp-style's __test-support feature state.
+# - P3.2: exposes `__test_support_install_backend` and `__test_support_reset`
+#   for the `AccessibilityPreferences` mock-OS pattern. Per the workspace's
+#   foreign-type discipline (README §"Test-support exemption" / Q18), the
+#   __test-support entry points carry only primitives + this crate's own
+#   `AccessibilityPreferences` struct in their signatures — no
+#   `objc2_app_kit::*` types leak. Enabling this feature on downstream
+#   consumers gives them the mock backend; the default build (without the
+#   feature) hides those symbols.
+__test-support = ["openapp-trace/__test-support"]
+# api-residue (A38): makes `platform_bridge` (the OS appearance hooks) `pub` for
+# openapp-platform, which enables this on its edge. Framework plumbing, outside
+# semver (API policy 10); an app build never names the module.
+__runtime-internal = []
+
+[dev-dependencies]
+openapp-scene = { path = "../openapp-scene", default-features = false, features = ["default", "skia"] } # Match the workspace scene feature set reached by bundled catalogs.
+openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] } # Match workspace test resolution.
+# w6-06b7: canonical widget fixture installation (development only).
+openapp-widgets-testkit = { workspace = true }
+# Private source pins follow the style schema through real Rust syntax.
+syn = { workspace = true }
+proc-macro2 = { workspace = true }
+openapp-test-worker = { workspace = true }
+# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
+openapp-platform-services = { path = "../openapp-platform-services", default-features = false, features = ["serde", "default", "fs-watch", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# P4-theme-fix5 (AP#15-grade flake closure for
+# `seam_theme_system_signal_macos_appearance_kvo` + sibling
+# NSApp/`on_main`-touching tests). `serial_test::serial(group)` takes a
+# process-wide mutex per named group, so tests annotated with the same
+# group serialize within ONE `cargo test` binary. The retired
+# `p4-theme-fix2` proposed an `OnceLock<Signal<Theme>>` singleton — the
+# AP#15 audit (`docs/build/phase4/audit-ap15-theme-cascade-disputed-claims.md`)
+# settled that this was wrong-mechanism; the actual mechanism is
+# cargo file-lock contention PLUS within-binary `on_main`-reentrancy
+# deadlock (the two `#[test]` fns in
+# `ap15_diagnostic_8parallel_theme_signal_construction_within_single_test_invocation.rs`
+# both enter the same singleton mpsc worker channel). The
+# `serial_test` annotation closes both potential mechanisms at near-
+# zero cost. Mature crate (>10M downloads), single-purpose,
+# minimal-dep — per-crate dev-dep is the right shape (no workspace
+# pinning needed since only openapp-style needs it in v0.1).
+serial_test = "3"
+
+# Used by `tests/cascade_proptest.rs` for the inherited-vs-reset Phase-1
+# Test #1. Version pinned at the workspace level to avoid MSRV drift (Q25).
+proptest = { workspace = true }
+
+# P3.10 hot-reload seam tests (`tests/seam_hot_reload_*.rs`) drive the
+# real filesystem via a `TempDir` that auto-deletes at the end of each
+# test. Dev-only — never pulled into production builds.
+tempfile = { workspace = true }
+
+# P4-baseline-fix (KVO cross-process serialization). Cross-process
+# advisory file-lock used by the `SystemThemeBackend`-touching seam tests
+# (`seam_theme_system_signal_macos_appearance_kvo`,
+# `ap15_diagnostic_*`, `seam_d12_l2_nsappearance_*`) to serialize
+# against sibling test binaries in OTHER crates
+# (openapp-platform's `seam_d10_l7_kvo_coherence_concurrency` +
+# `seam_d3_l7_nsappearance_decoding`, openapp-widget's macOS-theme
+# seam tests) under `cargo test --workspace --release --no-fail-fast`.
+# The within-binary `serial_test::serial(theme_system_signal)`
+# annotation (P4-theme-fix5) remains: that's the intra-binary layer;
+# `fs2` adds the cross-binary layer. See workspace `Cargo.toml`'s
+# `fs2` block for crate-choice rationale.
+fs2 = { workspace = true }
+
+# P3.1 seam test: `tests/seam_theme_system_signal_macos_appearance_kvo.rs`
+# uses the `SystemThemeBackend` test-double from
+# `openapp_platform::macos::appearance::test_support`. The dev-dep
+# cycle (openapp-platform depends on openapp-style as a regular dep;
+# openapp-style depends on openapp-platform as a dev-dep) is permitted
+# by Cargo because dev-deps do not propagate to downstream consumers
+# of openapp-style — the cycle exists only for `cargo test
+# -p openapp-style`, not for any production build graph. Per Q18 the
+# `__test-support` feature on openapp-platform exposes the
+# `appearance::test_support::SystemThemeBackend` consumer; activating
+# the matching feature on `openapp-style` enables the
+# `platform_bridge::clear_appearance_observer_hook` test helper the
+# backend's `Drop` impl reaches.
+#
+# P3.10 (atomic with the __test-support self-dep): activate the
+# `hot-reload` feature for the seam-test triad
+# (`tests/seam_hot_reload_*.rs`). Cargo permits the path = "." self-ref
+# for dev-deps of private workspace members per deny.toml's
+# `allow-wildcard-paths` knob. The feature list grows but the dep
+# entry stays a single line so Cargo does not see two distinct deps
+# with the same name.
+# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["default", "skia", "__test-mock-os", "__test-support"] }
+# No version on this self dev-dependency: a versioned self edge cannot be packaged (gate arm g).
+openapp-style    = { path = ".", features = ["__test-support", "hot-reload"] }
+# Required for the seam test to construct + read the `Signal<Theme>`
+# directly.
+openapp-signals  = { workspace = true }
+
+# P3.10 asset hot-reload witnesses (`tests/seam_hot_reload_watched_*`)
+# decode REAL font/image bytes via Skia + use the `test_support::fixtures`
+# asset builders (`sample_png_bytes` / `host_font_bytes`). openapp-style's
+# regular dep on openapp-paint is skia-less (production style ships no
+# renderer); this dev-dep unifies the `skia` + `__test-support` features onto
+# the openapp-paint in the `cargo test -p openapp-style` graph so
+# `Font::from_bytes` / `Image::from_encoded_bytes` actually decode.
+openapp-paint    = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
+
+# P3.5-fix1 (SA75) cross-card closure seam test
+# (`tests/seam_reduce_motion_disables_animation.rs`) exercises the
+# producer/consumer wiring between this crate's
+# `AccessibilityPreferences::system_signal` and openapp-widget's
+# `Animated<T>::animate_to`. The dev-dep cycle (openapp-widget regular-
+# deps openapp-style; openapp-style dev-deps openapp-widget) is
+# permitted by Cargo because dev-deps do not propagate to downstream
+# consumers of openapp-style — the cycle exists only for
+# `cargo test -p openapp-style`, not for any production build graph.
+# Mirrors the openapp-platform dev-dep cycle precedent above (the P3.1
+# seam test) — same rationale, same atomic Wave-A closure shape.
+#
+# The `__test-support` feature on openapp-widget activates this crate's
+# `__test_support_install_backend` + `__test_support_reset` symbols
+# transitively (per the widget crate's `__test-support =
+# [..., "openapp-style/__test-support"]` propagation), which the seam
+# test uses to install a fixed mock backend with `reduce_motion=true`.
+#
+# P3.10: `hot-reload` builds `WidgetApp::about_to_wait` WITH the
+# `openapp_style::pump_pending_reloads()` drain compiled in, so the
+# `seam_hot_reload_about_to_wait_auto_pump` witness can prove the drain
+# runs automatically (dev-only — scoped to `cargo test -p openapp-style`).
+# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
+openapp-widget   = { path = "../openapp-widget", default-features = false, features = ["devtools-bridge", "default", "hot-reload", "skia", "__test-support"] }
+
+[lints]
+workspace = true
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["gpu-metal"] }
+openapp-paint = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["gpu-vulkan"] }
+openapp-paint = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["gpu-graphite"] }
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }

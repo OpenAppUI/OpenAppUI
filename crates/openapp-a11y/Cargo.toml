@@ -1,0 +1,41 @@
+[package]
+name          = "openapp-a11y"
+description = "Accessibility node vocabulary and its AccessKit translation for OpenApp. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+# P4.4 — `openapp-a11y` is the canonical home for the framework's
+# accessibility-node vocabulary (`AxRole`, `AxState`, `AccessibilityNode`)
+# AND for the `AccessibilityNode → accesskit::Node` translator. The
+# vocabulary moved here from `openapp-widget` per the P4.4 STATUS — AMEND
+# block (relocate-not-redefine), with a back-compat `pub use openapp_a11y::*`
+# re-export from `openapp-widget` so downstream call sites compile
+# unchanged. Workspace pin: `0.18` (matches `accesskit_macos = "0.18"`).
+accesskit = { workspace = true }
+# P4.11.1.1 MSRV bridge: accesskit 0.23's `TreeId(Uuid)` pulls in `uuid`.
+# This crate is in the accesskit graph, so it anchors the workspace
+# `uuid = "=1.11.1"` down-pin (the latest 1.82-compatible release); without
+# the anchor the resolver picks a `uuid >=1.12` needing Rust 1.85+. Bump
+# together with `accesskit` when the workspace MSRV reaches 1.85+.
+uuid = { workspace = true }
+
+[dev-dependencies]
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+# P4.4 PLAN §8.5 #19: proptest harness for the
+# `AccessibilityNode → accesskit::Node` translator. The proptest exercises
+# `ax_node_to_accesskit` against a generator over `AccessibilityNode`
+# fields (role, name, value, state) and asserts the resulting
+# `accesskit::Node` exposes the same role + label + value via the
+# accesskit-0.18 getter API. Q25-pinned workspace `proptest` (=1.6.0).
+proptest = { workspace = true }
+
+[lints]
+workspace = true

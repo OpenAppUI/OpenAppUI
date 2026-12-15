@@ -1,0 +1,5 @@
+error: `#[derive(ModelRow)]` field names `hidden` and `_hidden` both normalize to the column-id variant `Hidden`; rename one of them
+  --> tests/ui/derive_row_colliding_field_names.rs:20:5
+   |
+20 |     _hidden: u32,
+   |     ^^^^^^^

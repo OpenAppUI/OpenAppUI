@@ -1,0 +1,37 @@
+[package]
+name          = "openapp-i18n-macros"
+description = "The compile-time-validated `tr!` translation macro for openapp-i18n. Internal to OpenApp; depend on `openapp`."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+openapp-env = { workspace = true }
+# Manifest-local literal deps per DECISIONS.md Q6 (the `openapp-model-derive`
+# precedent, card p5m-21 DD-D): this proc-macro sub-crate is a leaf tool crate
+# that the workspace dep table does NOT extend. `quote`/`fluent-syntax` carry no
+# workspace pin; the root `:340-341` pins `syn` with a `visit` feature this crate
+# does not need, so keeping these manifest-local leaves the workspace dep table
+# UNTOUCHED. `syn`'s `full` feature gives the expression parsing the `tr!` arg
+# values need; `fluent-syntax = "0.12"` is the macro-time `.ftl` parser (Q6 step 2,
+# 0.12 NOT the stale 0.11 of CRATES.md:3031). `proc-macro2`/`quote` build the
+# expansion token stream.
+syn           = { version = "2", features = ["full"] }
+quote         = "1"
+proc-macro2   = "1"
+fluent-syntax = "0.12"
+# `proc-macro-crate` (3.x — already in the workspace lock via num_enum_derive):
+# resolves the crate root of the emitted path so the macro is usable from an
+# umbrella-only consumer (falls back to `::openapp::__macro_support::*`) while a
+# direct dependent still expands to the bare crate path (audit 2026-09 A5-09).
+proc-macro-crate = "3"
+# Root discovery reads a manifest's `workspace` table from the parsed TOML.
+toml = { workspace = true }
+
+[lints]
+workspace = true

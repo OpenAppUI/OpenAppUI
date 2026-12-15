@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 54d2d10e8bc780cb3344280acd06d562bd17870b03607ce8c940b98e69d170f0 # shrinks to stiffness = 0.0, damping = 0.0, initial_velocity = 0.0, target = NaN, dts = [0]

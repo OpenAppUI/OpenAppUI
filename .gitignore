@@ -1,0 +1,183 @@
+# Build artifacts
+target/
+# A stray cargo build dir committed at the repo root once before (the
+# `target/` rule above only matches `target`, not a renamed `debug/` output
+# dir). Ignore a root-level build-output `debug/` so it can't recur.
+/debug/
+# Same incident — a root-level cargo `.rustc_info.json` (build metadata, not
+# the `target/`-scoped one) rode in alongside the `debug/` dir. Regenerable;
+# never source.
+/.rustc_info.json
+# Isolated per-worktree CARGO_TARGET_DIR convention used by parallel agent
+# runs (e.g. `.cargo-target/` inside a `.claude/worktrees/<name>/` checkout).
+# Same rationale as `target-*/` below: keeps multi-GB build artifacts out of
+# `git status`/`git add` (an un-ignored `.cargo-target/` made `git add -A`
+# hash ~33 GB and hang).
+.cargo-target/
+
+# Log files — run/test output, never source. Global backstop so stray
+# *.log files (mutant build logs, probe run logs, ad-hoc captures) anywhere
+# in the tree stay out of version control. No legitimate tracked .log exists.
+*.log
+# Generated Event audit output, including historical captures named .txt.
+/docs/audits/event-adversarial-2026-09-10/*.txt
+
+# cargo-mutants run output — `mutants.out/` is the live run dir and
+# `mutants.out.old/` the auto-rotated previous run. Both are regenerated
+# wholesale on every `cargo mutants` invocation (caught/missed/unviable
+# lists, per-mutant build logs, diffs); never the source of truth.
+mutants.out/
+mutants.out.old/
+# Sibling target directories — catches:
+# - target-shared/ (P3.3.15b shared-CARGO_TARGET_DIR convention; per
+#   `scripts/staff_git.sh worktree add` to prevent cold-cache rebuilds
+#   compounding across N parallel worktrees; documented in CONTRIBUTING.md)
+# - target-p4-NN/ + target-NAME/ (ad-hoc isolated target dirs created by
+#   makers/verifiers via `CARGO_TARGET_DIR=/path/target-NAME` to avoid
+#   cross-worktree feature-set contamination during parallel agent runs).
+#   Without this glob, a stray ad-hoc target dir (95k+ build artifacts,
+#   ~19 GB at full-workspace --release) shows up as ~10k untracked changes
+#   in IDE Git panels and blocks normal `git status` workflow.
+target-*/
+
+# V-23 smoke-test image-diff artifacts — emitted alongside the captured
+# frame whenever a golden mismatch occurs (`tests/phase1_8_demo_apps_smoke.rs`
+# pixel diff path). The captured frame + `.diff.png` are useful for local
+# debugging but never the source of truth; goldens themselves under
+# `tests/goldens/` ARE tracked.
+tests/goldens/**/*.diff.png
+# Crate-local golden diff artifacts (e.g. `crates/*/tests/goldens/**`). The
+# P4.4.6 pane-resurrection AC-6 divergence check compares the data-bearing
+# render against the committed EMPTY-state golden and EXPECTS a mismatch (the
+# data render must differ), so the harness writes a `*.diff.png` on every
+# compare run. Never the source of truth; the `*.png` goldens themselves ARE
+# tracked.
+**/tests/goldens/**/*.diff.png
+**/tests/goldens/**/*.actual.png
+
+# Cargo.lock IS tracked. Even though the workspace is library-leaning at v0.1,
+# the build pipeline runs makers/verifiers in sibling git worktrees that need
+# reproducible dep resolution. Without a tracked lockfile, transitive
+# dev-deps drift across worktrees — see Q25 for the proptest/getrandom/
+# tempfile/edition2024 incident. Once a binary lands at P0.13, this
+# becomes the standard convention anyway.
+
+# macOS
+.DS_Store
+
+# Editor / IDE
+.idea/
+# .vscode/ contents are mostly machine-specific, but the workspace-level
+# settings.json IS tracked so every contributor inherits the file-watcher
+# + SCM exclusions that hide the ~10k phantom changes coming from the
+# nested `.git` files inside `.claude/worktrees/agent-*` worktrees.
+# Without those exclusions, contributors must manually re-tune their IDE.
+# Use per-file excludes here (NOT `.vscode/` which would block the
+# unignore for settings.json).
+.vscode/*
+!.vscode/settings.json
+*.iml
+*.swp
+*.swo
+
+# Obsidian metadata under docs/
+docs/.obsidian/
+
+# Claude Code local settings (machine-specific)
+.claude/settings.local.json
+
+# Proptest regression seed files (per-crate). Proptest writes shrunk
+# counter-examples to `<crate>/tests/proptest-regressions/<file>.txt` so
+# future runs deterministically re-test the shrunk case. The shrunk-case
+# shape IS load-bearing for regression catching, but the on-disk seed
+# files are machine-specific (seed encoding may shift across proptest
+# versions) and our property-test pyramid (P3.1.2 + P3.1.6) intentionally
+# re-shrinks on every run rather than relying on cached seeds. Added by
+# the P3.1.4 staff doc-batch atomically with the SA78 clamp pseudocode
+# amendment (Deviation 1 retroactive closure per P3.1.4 cold verifier
+# Open Q #3, 2026-05-14).
+**/proptest-regressions/
+
+# Claude agent isolated worktrees (Agent tool isolation='worktree')
+.claude/worktrees/
+.claude/scheduled_tasks.lock
+
+# Ephemeral scratch caches written by the workflow/merge harnesses
+# (warm CARGO_TARGET_DIR seeds, merge-verify scratch trees, per-phase exec
+# caches: merge-verify-cache/, p45-cache/, p45exec-cache/, p48-cache/, ...).
+# Regenerated on demand; never versioned.
+# Ephemeral workflow/exec caches under .claude/ — matches any dir whose name
+# contains "cache" (covers *-cache/, p49-cache-base/, p50h-cache-miri/, and
+# any future per-phase cache dir). Replaces a ~9,950-line file-by-file
+# enumeration of .claude/p49-cache-base/ that a prior pass had appended here.
+.claude/*cache*/
+
+# Agent/workflow orchestration artifacts dropped directly under .claude/
+# during phase execution (plan/exec/council scripts, run logs, scratch
+# design notes). The Workflow tool auto-persists each run's script to the
+# session dir, so these top-level copies are throwaway and never versioned.
+# NOTE: these globs are non-recursive (no leading **/), so they match only
+# files directly under .claude/ — .claude/hooks/block-destructive-bash.sh
+# (the one tracked file) is unaffected.
+.claude/*.js
+.claude/*.sh
+.claude/*.log
+.claude/*.md
+.claude/workflows/
+# EXCEPTION (2026-06-10): the curated, reusable phase-planning workflow is
+# team-shared tooling (the design spec behind it is the versioned
+# docs/build/WORKFLOW_PLANNING_GUIDE.md), not a throwaway per-run
+# orchestration artifact — track it. Ad-hoc workflow scripts stay ignored
+# by the rules above.
+!.claude/workflows/
+.claude/workflows/*
+!.claude/workflows/phase-plan.js
+
+# Python bytecode caches (the gate scripts never read them).
+__pycache__/
+
+# Raw test evidence never goes into git (2026-10-19 cleanup: 1.8 GB of
+# Codex run dumps had to be filtered out of sniff's history before pushing).
+# Reports under docs/ keep their .md / .json summaries and .png frames; the
+# raw captures they cite live under target/style-axes-evidence/ instead.
+docs/**/*.gz
+docs/**/*.tgz
+docs/**/*.zst
+docs/**/*.jsonl
+docs/**/*.stdout
+docs/**/*.stderr
+docs/**/*.rgba
+docs/**/*.d
+docs/**/stdout
+docs/**/stderr
+# extensionless test binaries copied next to evidence (e.g. test-integration-test-misc_1)
+docs/**/test-*
+!docs/**/test-*.*
+# Headless failure/evidence dumps (openapp-platform headless.rs, openapp-widgets-testkit
+# dump.rs). ~48k per-case snapshots of the same widget state accounted for ~21M of the
+# repo's ~28M tracked lines. Regenerable; each capture's manifest.json keeps the sha256s
+# of the dump it was taken from.
+docs/**/traces.txt
+docs/**/ax.txt
+docs/**/layout.txt
+docs/**/report.txt
+# Machine run telemetry from the same harness: per-capture manifest.json (sha256s of
+# the dumps above), pointer-style INDEX.json / ARCHIVE_INDEX.json for evidence archives
+# that are themselves untracked (*.gz is ignored), and controller/affected run results.
+# Hand-written summaries and the few non-capture manifests that were already tracked
+# stay tracked (ignore rules do not affect tracked files).
+docs/build/style-axes/reports/**/manifest.json
+docs/build/style-axes/reports/**/INDEX.json
+docs/build/style-axes/reports/**/ARCHIVE_INDEX.json
+docs/build/style-axes/reports/**/SHA256_INDEX.json
+docs/build/style-axes/reports/**/ARCHIVE.json
+docs/build/style-axes/reports/**/controller-result.json
+docs/build/style-axes/reports/**/affected-result.json
+# Per-capture frame images written by the same headless dump (headless.rs). ~24.6k
+# files / ~1 GB, only ~2.3k distinct contents. Review sheets, artwork and the real
+# goldens under crates/*/tests/goldens/ are different files and stay tracked.
+docs/build/style-axes/reports/**/frame.png
+docs/build/style-axes/reports/**/frame.annotated.png
+# `git ls-tree` dumps of the whole source tree (~33k lines, ~5 MB each), recorded as
+# "source manifests" next to evidence. Reconstructable from the commit they name.
+docs/build/style-axes/reports/**/*source-manifest*.txt

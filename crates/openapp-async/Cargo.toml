@@ -1,0 +1,135 @@
+[package]
+name          = "openapp-async"
+description = "Async runtime seam for OpenApp: the UI-thread executor bridge and spawner adapters. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+openapp-clock = { workspace = true }
+# P5.0.1 (E1 skeleton): the SINGLE openapp-trace edge keeps the crate near-leaf
+# (CRATES.md Crate 16 Dependencies carve-out — NO openapp-signals edge in v0.1).
+# async-audit-fix 2026-06-10 (deficiency A5): the `futures-core` edge was
+# dropped — `LocalBoxFuture` is pure std after the A4 BoxFuture resolution.
+openapp-trace = { workspace = true }
+# audit-2026-09 A5-13: the `log` edge is RE-ADDED (it had been dropped as
+# unused) now that it IS used — a caught spawn / main-thread-job panic emits a
+# `log::error!` alongside the `async::panic` trace event so the panic is
+# observable via the `log` facade even with NO trace subscriber installed
+# (`src/panic.rs::emit_async_panic`, `src/lib.rs::main_thread_post`).
+log = { workspace = true }
+
+# The one hot-reload engine (`hot_reload`): notify 8 + notify-debouncer-full 0.7,
+# optional behind `hot-reload` (openapp-style / openapp-i18n switch it on).
+notify                = { workspace = true, optional = true }
+notify-debouncer-full = { workspace = true, optional = true }
+
+# Hot reload tier 3 (`hot-patch`, dev-only): `dioxus-devtools` connects to
+# `dx serve --hot-patch` and applies each patch from the build's own target
+# directory (its apply door takes a `dioxus-core` `VirtualDom`; an empty one
+# stands in); `subsecond` reports applied patches; `tungstenite` + `serde_json`
+# read the dev server's build status.
+dioxus-devtools = { workspace = true, optional = true }
+dioxus-core     = { workspace = true, optional = true }
+subsecond       = { workspace = true, optional = true }
+tungstenite     = { workspace = true, optional = true }
+serde_json      = { workspace = true, optional = true }
+
+[dependencies.tokio]
+workspace = true
+optional  = true
+
+[dependencies.smol]
+workspace = true
+optional  = true
+
+[dev-dependencies]
+# The hot-reload engine's unit tests build with its feature on.
+openapp-async = { path = ".", features = ["hot-reload"] }
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-clock = { workspace = true, features = ["__test-support"] }
+openapp-env = { workspace = true }
+openapp-test-worker = { workspace = true }
+# P5.0.2 authors the two structural acceptance witnesses against this real API.
+# P5.0.5 (E3) witnesses capture the emitted `async::panic` field set with the
+# openapp-trace `TestSubscriber` (the `testing` feature). Cargo unifies this with
+# the normal-dependency edge above, so the lib keeps its default `instrumentation`
+# feature (the `event!` macro emits real traces) and the test target additionally
+# gets the in-memory `TestSubscriber` the witnesses inspect.
+openapp-trace = { path = "../openapp-trace", features = ["default", "instrumentation", "__test-support", "testing"] }
+
+# audit-2026-09 A5-13: the diagnostics witness installs a capturing `log::Log`
+# to prove a caught spawn / main-thread-job panic is now logged (observable
+# without a trace subscriber). Same `0.4` the crate depends on above.
+log = { workspace = true }
+
+# P5.0-hardening SOAK / LEAK witness (PLAN.md §8.5b): resident-set-size
+# sampling for the 100k spawn-then-drop + post/drain RSS-bound soaks
+# (`tests/seam_async_soak_bounded_rss.rs`). Same workspace-pinned `sysinfo 0.30`
+# the Phase-0/Phase-1 soaks use; dev-dep only, never in the production build.
+sysinfo = { workspace = true }
+
+# P5.0.7 (the v0.1 acceptance suite) drives the REAL reference spawners through
+# the openapp-async PUBLIC surface only (`tokio_spawner()`/`smol_spawner()`/
+# `noop_spawner()`) — it never names `tokio::`/`smol::` directly. The runtime
+# crates those spawners need are the OPTIONAL lib deps above, activated by the
+# `tokio`/`smol` lib features; Cargo unifies them into the test target with the
+# runtime features the workspace pins (`rt`/`rt-multi-thread`/`macros`/`time`/…).
+# So NO separate `tokio`/`smol` dev-dep edge is added: an unconditional `smol`
+# dev-dep would pull the entire smol stack into every DEFAULT-feature test
+# compile even with the `smol` lib feature off — dead weight against the
+# Dependency_Roadmap §10.2 budget — whereas the optional lib edge keeps `smol`
+# confined to the `--features smol` arm — exactly where Test #1's smol case runs.
+# (`proptest`/`criterion` are NOT added — Test #4 is DEFERRED and there is no bench.)
+
+# P5.0-Async-hardening — loom model-check of the post/drain + waker ordering
+# (`tests/loom_main_thread_queue_post_drain_ordering.rs`, `#![cfg(loom)]`). loom
+# is a `cfg(loom)`-GATED dev-dep: invisible to the normal build AND to the
+# Dependency_Roadmap.md §10.2 budget (`cargo tree --edges normal` excludes
+# dev-deps, and `cfg(loom)` is inactive by default), so it touches NEITHER the
+# production tree NOR the ~440-crate envelope. MIT — clears `cargo-deny` §10.3.
+# Run: RUSTFLAGS="--cfg loom" cargo test -p openapp-async \
+#   --test loom_main_thread_queue_post_drain_ordering
+[target.'cfg(loom)'.dev-dependencies]
+loom = "0.7"
+
+# Declare the `loom` cfg so NORMAL builds (where `cfg(loom)` is inactive) do not
+# warn `unexpected_cfgs` on the `#![cfg(loom)]` loom-model test. Only the loom
+# model-check build (`RUSTFLAGS="--cfg loom"`) actually sets it.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+
+[lints.clippy]
+# The Spawner seam is deliberately !Send + !Sync (main-thread-only, resolved
+# through a thread_local!, ARCHITECTURE.md §13.2). So tokio_spawner() /
+# smol_spawner() return `Arc<dyn Spawner>` over a !Send concrete (tokio LocalSet
+# / smol LocalExecutor). That Arc never crosses threads — the cross-thread hop is
+# MainThreadProxy, which IS Send + Sync. The lint's premise (an Arc implies
+# cross-thread sharing) is false for this type by design.
+arc_with_non_send_sync = "allow"
+# The AP#15 witness banners (tests/) use a structured `  - item` doc-list
+# convention; `doc_lazy_continuation` is a cosmetic markdown-rendering lint that
+# flags it (contested, warn-by-default). Allowed — no bearing on test logic.
+doc_lazy_continuation = "allow"
+doc_overindented_list_items = "allow"
+# MSRV 1.88 (audit A34): same two allows as [workspace.lints.clippy] (see the root Cargo.toml).
+collapsible_if = "allow"
+manual_is_multiple_of = "allow"
+
+[features]
+default = ["tokio"]
+tokio   = ["dep:tokio"]
+smol    = ["dep:smol"]
+# The one hot-reload engine: file watch + debounce + content rule + the one
+# reload queue and `pump_pending_reloads`. Off by default; no wasm backend.
+hot-reload = ["dep:notify", "dep:notify-debouncer-full"]
+# Rust code hot patching under `dx serve --hot-patch`: the patch client in
+# `hot_patch`. Development only: a release build (no `debug_assertions`) with
+# it on is a compile error. Off by default.
+hot-patch = ["hot-reload", "dep:dioxus-devtools", "dep:dioxus-core", "dep:subsecond", "dep:tungstenite", "dep:serde_json"]

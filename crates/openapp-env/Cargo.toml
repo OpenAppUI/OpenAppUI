@@ -1,0 +1,14 @@
+[package]
+name = "openapp-env"
+description = "Framework environment settings for OpenApp: one reader and one strict boolean parser. Internal to OpenApp; depend on `openapp`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+log = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,5 @@
+error: tr!(`tidy-count`): the message gives NUMBER() the option(s) ["minimumFractionDigits"] — NUMBER takes no options (the runtime would print "NUMBER()" and log nothing); drop the option, or format the value in code and pass it as text
+  --> tests/ui_tr/tr_number_option_fail.rs:10:31
+   |
+10 |     let _ = openapp_i18n::tr!("tidy-count", n = 3u64);
+   |                               ^^^^^^^^^^^^

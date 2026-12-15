@@ -1,0 +1,4 @@
+# Third-party sources, kept byte-for-byte as their upstream formatted them.
+# `cargo fmt --all` reaches them as path dependencies of the workspace (they are
+# published as openapp-* copies, not [patch]ed in), so formatting stops here.
+disable_all_formatting = true

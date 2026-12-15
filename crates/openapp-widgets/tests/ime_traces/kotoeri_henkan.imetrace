@@ -1,0 +1,24 @@
+# openapp-ime-trace v1
+# SYNTHETIC seed fixture (2026-07-22) — models macOS Kotoeri (Japanese):
+# romaji keystrokes grow the hiragana preedit incrementally, Space (henkan)
+# SWAPS the whole preedit for the converted candidate, Return commits.
+# Two clauses back-to-back. Replace/augment with a real capture via
+# OPENAPP_IME_TRACE (see README.md).
+preedit "k" 1 1
+preedit "こ" 3 3
+preedit "こn" 4 4
+preedit "こん" 6 6
+preedit "こんn" 7 7
+preedit "こんに" 9 9
+preedit "こんにち" 12 12
+preedit "こんにちh" 13 13
+preedit "こんにちは" 15 15
+preedit "今日は" 9 9
+commit "今日は"
+preedit "s" 1 1
+preedit "せ" 3 3
+preedit "せk" 4 4
+preedit "せか" 6 6
+preedit "せかい" 9 9
+preedit "世界" 6 6
+commit "世界"

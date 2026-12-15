@@ -1,0 +1,146 @@
+[package]
+name          = "openapp-scene"
+description = "A scene graph for custom 2D graphics in OpenApp, with a pan and zoom scene view widget. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+openapp-i18n = { workspace = true }
+openapp-a11y = { workspace = true }
+openapp-style = { workspace = true }
+# `SceneNode: Widget` extension trait + `SceneView<N>` widget consume
+# the full Widget contract surface (`Widget`, `Renderable`, `Interactive`,
+# `PaintCtx`, `EventCtx`, `WidgetArena`).
+openapp-widget   = { workspace = true, features = ["__runtime-internal"] }
+
+# Viewport math: `Affine` (compose / invert / transform_point),
+# `Rect::contains` for the default `scene_hit_test`, `Point` /
+# `Size` / `BoxConstraints` / `WidgetId`.
+openapp-geo      = { workspace = true }
+
+# `Paint` / `Color` for the default SceneView background fill;
+# `Painter` access via PaintCtx for forward-transform paint.
+openapp-paint    = { workspace = true }
+
+# `Signal<Affine>` exposes the viewport transform as a reactive
+# read-side (mini-map / overlay consumers in P4.17). The interior
+# write path uses `Cell<Affine>` (single-threaded by signal-runtime
+# invariant) so the SceneView's `&self` paint/event methods can
+# update the transform without `&mut self`.
+openapp-signals  = { workspace = true }
+
+# `EventResult`, `UiEvent`, `MouseButton`, `ElementState` — consumed
+# by `SceneView::handle` for the hit-test routing path.
+openapp-platform = { workspace = true }
+
+[features]
+# Native Skia present path (wasm compile-parity, 2026-07-20): a pure forward —
+# no scene code gates on it. The workspace specs for openapp-platform and
+# openapp-widget are `default-features = false`; this default keeps the native
+# standalone `cargo build -p openapp-scene` graph identical to before, while a
+# wasm32 build takes `--no-default-features` (WEB_PORT.md §3.3).
+default = ["skia"]
+skia    = ["openapp-platform/skia", "openapp-widget/skia"]
+
+[dev-dependencies]
+openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
+openapp-widgets-testkit = { workspace = true } # canonical EditorProbe; match the existing workspace testkit feature world
+openapp-test-worker = { workspace = true }
+openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-model = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-widget = { path = "../openapp-widget", default-features = false, features = ["devtools-bridge", "default", "hot-reload", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-platform-services = { path = "../openapp-platform-services", default-features = false, features = ["serde", "default", "fs-watch", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-i18n = { path = "../openapp-i18n", features = ["bidi", "default", "hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# PLAN §8.5 #1 + #5 are proptest-driven; pinned exactly per workspace
+# Q25 MSRV discipline.
+proptest         = { workspace = true }
+
+# ── P4.9.10 (TEST-ONLY dev-dep wiring — NOT product code, D1) ──────────
+# The scene/paint pixel witnesses (sz-3 occlusion, sv-10 forward
+# compose, pp-golden parity, sp-6 paint-frame probe, sm-7 scene-embedded
+# Caret dispatch) read back REAL Skia pixels and enforce golden verdicts
+# (the MockPainter no-op-transform grounding note forbids a recording
+# painter for transform/position witnesses). That requires three test-
+# only feature paths on the test targets; today's `dev-dependencies` was
+# `proptest`-only. Per the card's "Cargo note (no product-code change,
+# but a possible dev-dep/feature touch)" this is a sanctioned test-only
+# Cargo edit confirmed at dispatch (the probe cannot otherwise drive
+# HeadlessHarness + Skia readback).
+#
+# - `openapp-paint` `skia` + `__test-support` → `build_test_painter`,
+#   `drain_test_painter`, `assert_golden_with`, `GoldenMode`,
+#   `compare_surfaces` (the real-Skia golden harness + raster painter).
+# - `openapp-platform` `__test-support` → the through-runtime
+#   `HeadlessHarness` paint probe (P4.9.9 D7) is `#[cfg(any(test,
+#   feature = "__test-support"))]`-gated; activating it here makes it
+#   visible to this crate's integration tests (the same pattern
+#   `openapp-widgets`/`openapp-widget` use).
+# - `skia-safe` → `skia_safe::Surface` / `ImageInfo` allocation in the
+#   golden round-trip + the through-runtime probe instance this crate
+#   builds (each test crate is its own compilation unit, so the probe
+#   instance is built here following P4.9.9's HeadlessHarness approach —
+#   it does NOT import 9.9's openapp-widgets test helper).
+# - `openapp-text` → `Caret` / `CaretPos` / `TextModelRegistryImpl` for
+#   the sm-7 scene-embedded caret-dispatch witness.
+# - `openapp-trace` `testing` → `TestSubscriber` is unused by scene
+#   tests today but pulled for parity if a scene witness inspects the
+#   `paint::damage_rect` / trace stream.
+openapp-paint    = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["default", "skia", "__test-mock-os", "__test-support"] }
+openapp-text     = { path = "../openapp-text", default-features = false, features = ["default", "skia", "spellcheck", "__test-support"] }
+# ── P4.12.12 (TEST-ONLY dev-dep wiring — NOT product code, AP#11/D1) ────
+# sm-7 greens by embedding a REAL `openapp_widgets::TextArea<String>` (the
+# Phase-4.10 multi-cursor production path) in the scene-dispatch witness
+# and reading the bound `Caret`'s cursor count back through the __test-support
+# accessor. `__test_cursors_signal` / `__test_caret` are
+# `#[cfg(any(test, feature = "__test-support"))]`-gated, so `__test-support` is
+# LOAD-BEARING — without it the accessor is absent and the test fails to
+# COMPILE (a setup error, not a real RED). This upward test fixture edge is
+# path-only: widgets also tests scene, so publishing both versioned dev edges
+# would create a package-order cycle. Cargo strips this local test edge.
+openapp-widgets  = { path = "../openapp-widgets", default-features = false, features = ["default", "hot-reload", "skia", "spellcheck", "__test-support", "pdf"] }
+# `ComputedStyle::root_default()` for the `PaintCtx::new` the sz-3 /
+# sv-10 direct-paint witnesses construct (openapp-widget does not
+# re-export it). Test-only. NOTE (4.9↔4.11 equalize): this one entry is
+# ALSO the dev-dep the Phase 4.11 Entry-24 RED witness
+# (tests/seam_p4_11_red_sceneview_paint_culls_offscreen.rs) needs for its
+# direct `PaintCtx::new(&ComputedStyle)` drive — one entry, both uses.
+openapp-style    = { path = "../openapp-style", features = ["hot-reload", "__test-support"] }
+skia-safe        = { workspace = true }
+
+[lints]
+workspace = true
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openapp-paint = { workspace = true, features = ["gpu-metal"] }
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-paint = { workspace = true, features = ["gpu-vulkan"] }
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }

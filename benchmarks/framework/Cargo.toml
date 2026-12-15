@@ -1,0 +1,22 @@
+[package]
+name = "framework-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+default-run = "framework-bench"
+
+[workspace]
+
+[dependencies]
+openapp-signals = { path = "../../crates/openapp-signals" }
+openapp-layout = { path = "../../crates/openapp-layout" }
+openapp-geo = { path = "../../crates/openapp-geo" }
+openapp-scene = { path = "../../crates/openapp-scene", default-features = false }
+openapp-widget = { path = "../../crates/openapp-widget", default-features = false }
+
+openapp-platform = { path = "../../crates/openapp-platform", default-features = false }
+
+openapp-trace = { path = "../../crates/openapp-trace" }
+
+[profile.release]
+opt-level = 3

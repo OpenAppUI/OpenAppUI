@@ -1,0 +1,12 @@
+# openapp-ime-trace v1
+# SYNTHETIC seed fixture (2026-07-22) — models macOS ABC dead keys:
+# Option+U shows the combining-diaeresis preedit, the next key commits the
+# composed character; then Option+E acute → é. A dead key followed by an
+# INCOMPATIBLE letter commits the bare mark then the letter separately.
+preedit "¨" 2 2
+commit "ü"
+preedit "´" 3 3
+commit "é"
+preedit "¨" 2 2
+commit "¨"
+commit "x"

@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Thu, 3 Dec 2026 23:41:45 +0100
+Subject: [PATCH] pdf-exact-physical-media-pinned
+
+---
+ src/pdf/SkPDFDocument.cpp   | 10 +++++++---
+ src/pdf/SkPDFDocumentPriv.h |  4 ++++
+ 2 files changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/src/pdf/SkPDFDocument.cpp b/src/pdf/SkPDFDocument.cpp
+index 3ce11e7..900b69f 100644
+--- a/src/pdf/SkPDFDocument.cpp
++++ b/src/pdf/SkPDFDocument.cpp
+@@ -293,15 +293,19 @@ SkCanvas* SkPDFDocument::onBeginPage(SkScalar width, SkScalar height) {
+     // devices at the rasterized scale, not the 72dpi scale.  Bitmap layer
+     // devices are created when saveLayer is called with an ImageFilter;  see
+     // SkPDFDevice::createDevice().
+-    SkISize pageSize = (SkSize{width, height} * fRasterScale).toRound();
++    // Keep physical media independent from the integer raster backing. The
++    // ceil backing plus exact floating clip preserves the final fractional edge.
++    fRequestedPageSize = SkSize{width, height};
++    SkISize pageSize = (fRequestedPageSize * fRasterScale).toCeil();
+     SkMatrix initialTransform;
+     // Skia uses the top left as the origin but PDF natively has the origin at the
+     // bottom left. This matrix corrects for that, as well as the raster scale.
+     initialTransform.setScaleTranslate(fInverseRasterScale, -fInverseRasterScale,
+-                                       0, fInverseRasterScale * pageSize.height());
++                                       0, height);
+     fPageDevice = sk_make_sp<SkPDFDevice>(pageSize, this, initialTransform);
+     reset_object(&fCanvas, fPageDevice);
+     fCanvas.scale(fRasterScale, fRasterScale);
++    fCanvas.clipRect(SkRect::MakeWH(width, height));
+     fPageRefs.push_back(this->reserveRef());
+     return &fCanvas;
+ }
+@@ -379,7 +383,7 @@ void SkPDFDocument::onEndPage() {
+ 
+     auto page = SkPDFMakeDict("Page");
+ 
+-    SkSize mediaSize = fPageDevice->imageInfo().dimensions() * fInverseRasterScale;
++    SkSize mediaSize = fRequestedPageSize;
+     std::unique_ptr<SkStreamAsset> pageContent = fPageDevice->content();
+     auto resourceDict = fPageDevice->makeResourceDict();
+     SkASSERT(!fPageRefs.empty());
+diff --git a/src/pdf/SkPDFDocumentPriv.h b/src/pdf/SkPDFDocumentPriv.h
+index 23d46af..8a464d8 100644
+--- a/src/pdf/SkPDFDocumentPriv.h
++++ b/src/pdf/SkPDFDocumentPriv.h
+@@ -223,6 +223,10 @@ private:
+     SkMutex fMutex;
+     SkSemaphore fSemaphore;
+ 
++    // Appended so existing core member offsets remain ABI-identical. Only this
++    // translation unit allocates/constructs the document; no cache is modified.
++    SkSize fRequestedPageSize = SkSize::MakeEmpty();
++
+     void waitForJobs();
+     SkWStream* beginObject(SkPDFIndirectReference);
+     void endObject();

@@ -1,0 +1,26 @@
+# api-root-only — the reviewed closed set of `pub mod`s on the umbrella
+# (`crates/openapp/src/lib.rs`). Every public item has ONE documented path: the
+# root (`openapp::Name`) unless it belongs to one of the namespace modules below.
+# One entry per line: MODULE, whitespace, KIND, whitespace, the reason.
+#   namespace       a qualified namespace: visible, never repeats a root name
+#   prelude         the glob-import convenience: re-imports root names only
+#   workspace-only  `#[doc(hidden)]` plumbing for the workspace's own macros / tests
+#   test-gated      exists only under the umbrella's `__test-support` feature
+# The gate (tests/misc_13/conf_api_root_only.rs) fails for any OTHER `pub mod`
+# and for an entry whose premise is false (no such module, or the wrong kind).
+# Not an entry: `devtools`. The devtools-gated names are root exports under the
+# umbrella's `devtools` feature (`openapp::install_devtools`, …), not a module;
+# listing it was a false premise (RED at b954e41e).
+paint             namespace       the paint backend vocabulary: paths, gradients, images, strokes, shadows and paragraph recording
+net               namespace       HTTP: the request / response / client vocabulary, the fetch doors and the JSON body helpers
+icons             namespace       the bundled icon set's accessors (`shared_icon`, `owned_icon`, `svg_source`) and `IconCategory`
+defaults          namespace       the framework default style packs, colour roles and paddings, as functions of a `Theme`
+number            namespace       CLDR number vocabulary (plural rules, number options)
+date              namespace       CLDR date vocabulary (`CivilDateTime`, readers, weekday and hour-cycle data)
+bidi              namespace       paragraph base-direction resolution (`paragraph_direction`, `resolve_direction`)
+prelude           prelude         `use openapp::prelude::*;` — a glob of root names only
+__macro_support   workspace-only  the crate paths `#[derive(ModelRow)]` and `tr!` expand to from an umbrella-only consumer
+__private         workspace-only  the umbrella's own test targets reach the genuine open-documents drain
+native_quit_probe test-gated      real-loop quit probes for explicit __test-support clients
+executor          namespace       the low-level spawn doors (`spawn_local`, `spawn_blocking`, `spawn_blocking_cancellable`) that establish no ownership
+testing           namespace       the public UI-test facade under the `ui-testing` feature (`run`, `Ui`, `role`, the query and expectation vocabulary)

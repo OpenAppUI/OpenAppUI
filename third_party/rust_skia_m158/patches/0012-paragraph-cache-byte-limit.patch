@@ -1,0 +1,189 @@
+OpenApp: a byte limit for skparagraph's ParagraphCache.
+
+Ported to m158 from rust_skia_openapp/patches/paragraph-cache-byte-limit-pinned.patch
+(only the include lines of ParagraphCache.h moved). The cache tracks an estimate of
+each entry's bytes and drops least recently used entries past a limit; a paragraph
+larger than the limit is not cached. Zero, the default, keeps today's behaviour.
+
+diff --git a/modules/skparagraph/include/ParagraphCache.h b/modules/skparagraph/include/ParagraphCache.h
+index 992108a..e3ff72c 100644
+--- a/modules/skparagraph/include/ParagraphCache.h
++++ b/modules/skparagraph/include/ParagraphCache.h
+@@ -3,7 +3,9 @@
+ #define ParagraphCache_DEFINED
+ 
+ #include "include/private/SkMutex.h"
++#include <cstddef>
+ #include <functional>  // std::function
++#include <memory>
+ 
+ #define PARAGRAPH_CACHE_STATS
+ 
+@@ -30,11 +32,21 @@ public:
+     void turnOn(bool value);
+     int count();
+ 
++    // A limit on the bytes the cached paragraphs hold, enforced by dropping
++    // the least recently used ones. Zero, the default, means no byte limit:
++    // only the entry count bounds the cache. A paragraph larger than the
++    // limit on its own is not cached. Returns the previous limit.
++    size_t setTotalByteLimit(size_t newLimit);
++    size_t getTotalByteLimit() const;
++    // An estimate of the bytes the cached paragraphs hold.
++    size_t getTotalBytesUsed() const;
++
+     bool isPossiblyTextEditing(ParagraphImpl* paragraph);
+ 
+  private:
+ 
+     struct Entry;
++    static size_t EntryBytes(const ParagraphImpl* paragraph);
+     void updateFrom(const ParagraphImpl* paragraph, Entry* entry);
+     void updateTo(ParagraphImpl* paragraph, const Entry* entry);
+ 
+diff --git a/modules/skparagraph/src/ParagraphCache.cpp b/modules/skparagraph/src/ParagraphCache.cpp
+index 147caa0..1fba941 100644
+--- a/modules/skparagraph/src/ParagraphCache.cpp
++++ b/modules/skparagraph/src/ParagraphCache.cpp
+@@ -17,9 +17,11 @@ class ParagraphCacheValue;
+ 
+ struct ParagraphCache::Cache {
+     Cache()
+-        : fLRUCacheMap(kMaxEntries)
++        : fLRUCacheMap(kMaxEntries, this)
+         , fCacheIsOn(true)
+         , fLastCachedValue(nullptr)
++        , fTotalByteLimit(0)
++        , fTotalBytesUsed(0)
+ #ifdef PARAGRAPH_CACHE_STATS
+         , fTotalRequests(0)
+         , fCacheMisses(0)
+@@ -40,11 +42,19 @@ struct ParagraphCache::Cache {
+     struct KeyHash {
+         uint32_t operator()(const ParagraphCacheKey& key) const;
+     };
++    // Called for every entry the LRU map removes, whichever limit removed it.
++    struct Purge {
++        void operator()(void* context, const ParagraphCacheKey& key,
++                        const std::unique_ptr<Entry>* entry) const;
++    };
++    void purgeAsNeeded();
+     static const int kMaxEntries = 128;
+ 
+-    SkLRUCache<ParagraphCacheKey, std::unique_ptr<Entry>, KeyHash> fLRUCacheMap;
++    SkLRUCache<ParagraphCacheKey, std::unique_ptr<Entry>, KeyHash, Purge> fLRUCacheMap;
+     bool fCacheIsOn;
+     ParagraphCacheValue* fLastCachedValue;
++    size_t fTotalByteLimit;  // zero: no byte limit
++    size_t fTotalBytesUsed;
+ 
+ #ifdef PARAGRAPH_CACHE_STATS
+     int fTotalRequests;
+@@ -307,10 +317,54 @@ bool ParagraphCacheKey::operator==(const ParagraphCacheKey& other) const {
+ 
+ struct ParagraphCache::Entry {
+ 
+-    Entry(ParagraphCacheValue* value) : fValue(value) {}
++    Entry(ParagraphCacheValue* value, size_t bytes) : fValue(value), fBytes(bytes) {}
+     std::unique_ptr<ParagraphCacheValue> fValue;
++    size_t fBytes;
+ };
+ 
++void ParagraphCache::Cache::Purge::operator()(void* context, const ParagraphCacheKey&,
++                                              const std::unique_ptr<Entry>* entry) const {
++    Cache* cache = static_cast<Cache*>(context);
++    cache->fTotalBytesUsed -= (*entry)->fBytes;
++    if (cache->fLastCachedValue == (*entry)->fValue.get()) {
++        cache->fLastCachedValue = nullptr;
++    }
++}
++
++void ParagraphCache::Cache::purgeAsNeeded() {
++    while (fTotalByteLimit > 0 && fTotalBytesUsed > fTotalByteLimit) {
++        const ParagraphCacheKey* oldest = nullptr;
++        fLRUCacheMap.foreach([&oldest](const ParagraphCacheKey* key, std::unique_ptr<Entry>*) {
++            oldest = key;
++        });
++        if (!oldest) {
++            break;
++        }
++        fLRUCacheMap.remove(*oldest);
++    }
++}
++
++// What one cached paragraph keeps alive: the key, held once by the value and
++// once by the map, and the shaped results. Unused array capacity and what the
++// text styles own are not counted.
++size_t ParagraphCache::EntryBytes(const ParagraphImpl* paragraph) {
++    size_t key = paragraph->fText.size() +
++                 paragraph->fPlaceholders.size() * sizeof(Placeholder) +
++                 paragraph->fTextStyles.size() * sizeof(Block);
++    size_t bytes = sizeof(ParagraphCacheValue) + sizeof(Entry) + 2 * key;
++    for (auto& run : paragraph->fRuns) {
++        bytes += sizeof(Run) + run.glyphs().size_bytes() + run.positions().size_bytes() +
++                 run.offsets().size_bytes() + run.clusterIndexes().size_bytes();
++    }
++    bytes += paragraph->fClusters.size() * sizeof(Cluster);
++    bytes += paragraph->fClustersIndexFromCodeUnit.size() * sizeof(size_t);
++    bytes += paragraph->fCodeUnitProperties.size() * sizeof(SkUnicode::CodeUnitFlags);
++    bytes += paragraph->fWords.size() * sizeof(size_t);
++    bytes += paragraph->fBidiRegions.size() * sizeof(SkUnicode::BidiRegion);
++    bytes += paragraph->fUnresolvedCodepoints.size() * sizeof(SkUnichar);
++    return bytes;
++}
++
+ ParagraphCache::ParagraphCache()
+     : fChecker([](ParagraphImpl* impl, const char*, bool){ })
+     , fCache(std::make_unique<Cache>())
+@@ -321,6 +375,24 @@ ParagraphCache::~ParagraphCache() { }
+ void ParagraphCache::turnOn(bool value) { fCache->fCacheIsOn = value; }
+ int ParagraphCache::count() { return fCache->fLRUCacheMap.count(); }
+ 
++size_t ParagraphCache::setTotalByteLimit(size_t newLimit) {
++    SkAutoMutexExclusive lock(fParagraphMutex);
++    size_t previous = fCache->fTotalByteLimit;
++    fCache->fTotalByteLimit = newLimit;
++    fCache->purgeAsNeeded();
++    return previous;
++}
++
++size_t ParagraphCache::getTotalByteLimit() const {
++    SkAutoMutexExclusive lock(fParagraphMutex);
++    return fCache->fTotalByteLimit;
++}
++
++size_t ParagraphCache::getTotalBytesUsed() const {
++    SkAutoMutexExclusive lock(fParagraphMutex);
++    return fCache->fTotalBytesUsed;
++}
++
+ void ParagraphCache::updateTo(ParagraphImpl* paragraph, const Entry* entry) {
+ 
+     paragraph->fRuns.clear();
+@@ -361,6 +433,7 @@ void ParagraphCache::reset() {
+ #endif
+     fCache->fLRUCacheMap.reset();
+     fCache->fLastCachedValue = nullptr;
++    fCache->fTotalBytesUsed = 0;
+ }
+ 
+ bool ParagraphCache::findParagraph(ParagraphImpl* paragraph) {
+@@ -404,10 +477,17 @@ bool ParagraphCache::updateParagraph(ParagraphImpl* paragraph) {
+             // Skip this paragraph
+             return false;
+         }
++        size_t bytes = EntryBytes(paragraph);
++        if (fCache->fTotalByteLimit > 0 && bytes > fCache->fTotalByteLimit) {
++            // Larger than the whole budget: caching it would evict everything.
++            return false;
++        }
+         ParagraphCacheValue* value = new ParagraphCacheValue(std::move(key), paragraph);
+-        fCache->fLRUCacheMap.insert(value->fKey, std::make_unique<Entry>(value));
++        fCache->fTotalBytesUsed += bytes;
++        fCache->fLRUCacheMap.insert(value->fKey, std::make_unique<Entry>(value, bytes));
+         fChecker(paragraph, "addedParagraph", true);
+         fCache->fLastCachedValue = value;
++        fCache->purgeAsNeeded();
+         return true;
+     } else {
+         // We do not have to update the paragraph

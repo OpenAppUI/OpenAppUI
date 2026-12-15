@@ -1,0 +1,97 @@
+[package]
+name          = "openapp-layout"
+description = "Layout primitives for OpenApp: Taffy integration and the grid track vocabulary. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+# `BoxConstraints`, `Insets`, `Size` — geometric primitives consumed by
+# the layout-engine wrappers.
+openapp-geo    = { workspace = true }
+
+# Layout engine. `pub(crate)` consumer only; `taffy::*` never appears in
+# any public signature or `pub use` per Q38 (README §"Public API
+# discipline" wins over CRATES.md Crate 5 line 862's `pub use taffy::*`).
+# The wrapper enums (`FlexDirection`, `AlignItems`, `JustifyContent`)
+# defined in `taffy_integration.rs` hide the foreign type.
+taffy          = { workspace = true }
+
+[features]
+# `default` stays declared (empty) for the dependents that name it.
+default = []
+
+# Test-support feature per Q18.
+__test-support = []
+
+[dev-dependencies]
+# W7-08a: the included source-presence helper uses the shared audit lexer.
+xtask = { path = "../../xtask" }
+openapp-test-worker = { workspace = true }
+openapp-platform-services = { path = "../openapp-platform-services", default-features = false, features = ["serde", "default", "fs-watch", "skia", "__test-support", "spellcheck"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-model = { workspace = true, features = ["__runtime-internal", "__test-support"] }  # Match the workspace model feature set.
+# Activate the __test-support feature for this crate's own integration
+# tests (feature-world alignment; it opened `FlexBuilder::compute_with_child_rects`
+# until the builders went, heat 3 / U5-1 c).
+openapp-layout = { path = ".", features = ["__test-support"] }
+
+# `ComputedStyle::root_default()` for the runtime-driven integration tests.
+# Dev-only — does not appear under `[dependencies]` (AC #15 forbids
+# `openapp-style` there).
+openapp-style  = { path = "../openapp-style", features = ["hot-reload", "__test-support"] }
+
+# AIRTIGHT campaign FIX-6 — the headline property/fuzz suite
+# (`tests/prop_layout_totality.rs`). Dev-only: gates only the property
+# test targets, never the `[dependencies]` surface. Precedent:
+# `openapp-geo` / `openapp-text` already declare `proptest` the same way.
+proptest       = { workspace = true }
+
+# P3.3.7c D7×L4 — the cascade-continuity seam test drives a full
+# `openapp_widget::Runtime` with a `Signal<Theme>` and asserts that
+# theme.font_size_body writes flow through `subscribe_theme` →
+# `Runtime.theme` cell → the widget's size door → `WidgetBounds`
+# (`LayoutCtx` / `Renderable::layout` until heat 3 / U5-1 c). The four dev-deps below are
+# the minimum runtime surface needed; mirrors the
+# `crates/openapp-widget/tests/seam_p3_2_theme_signal_propagates_to_paint.rs`
+# import set.
+openapp-signals  = { workspace = true }
+openapp-paint    = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["default", "skia", "__test-mock-os", "__test-support"] }
+# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
+openapp-widget   = { path = "../openapp-widget", default-features = false, features = ["devtools-bridge", "default", "hot-reload", "__runtime-internal", "skia", "__test-support"] }
+
+[lints]
+workspace = true
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openapp-paint = { workspace = true, features = ["gpu-metal"] }
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-paint = { workspace = true, features = ["gpu-vulkan"] }
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }

@@ -1,0 +1,30 @@
+[package]
+name = "openapp-skia-wgpu"
+description = "OpenApp's copy of rust-skia 0.158 (skia-wgpu), carrying OpenApp's Skia patches; prebuilt Skia comes from the OpenAppUI release: runs Skia's Graphite Dawn backend on the wgpu crate"
+homepage = "https://github.com/OpenAppUI/OpenAppUI/tree/main/third_party/rust_skia_m158"
+repository = "https://github.com/OpenAppUI/OpenAppUI"
+license = "MIT"
+readme = "README.md"
+version = "0.158.0"
+edition = "2024"
+rust-version = "1.87"
+# The shim exports the `wgpu*` functions of `webgpu.h`, so two versions of this crate in one build
+# would export the same symbols. Cargo allows only one package per `links` value in a dependency
+# graph and rejects such a graph before it builds anything (ADR 0004). `links` requires a build
+# script, which is empty.
+links = "skia-wgpu"
+
+# docs.rs documents the API of the newest `wgpu` version. `bindings_docs.rs` contains the WebGPU
+# types because `skia-safe`'s docs.rs features include `wgpu`.
+[package.metadata.docs.rs]
+features = ["wgpu-30"]
+
+[features]
+wgpu-30 = ["dep:wgpu30", "skia-bindings/wgpu"]
+
+[dependencies]
+# OpenApp: the bindings' default features, so this crate built on its own asks for an
+# archive OpenApp publishes (rust-skia: default-features = false).
+skia-bindings = { package = "openapp-skia-bindings", version = "=0.158.0", path = "../skia-bindings" }
+# The application picks wgpu's backends; the shim needs only its API and WGSL shaders.
+wgpu30 = { package = "wgpu", version = "30", optional = true, default-features = false, features = ["std", "wgsl"] }

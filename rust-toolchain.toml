@@ -1,0 +1,18 @@
+[toolchain]
+# MSRV floor raised 1.82 → 1.86 (Phase 5.0-RustToolchain, p5rt-01), then 1.86 → 1.88
+# (public API audit A34, owner ruling): the tree uses let-chains, stable from 1.88.
+# The minimum is 1.89 (standard-library file locking) (`rust-version = "1.89"` in Cargo.toml / fuzz/Cargo.toml),
+# pinned by tests/misc_13/conf_api_publishable.rs and checked by `cargo xtask audit-msrv`
+# when that toolchain is installed. The build channel rides ahead at the latest stable
+# 1.96 so the lint-absorption cost is paid once rather than re-incurred on every minor
+# bump. The 1.86 raise collapsed the dep-pin cluster (skia-safe 0.97 / accesskit 0.24 /
+# notify-debouncer-full 0.7 / url / idna / uuid / proptest — all need ≥1.85, lifted in
+# p5rt-02), made ICU4X-2.x reachable for i18n, and retired the cargo-mutants /
+# cargo-llvm-cov nightly split. Edition 2024 (since 2026-09-02).
+channel    = "1.96"
+components = ["rustfmt", "clippy", "rust-src"]
+profile    = "minimal"
+# Windows-port Wave 0 (build-01, ruling R6 2026-09-14): the msvc target is installed
+# alongside the host so `scripts/win_cross_check.sh` (a check-only cross-compile
+# from macOS) works out of the box. On a Windows host this IS the host target.
+targets    = ["x86_64-pc-windows-msvc"]

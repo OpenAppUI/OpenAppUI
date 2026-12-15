@@ -1,0 +1,23 @@
+{
+  "existing_svg_sha256": "709512a9858ad753c876813ffb7fb3b9267ffae18da161b0cb0c6933cebe92ef",
+  "ico_sha256": "aca9c1854a3c71786b370ea029f64334178fab1299630ed065893d1a8799d6e6",
+  "sizes": [
+    16,
+    24,
+    32,
+    48,
+    64,
+    128,
+    256
+  ],
+  "derivation": "Existing packaging/linux/openapp.svg rasterized by bundled sharp, then PNG entries mechanically packed into ICO; no new artwork",
+  "png_sha256": {
+    "16": "debd3cec020aca258d077d6cf5c95fcc8d355f348313e9ddf94431c75edc24bc",
+    "24": "69c7cb795bbcd8b978524fd803dfb4e7ffb1eb3854d40a0c9245632c75ad6290",
+    "32": "5ed8dc64a7cfb3d88612649ea07ee6d10658e3ceaf6f1086a740ba737f6cdc3c",
+    "48": "4c1908266c6abfbd79830d76b78e652bf0cb56fd63dc62a98dd4607350e381ce",
+    "64": "71c9959ed6fcd366afb1338626accdfa3d187ca5b1188855e83a2aa4ea2ce524",
+    "128": "464d30adc6ca156ee5791b0608416b5a3f037ea941e9abfc9c5ad4d0c0af9edb",
+    "256": "637dadf33c732bd387674cae316c0c98b59186a682dfc96ba1666e5360154be3"
+  }
+}

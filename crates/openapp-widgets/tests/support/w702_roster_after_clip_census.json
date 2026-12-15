@@ -1,0 +1,1478 @@
+[
+  {
+    "differences": [],
+    "fixture": "Button",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Button (Secondary)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Button (Destructive)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ToggleButton",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Checkbox",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Switch",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [
+      {
+        "changed_pixels": 4,
+        "offset": 289.0,
+        "phase": 0,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3,
+        "offset": 150.0,
+        "phase": 1,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3,
+        "offset": 150.0,
+        "phase": 3,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3,
+        "offset": 289.0,
+        "phase": 3,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4,
+        "offset": 289.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 5,
+        "offset": 150.0,
+        "phase": 5,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3,
+        "offset": 150.0,
+        "phase": 7,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3,
+        "offset": 289.0,
+        "phase": 7,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4,
+        "offset": 150.0,
+        "phase": 0,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 289.0,
+        "phase": 0,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 2,
+        "offset": 150.0,
+        "phase": 1,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 2,
+        "offset": 150.0,
+        "phase": 2,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4,
+        "offset": 289.0,
+        "phase": 2,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4,
+        "offset": 150.0,
+        "phase": 3,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 2,
+        "offset": 289.0,
+        "phase": 3,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4,
+        "offset": 150.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 2,
+        "offset": 289.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 150.0,
+        "phase": 5,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 289.0,
+        "phase": 5,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4,
+        "offset": 150.0,
+        "phase": 7,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4,
+        "offset": 289.0,
+        "phase": 7,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      }
+    ],
+    "fixture": "RadioGroup",
+    "max_changed_pixels": 5,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Slider",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "RangeSlider",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [
+      {
+        "changed_pixels": 1,
+        "offset": 150.0,
+        "phase": 2,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 289.0,
+        "phase": 2,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 150.0,
+        "phase": 3,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 289.0,
+        "phase": 3,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 150.0,
+        "phase": 5,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 289.0,
+        "phase": 5,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 150.0,
+        "phase": 6,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1,
+        "offset": 289.0,
+        "phase": 6,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      }
+    ],
+    "fixture": "Dial",
+    "max_changed_pixels": 1,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ProgressBar",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ProgressSpinner",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "NumberField",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "TextField",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "TextArea",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "RichTextField",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "RichTextArea",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "CodeArea",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Combobox",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "FontPicker",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Dropdown",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "MenuButton",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "SplitButton",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Menu",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Menu (checked)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Menu (submenu)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Menu (highlighted)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "SegmentedControl",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "TabPanel",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Badge",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Badge (Success)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Badge (Warning)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Badge (Info)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Badge (Error)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Toast (Info)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Toast (Success)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Toast (Warning)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Toast (Error)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "TextField (misspelled)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "TextField (placeholder)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Chip",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Chip (clickable)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Avatar",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Avatar (status)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Breadcrumb",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Divider",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "GroupBox",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "DisclosureGroup",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Toolbar",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Sidebar",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 1
+  },
+  {
+    "differences": [],
+    "fixture": "Splitter",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ScrollArea",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Container",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Text",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "LcdDisplay",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Icon",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Icon (directional)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [
+      {
+        "changed_pixels": 10,
+        "offset": 7.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      }
+    ],
+    "fixture": "CalendarView",
+    "max_changed_pixels": 10,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "DatePicker",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "TimePicker",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "DateTimePicker",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ColorWell",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [
+      {
+        "changed_pixels": 152,
+        "offset": 1.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 496,
+        "offset": 7.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 506,
+        "offset": 150.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 320,
+        "offset": 289.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 128,
+        "offset": 1.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1168,
+        "offset": 7.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 848,
+        "offset": 150.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1892,
+        "offset": 289.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      }
+    ],
+    "fixture": "ColorPicker",
+    "max_changed_pixels": 1892,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ListView",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ColumnView",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "VirtualList",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "TableView",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "SheetView",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "TableView (asymmetric columns)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Tree",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ReorderableColumn",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 2
+  },
+  {
+    "differences": [],
+    "fixture": "SelectableRow",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Wizard",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "NotificationBanner",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 1
+  },
+  {
+    "differences": [],
+    "fixture": "NotificationBanner (Success)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 1
+  },
+  {
+    "differences": [],
+    "fixture": "NotificationBanner (Warning)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 1
+  },
+  {
+    "differences": [],
+    "fixture": "NotificationBanner (Error)",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 1
+  },
+  {
+    "differences": [],
+    "fixture": "Dialog",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ModalDialog",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 2
+  },
+  {
+    "differences": [],
+    "fixture": "AboutDialog",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 6
+  },
+  {
+    "differences": [],
+    "fixture": "Form",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "BadgedWidget",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ChipGroup",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Column",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ComboboxBody",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 4
+  },
+  {
+    "differences": [],
+    "fixture": "CommandPalette",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 6
+  },
+  {
+    "differences": [],
+    "fixture": "ContextMenuWrapper",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "CustomPaint",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "DockArea",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "DockPanel",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "DropdownBody",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 4
+  },
+  {
+    "differences": [
+      {
+        "changed_pixels": 2,
+        "offset": 289.0,
+        "phase": 0,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      }
+    ],
+    "fixture": "EllipsisSegmentList",
+    "max_changed_pixels": 2,
+    "max_text_changed_pixels": 0,
+    "text_ops": 2
+  },
+  {
+    "differences": [
+      {
+        "changed_pixels": 1076,
+        "offset": 1.0,
+        "phase": 0,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3525,
+        "offset": 7.0,
+        "phase": 0,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 59139,
+        "offset": 150.0,
+        "phase": 0,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 112320,
+        "offset": 289.0,
+        "phase": 0,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1454,
+        "offset": 1.0,
+        "phase": 1,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3903,
+        "offset": 7.0,
+        "phase": 1,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 59504,
+        "offset": 150.0,
+        "phase": 1,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 112685,
+        "offset": 289.0,
+        "phase": 1,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1456,
+        "offset": 1.0,
+        "phase": 2,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3905,
+        "offset": 7.0,
+        "phase": 2,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 59506,
+        "offset": 150.0,
+        "phase": 2,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 112687,
+        "offset": 289.0,
+        "phase": 2,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1458,
+        "offset": 1.0,
+        "phase": 3,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3907,
+        "offset": 7.0,
+        "phase": 3,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 59508,
+        "offset": 150.0,
+        "phase": 3,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 112689,
+        "offset": 289.0,
+        "phase": 3,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1456,
+        "offset": 1.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3905,
+        "offset": 7.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 59505,
+        "offset": 150.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 112686,
+        "offset": 289.0,
+        "phase": 4,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1458,
+        "offset": 1.0,
+        "phase": 5,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3907,
+        "offset": 7.0,
+        "phase": 5,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 59507,
+        "offset": 150.0,
+        "phase": 5,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 112688,
+        "offset": 289.0,
+        "phase": 5,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1456,
+        "offset": 1.0,
+        "phase": 6,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3905,
+        "offset": 7.0,
+        "phase": 6,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 59505,
+        "offset": 150.0,
+        "phase": 6,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 112686,
+        "offset": 289.0,
+        "phase": 6,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 1454,
+        "offset": 1.0,
+        "phase": 7,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 3903,
+        "offset": 7.0,
+        "phase": 7,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 59503,
+        "offset": 150.0,
+        "phase": 7,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 112684,
+        "offset": 289.0,
+        "phase": 7,
+        "scale": 1.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4095,
+        "offset": 1.0,
+        "phase": 0,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 13840,
+        "offset": 7.0,
+        "phase": 0,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 236149,
+        "offset": 150.0,
+        "phase": 0,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 448720,
+        "offset": 289.0,
+        "phase": 0,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4861,
+        "offset": 1.0,
+        "phase": 1,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 14606,
+        "offset": 7.0,
+        "phase": 1,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 236890,
+        "offset": 150.0,
+        "phase": 1,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 449461,
+        "offset": 289.0,
+        "phase": 1,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4863,
+        "offset": 1.0,
+        "phase": 2,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 14608,
+        "offset": 7.0,
+        "phase": 2,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 236889,
+        "offset": 150.0,
+        "phase": 2,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 449460,
+        "offset": 289.0,
+        "phase": 2,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4865,
+        "offset": 1.0,
+        "phase": 3,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 14610,
+        "offset": 7.0,
+        "phase": 3,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 236890,
+        "offset": 150.0,
+        "phase": 3,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 449461,
+        "offset": 289.0,
+        "phase": 3,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4863,
+        "offset": 1.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 14608,
+        "offset": 7.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 236887,
+        "offset": 150.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 449458,
+        "offset": 289.0,
+        "phase": 4,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4865,
+        "offset": 1.0,
+        "phase": 5,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 14610,
+        "offset": 7.0,
+        "phase": 5,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 236887,
+        "offset": 150.0,
+        "phase": 5,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 449458,
+        "offset": 289.0,
+        "phase": 5,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4863,
+        "offset": 1.0,
+        "phase": 6,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 14608,
+        "offset": 7.0,
+        "phase": 6,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 236886,
+        "offset": 150.0,
+        "phase": 6,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 449457,
+        "offset": 289.0,
+        "phase": 6,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 4861,
+        "offset": 1.0,
+        "phase": 7,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 14606,
+        "offset": 7.0,
+        "phase": 7,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 236883,
+        "offset": 150.0,
+        "phase": 7,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      },
+      {
+        "changed_pixels": 449454,
+        "offset": 289.0,
+        "phase": 7,
+        "scale": 2.0,
+        "text_changed_pixels": 0
+      }
+    ],
+    "fixture": "FindBar",
+    "max_changed_pixels": 449461,
+    "max_text_changed_pixels": 0,
+    "text_ops": 2
+  },
+  {
+    "differences": [],
+    "fixture": "FormDialog",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 10
+  },
+  {
+    "differences": [],
+    "fixture": "Grid",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Image",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "InlineFilePicker",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "MenuBar",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "MenuBarGroup",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "PaletteBody",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 6
+  },
+  {
+    "differences": [],
+    "fixture": "RichDocArea",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Row",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Spacer",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Stack",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "Sticky",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "ThemeScope",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 0
+  },
+  {
+    "differences": [],
+    "fixture": "TooltipOverlay",
+    "max_changed_pixels": 0,
+    "max_text_changed_pixels": 0,
+    "text_ops": 4
+  }
+]

@@ -1,0 +1,461 @@
+[package]
+name          = "openapp-widget"
+description = "The OpenApp widget runtime: the Widget trait, the widget arena and event, layout and paint contexts. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+rustc-hash = { workspace = true }
+# Fixed row geometry has one inverse and extent policy.
+openapp-layout = { workspace = true }
+# Hot reload tier 3 (`hot-patch`): window bodies run through `subsecond`.
+subsecond = { workspace = true, optional = true }
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+openapp-env = { workspace = true }
+# `WidgetId` (Q41 canonical home), `Affine`, `BoxConstraints`, `Point`,
+# `Rect`, `Size` — every geometric / opaque-id type the widget trait
+# surface references.
+openapp-geo      = { workspace = true }
+# Heat 2 / U6-1: `PersistEncode for CalendarDate` — the civil family lives in
+# the leaf `openapp-civil` (an openapp-i18n edge here would close a cycle:
+# openapp-i18n's `bidi` feature depends on openapp-text, which depends on this
+# crate).
+openapp-civil    = { workspace = true }
+# w5-170 — `RowKeys::shared_order` hands a view's row order to the keyed
+# selection as an `openapp_model::OrderSnapshot` (a range is stored over it).
+# Tier 3 below this crate's tier 6: the edge points downward.
+openapp-model    = { workspace = true }
+
+# `EventResult`, `UiEvent`, `CursorIcon` — re-exported by this crate so
+# user code reads `use openapp_widget::*;` for the widget vocabulary.
+openapp-platform = { workspace = true }
+
+# `Painter` (consumed by `PaintCtx`) and the framework's paint primitives.
+openapp-paint    = { workspace = true, features = ["__runtime-internal"] }
+
+# `Signal<T>` for `MaybeSignal::Signal` and `SignalScope` for `EventCtx`.
+openapp-signals  = { workspace = true, features = ["__runtime-internal"] }
+
+# `Style` (referenced by `Widget::style()`) and `ComputedStyle` (carried
+# in `MeasureCtx` / `PaintCtx`).
+openapp-style    = { workspace = true }
+
+# P1.5.2: named-trace-event emission at the canonical widget runtime
+# sites — `event::dispatch` (parent span around three-phase walk + the
+# three sub-spans `event::dispatch::capture`/`target`/`bubble` per Q46
+# / Staff Adj 9), `widget::paint`, `widget::layout`, and `frame` (around
+# `Runtime::tick`) per ARCH §15.2 + PLAN §8.2 #1. The emit macros
+# short-circuit when no subscriber is installed (one atomic-relaxed load
+# + branch), so production `cargo run` cost is nil.
+openapp-trace    = { workspace = true }
+
+# Slotmap-backed widget arena. Crate 7's only third-party runtime dep
+# at v0.1; CRATES.md line 989 names it.
+slotmap          = { workspace = true }
+
+# Phase 5.3 (p5-3-09) — `ForEach<K>`'s keyed-list cache. `IndexMap<K,
+# SubtreeEntry>` is INSERTION-ORDERED + hash-keyed: it gives the keyed reactive
+# list both the O(1) surviving-key membership test the diff needs AND a stable
+# child order to project the `child_ids` permutation from (a plain `HashMap`
+# loses order; a `Vec<(K, _)>` makes the surviving-key lookup O(n²)). The only
+# `for_each` use of it.
+indexmap         = { workspace = true }
+
+# P4.4 AccessKit incremental publishing. Per the parent card's STATUS —
+# AMEND 2026-05-16 block, the framework's accessibility-node vocabulary
+# (`AxRole` / `AxState` / `AccessibilityNode`) relocated to `openapp-a11y`
+# (the canonical home; relocate-not-redefine per AP#7); this crate's
+# `accessibility.rs` re-exports for back-compat per Phase 3.5 D2
+# additive-API discipline. The `accessibility_publish` module (per-window
+# state + `publish_ax_incremental_with_lookup` + channel-poll seam) stays
+# here because it consumes `WidgetId` (which has its canonical home in
+# `openapp-geo` re-exported here per the Q41 canonical) + needs to bind
+# into the per-window `Runtime` step-10 surface. AccessKit appears in the
+# `accessibility_publish` module's public surface (`accesskit::NodeId`,
+# `accesskit::TreeUpdate`, `accesskit::ActionRequest`) — this is
+# explicitly authorized by `docs/build/README.md` §"Public API discipline"
+# Allowed public exports list: AccessKit is part of v0.1's public surface.
+# Workspace pin `0.18` (matches `accesskit_macos = "0.18"`).
+accesskit        = { workspace = true }
+
+# P4.4 — canonical home of the accessibility-node vocabulary
+# (`AxRole`/`AxState`/`AccessibilityNode`) AND the `accesskit::Node`
+# translator (`ax_node_to_accesskit`). `openapp-widget` re-exports the
+# vocabulary via `crate::accessibility` for back-compat per the AMEND
+# block + Phase 3.5 D2 additive-API discipline; the `accessibility_publish`
+# module also consumes the translator directly via
+# `openapp_a11y::ax_node_to_accesskit` from the
+# `publish_ax_incremental_with_lookup` body.
+openapp-a11y     = { workspace = true }
+
+# Layout engine — `pub(crate)` consumer: the connected per-window solve
+# (`src/shadow.rs`). The `taffy::*` types never appear in any public
+# signature on this crate.
+taffy            = { workspace = true }
+stacker          = { workspace = true }
+
+# Async-audit-fix 2026-06-10 (deficiency A2 wiring,
+# docs/openapp-async-deficiency.md): the §13.3 frame-loop drain
+# (`Runtime::tick` calls `openapp_async::try_drain_main_thread_queue()` at
+# the top of each frame, the same slot as the §12.8 widget-drop drain), the
+# `WidgetApp::about_to_wait` pending-work wake probe, and the
+# `install_async_spawner` seam that wires the platform's event-loop waker
+# (`openapp_platform::wake_event_loop`) into
+# `openapp_async::install_spawner_with_waker`. Layer-legal per ARCH §2
+# (downward edge: openapp-async is the Layer-3 near-leaf; this crate sits
+# above it). `default-features = false`: this crate consumes only the
+# queue/drain/install surface — the tokio/smol reference-spawner selection
+# belongs to the umbrella's `async-tokio`/`async-smol` feature forwards,
+# never here.
+openapp-async    = { workspace = true, default-features = false }
+
+# P4.1b — `PowerService` trait + `PowerState` enum consumed by
+# `Runtime::install_power_service` (Sub-deliverable C). The power-
+# notification pause path is the second axis of the animation pause
+# contract per `docs/ARCHITECTURE.md` §12.4 lines 4715-4721; pause-on-
+# Occluded is the first axis (Phase 3 shipped at
+# `crates/openapp-widget/src/runtime.rs:755`). This dep is a NORMAL
+# (non-dev) dep because the subscription path lives in production
+# `Runtime` code, not in tests.
+openapp-platform-services = { workspace = true }
+
+# P4.4-fix1 — diagnostic logging for the `AdapterHandle::macos_from_ns_view`
+# version-split warning + the macOS production-fallback path. `log`
+# crate is the workspace's standard diagnostic seam (used by
+# `openapp-platform`'s event loop + softbuffer surface paths).
+log = { workspace = true }
+
+# P4.11.1.2 (Entry 18c) — the real macOS outbound `accesskit_macos::Adapter`
+# wired by `AdapterHandle::macos_from_ns_view`. macOS-only target dep so
+# non-macOS builds never pull the AppKit/NSView graph. Workspace pin
+# `0.24` (P4.11.1.1) — its internal `accesskit = 0.23` matches this
+# crate's `accesskit = "0.23"` workspace pin, so the `TreeUpdate` /
+# `ActionRequest` boundary types are identical (the version split the
+# P4.4-fix1 deferral cited is closed). All `accesskit_macos::` references
+# stay fully qualified (no `use`) per `foreign_type_discipline`.
+[target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = { workspace = true }
+# smoke-round-5 — NSAccessibilityPostNotification(LayoutChanged) on the
+# subclassed NSView after a scroll re-emits frames (the AppKit scroll-view
+# idiom; accesskit_macos posts no geometry notifications itself).
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true, features = ["NSAccessibility", "NSAccessibilityConstants"] }
+
+# Windows-port Wave 2 (plat-01): the Windows a11y outbound backend
+# (`accesskit_windows::Adapter`, consumed by plat-02) and the Win32 bindings
+# its HWND/UIA activation needs. Symmetric to the macOS table above; absent
+# from the macOS/Linux graph.
+[target.'cfg(windows)'.dependencies]
+accesskit_windows = { workspace = true }
+windows          = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+accesskit_unix = { workspace = true }
+accesskit_atspi_common = { workspace = true }
+
+[features]
+# Private framework command bridge; no application EditorSession surface.
+__runtime-internal = []
+# Native Skia present path (wasm compile-parity, 2026-07-20): the workspace
+# spec for openapp-platform is `default-features = false`, so this crate's
+# default-on `skia` feature is what keeps the softbuffer/Skia redraw arm (and
+# platform-services' native default) in every native consumer's graph. A
+# wasm32 build takes `--no-default-features` (skia-safe has no wasm build —
+# WEB_PORT.md §3.3).
+default = ["skia"]
+skia    = ["openapp-platform/skia", "openapp-platform-services/skia"]
+
+# Test-support shim per Q18 / Phase 1 INDEX "Sanctioned escape hatches".
+# Exposes crate-internal accessors to integration tests in
+# `crates/openapp-widget/tests/` and downstream test crates, which cannot
+# reach `pub(crate)` items from across the crate boundary. Per Q18,
+# foreign types in `pub` signatures of `#[cfg(any(test, feature =
+# "__test-support"))]` items are exempt from the public-API foreign-type
+# discipline.
+#
+# P1.13 adds: `WidgetApp::install_for_test_support` (route
+# `WindowHandle::open` through a synthetic dispatcher without booting
+# winit). The transitive `openapp-platform/__test-support` activation
+# exposes `install_window_open_dispatcher_for_test_support` /
+# `clear_window_open_dispatcher_for_test_support` /
+# `empty_window_handle_for_test_support` from `openapp_platform::window`.
+#
+# Currently exposed (additive across Phase 1 cards):
+# - P1.4: `pub(crate) fn hit_test` + sidecar `WidgetBounds` map
+# - P1.5: `pub(crate) fn dispatch` (3-phase capture/target/bubble)
+# - P1.6: `FocusManager::rebuild_tab_ring` + `drain_focus_events`
+# - P1.13: `WidgetApp::install_for_test_support` (multi-window dispatcher)
+# - P3.5-fix1: `animation::set_reduce_motion_for_test` (SA75 / AP#7) —
+#   propagates `openapp-style/__test-support` to reach
+#   `__test_support_reset` for the inter-test signal-cache clear so
+#   stale Signal handles from prior `SignalScope` drops do not leak.
+__test-support = [
+    "openapp-geo/__test-support",  # api-h3 lane P (A35): the fixture id door
+    "openapp-trace/__test-support",
+    "openapp-platform/__test-support",
+    "openapp-style/__test-support",
+    # phase5.3 p5-3-05: reach the `SignalRuntime` reactive-CELL count accessors
+    # (`signal_count`/`derived_count`/`effect_count`/…, p5-3-01) — they are
+    # `cfg(any(test, feature = "__test-support"))` on `openapp-signals`. The SA32
+    # no-leak harness (B1) reads them, and the `RebuildProbe` re-exported from
+    # this crate's root under `__test-support` lives behind the same gate.
+    "openapp-signals/__test-support",
+    # Heat 2 / U6-1 c: the user-zone pin (`openapp_civil::user_zone_for_test`)
+    # rides this crate's __test-support, so its feature world is this one's.
+    "openapp-civil/__test-support",
+]
+
+# du-01 — the DevTools inspection bridge (`crate::devtools_bridge`). Gates the
+# request-queue + snapshot-cell module AND the `WidgetApp` per-frame
+# drain/apply/publish wiring + the runtime gate-lifts it drives. Enabled by
+# `openapp-devtools/widget-body`; a release build without DevTools compiles
+# none of it and is byte-identical (ARCH §15.9). Kept separate from
+# `__test-support` so the harness `App` hooks stay test-support-gated while
+# DevTools reaches the same runtime internals through this bridge.
+#
+# w5-95: frame reports need only production drain accounting. Activating
+# DevTools never exposes the signals __test-support API.
+devtools-bridge = ["openapp-signals/frame-diagnostics"]
+
+# P3.10 asset/theme hot-reload. Forwards `openapp-style/hot-reload` so the
+# style + asset watch pipeline (`theme_from_path` / `watched_font` /
+# `watched_image` + `pump_pending_reloads`) is available, and gates the
+# per-frame `openapp_style::pump_pending_reloads()` drain in
+# `WidgetApp::about_to_wait`. Off by default so builds that don't use
+# hot-reload pull neither the drain nor `notify` / `notify-debouncer-full`.
+hot-reload = ["openapp-style/hot-reload", "openapp-async/hot-reload"]
+# Hot reload tier 3: every window body runs through `subsecond` and the patch
+# client connects under `dx serve --hot-patch`. Development only: a release
+# build with it on is a compile error (`openapp_async::hot_patch`). Off by default.
+hot-patch = ["hot-reload", "openapp-async/hot-patch", "dep:subsecond"]
+
+[dev-dependencies]
+openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
+# w7-08a: budget witnesses consume the one audit/root implementation.
+xtask = { path = "../../xtask" }
+toml = { workspace = true }
+# w6-06b7: canonical widget fixture installation (development only).
+openapp-widgets-testkit = { workspace = true }
+syn = { workspace = true }
+proc-macro2 = { workspace = true }
+openapp-test-worker = { workspace = true }
+# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
+openapp-scene = { path = "../openapp-scene", default-features = false, features = ["default", "skia"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
+openapp-i18n = { path = "../openapp-i18n", features = ["bidi", "default", "hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# P4.7 — `trybuild` for the compile-fail UI test that pins the
+# `DragSource<T>` / `DropTarget<T>` typed-pair gate (PLAN §8.5 #15
+# compile-fail half). Per Phase 4 INDEX § D7 BINDING: the trybuild
+# compile-fail IS the structural witness for D7 (no separate AP#15
+# diagnostic-foundation file needed). Establishes the pattern for
+# future Phase 4 compile-fail UI tests (P4.8 menu shape, etc.). MIT-
+# licensed; pure-Rust. Workspace MSRV 1.86 is satisfied (trybuild 1.0+
+# requires 1.65+).
+trybuild         = "1"
+
+# P1.4 introduces the proptest harness `tests/hit_test_proptest.rs` that
+# exercises the hit-test entry point against a tile-grid generator. (Q25
+# pin context — proptest was workspace-pinned `=1.6.0` under the old 1.82
+# floor; that pin was LIFTED at MSRV 1.86 (p5rt-03) and now floats to latest
+# 1.x.) Dev-only; does not propagate to downstream crates.
+proptest         = { workspace = true }
+
+# P2.6: §8.3 #7 + #8 IME dispatcher integration tests in
+# `tests/p2_6_ime_dispatcher.rs` exercise the production
+# dispatcher arm against P2.5's real `Caret` +
+# `TextModelRegistryImpl` and P2.2's `String` `TextModel`
+# reference impl. Dev-dep only — does NOT create a build-time
+# cycle (`openapp-text` already depends on `openapp-widget`;
+# dev-dependencies are NOT transitive when `openapp-widget` is
+# pulled as a regular dep by another crate, so the cargo-build
+# graph stays acyclic). The inline `runtime::tests::*` IME tests
+# use a stub `InMemoryRegistry` so they never link
+# `openapp-text` at all.
+# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
+openapp-text     = { path = "../openapp-text", default-features = false, features = ["default", "skia", "spellcheck", "__test-support"] }
+
+# Doctest linkage — the `reactive.rs` doc examples (dynamic/for_each/
+# crossfade/suspend/loadable/popup_when/persisted_signal/Resource) are
+# written against the public `use openapp::prelude::*` surface adopters
+# actually see. rustdoc compiles doctests against this crate's
+# dev-dependencies, so the umbrella must be linkable here. Dev-dep only —
+# the umbrella→widget regular-dep edge plus this widget→umbrella dev-dep
+# edge stays acyclic (dev-dependencies are NOT transitive; same shape as
+# the openapp-text dev-dep above).
+
+# SA21 (P2.6.1): the `tests/p2_6_fix1_ime_callback_wiring.rs`
+# integration test imports `TestSubscriber` to assert the
+# step-5a IME publisher emits the canonical
+# `ime::set_cursor_area` named trace event with non-default
+# coordinates after a real paint pass driven through
+# `WidgetApp::draw`. The `testing` feature on `openapp-trace`
+# is the canonical gate for `TestSubscriber` /
+# `OwnedFieldValue` / `TraceKind` test-only types per Q26
+# (testing-feature gate).
+openapp-trace    = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }
+
+# Re-enable the `__test-support` feature in this crate's tests so the
+# integration test in `tests/hit_test_proptest.rs` can reach the
+# crate-internal `hit_test` entry point via `openapp_widget::test_support`.
+# P1.13 also activates `openapp-platform/__test-support` transitively for
+# `tests/multi_window_handle_open.rs`.
+# `version = "0.2.5"` matches the workspace pin and the crate's own
+# `[package].version`. Without an explicit version, `cargo deny`'s
+# `wildcards = "deny"` (set in the workspace `deny.toml`) treats this
+# self-loop dev-dep as a wildcard and fails the workspace ban check
+# whenever a non-self consumer (e.g., the workspace-root test package
+# that hosts `tests/phase1_multi_window.rs`) also pulls `openapp-widget`
+# transitively. Pinning the version is the minimal-blast-radius fix
+# (mirrors `docs/build/impl/p1-13-fix1-window-open-production.md`
+# Decision §7's precedent for pre-existing-defect cleanup).
+# No version on this self dev-dependency: a versioned self edge cannot be packaged (gate arm g).
+openapp-widget   = { path = ".", features = ["default", "hot-reload", "skia", "__test-support"] }
+
+# P1.8.7 seam tests dev-deps. Per SA33 atomic foldback, the seam
+# tests in `tests/seam_*.rs` (this card) need cross-crate access to
+# the production widget surface (`column`, `text`, `button`,
+# `text_field`), the layout primitives (`lay_out_flex`, `FlexParams`),
+# the theme types (`ButtonTheme`, `TextFieldTheme`), and the
+# canonical recording painter (`MockPainter` promoted to
+# `openapp-paint::test_support::mock`). Dev-dep only; the build graph
+# stays acyclic because `openapp-widgets` already depends on
+# `openapp-widget`, and `[dev-dependencies]` are NOT transitive.
+# P4.7c B1 — the cross-window shared-model wake-isolation witness
+# (`tests/seam_b1_shared_model_wakes_all_rendering_windows.rs`) mounts a
+# SHARED (`Clone`) `ListModel` (built over a `Notifier<ListChange>` change
+# channel) into a `VirtualList` in TWO windows and fires a `ListChange`,
+# asserting BOTH windows' production `window_needs_redraw` wake. This entry
+# adds the `__test-support` feature for tests only; the normal dependency
+# (w5-170, `[dependencies]` above) carries no feature.
+openapp-model    = { workspace = true, features = ["__test-support"] }
+# P3.7b — `__test-support` reaches `__test_support_reset` so
+# `tests/seam_widget_consumer_adoption.rs` can clear the stale
+# `AccessibilityPreferences::system_signal` cache between tests
+# (the signal is process-thread-local and the singleton worker
+# accumulates state across tests; without reset, an older test's
+# Signal handle survives a SignalScope drop and the next .set()
+# panics with "invalid SlotMap key").
+openapp-style    = { path = "../openapp-style", features = ["hot-reload", "__test-support"] }
+openapp-paint    = { workspace = true, features = ["skia", "__test-support", "pdf"] }
+openapp-layout   = { path = "../openapp-layout", features = ["__test-support"] }
+
+# P1.10.14 / SA67: cross-window seam M3 (clipboard process-global last-
+# write-wins) needs `clipboard::with_mock_backend` reachable from the
+# integration-test crate. Enabling `__test-mock-os` on the dev-dep
+# openapp-platform exposes the public `clipboard::with_mock_backend`
+# entry point. Mirrors `crates/openapp-widgets/Cargo.toml` line 87 (the
+# canonical workspace precedent — text_field_default_menu.rs uses the
+# same flag for the same purpose).
+openapp-platform = { path = "../openapp-platform", default-features = false, features = ["default", "skia", "__test-mock-os", "__test-support"] }
+
+# P1.10.14 / SA67 M4: per-window paint-cache scope (symbolic-orchestrator
+# path b — mirrors `tests/p2_1_paint_cache_per_window_scope.rs`). The
+# test constructs two `SkiaPainter`s outside the orchestrator via
+# `openapp_paint::test_support::build_test_painter_with_cache_config`,
+# which leaks `skia_safe::Surface` in its signature (the Q18
+# __test-support exemption per `openapp-paint/src/test_support/mod.rs:46`).
+# Dev-dep only — production widget code never sees skia-safe directly.
+skia-safe        = { workspace = true }
+
+# P3.3.11b — `seam_d11_l3_widget_arena_budget` samples process RSS via
+# `sysinfo::Process::memory()` to assert the Phase 3.3 D11 × L3
+# resource-bound budget against the `BudgetTracker::assert_within` API
+# (P3.3.11a foundation). Same dep + same usage shape as
+# `tests/seam_resource_widget_tree_rss.rs` (workspace-root seam test).
+# Dev-dep only; does NOT propagate to the production tree.
+sysinfo          = { workspace = true }
+
+# P4.1b-diag — the AP#15 RED-on-disk diagnostic
+# (`tests/seam_p4_1b_power_notification_pause_regardless_of_occluded.rs`)
+# constructs `MockPowerService` from `openapp-platform-services` to
+# pin the *named* mechanism (power-notification pause independent of
+# `WindowEvent::Occluded`) per `docs/ARCHITECTURE.md` §12.4 lines
+# 4715-4721 + `docs/build/phase4/INDEX.md` § D2. The `__test-support`
+# feature activates `MockPowerService`'s skeleton (`todo!()` bodies
+# at the P4.1b-diag stage; replaced by the P4.1b main maker per
+# Sub-deliverable A of `docs/build/phase4/p4-1b-power-notification-pause.md`).
+# Dev-dep only; production widget code never depends on
+# `openapp-platform-services` until Sub-deliverable C of the main
+# maker wires `Runtime::power_service_subscription`.
+openapp-platform-services = { path = "../openapp-platform-services", default-features = false, features = ["serde", "default", "fs-watch", "skia", "__test-support"] }
+
+# P4.26a — `tests/seam_runtime_polls_devtools_hotkey.rs` consumes the
+# `openapp_devtools::test_support::install_hotkey_poll_probe` /
+# `PollProbe` surface to assert `Runtime::tick` polls
+# `take_hotkey_request` once per frame (Sub-deliverable C — Test 3).
+# Dev-dep only; production widget code never reaches into the
+# DevTools crate. NO features activated here — the seam test
+# `#![cfg(feature = "devtools-test-support")]` gates on the widget's
+# `devtools-test-support` feature which activates
+# `openapp-devtools/__test-support` + `openapp-devtools/devtools`
+# together. Under `cargo test --workspace` (no feature flag),
+# `devtools-test-support` is OFF, the seam test is `#[cfg]`-elided,
+# AND `openapp-devtools/devtools` stays OFF — preserving the workspace
+# default-features GREEN bar (Acceptance criterion #3).
+#
+# **P4.27a (2026-05-19):** The widget runtime's `about_to_wait` now
+# calls `openapp_platform::poll_devtools_hotkey()` unconditionally; the
+# platform-side callback registry handles the production path. For the
+# seam test specifically, `openapp_devtools::test_support::install_hotkey_poll_probe`
+# installs a counter-bumping callback in the platform slot so the
+# probe counts the per-frame polls. No direct openapp-devtools dep is
+# needed in openapp-widget's production code — the cycle is avoided.
+
+# SA72 E2E live-a11y witness (`tests/seam_a11y_live_prefs_end_to_end.rs`,
+# `harness = false` — needs the real process main thread for the signal
+# first-touch pin + the platform observer's inline main-thread delivery
+# arm): `objc2-foundation` writes the real
+# `AppleAccessibilityFontSizeScale` NSUserDefaults key the production
+# observer watches; `fs2` is the cross-BINARY advisory lock serializing
+# against the openapp-platform witness binaries that mutate the same
+# key (the d10-L7 idiom). Dev-dep + macOS-only; never reaches
+# production builds.
+fs2 = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-foundation = { workspace = true, features = ["NSUserDefaults", "NSString", "NSGeometry"] }
+# Unsafe tests T4: `tests/native_window_macos.rs` reads the live window's
+# AppKit / CoreAnimation state back with raw `msg_send!`.
+objc2 = { workspace = true }
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+openapp-platform = { workspace = true, features = ["gpu-metal"] }
+
+# Unsafe tests T4: real AppKit windows on the process MAIN thread, which
+# libtest never gives a `#[test]` — a harness-less target whose `main()` speaks
+# nextest's `--list` protocol (the devtools `native_lifecycle` pattern). It
+# opens OS windows and warps the cursor, so the dev loop's default-filter
+# excludes it and scripts/legs.toml's native-lifecycle leg runs it.
+[[test]]
+name = "native_window_macos"
+harness = false
+
+[lints]
+workspace = true
+
+# Windows-port plat-16a (ruling R13, 2026-09-15): the Windows twin of the macOS
+# `gpu-metal` table above. `gpu-vulkan` forwards the Graphite compositor on Vulkan, and
+# cargo cannot cfg-gate a FEATURE, so the activation lives in this Windows
+# table: on Windows every `-p X` test world asks for the same GPU feature set as
+# `--workspace` (scripts/check_feature_drift.py --target x86_64-pc-windows-msvc
+# stays green); on macOS the table is never read.
+[target.'cfg(windows)'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-vulkan"] }
+
+# Phase 8: Linux composites through Skia Graphite on the wgpu compositor
+# (Vulkan underneath); no platform builds Skia with Ganesh.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-platform = { workspace = true, features = ["gpu-graphite"] }

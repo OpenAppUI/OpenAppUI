@@ -1,0 +1,449 @@
+{
+  "authority": "installer",
+  "status": "source identity coordination inventory; deployment and native acceptance unrun",
+  "SxS_identity_is_not_Shell_AUMID": true,
+  "applications": [
+    {
+      "directory": "app-world-async",
+      "package": "app-world-async",
+      "binary": "app-world-async.exe",
+      "assembly_identity": "OpenApp.Examples.app-world-async",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.app-world-async",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.app-world-async"
+      ],
+      "runtime_AUMID_assignment_implemented": false,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "headless_thread_local_only"
+    },
+    {
+      "directory": "app-world-hot-reload",
+      "package": "app-world-hot-reload",
+      "binary": "app-world-hot-reload.exe",
+      "assembly_identity": "OpenApp.Examples.app-world-hot-reload",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.app-world-hot-reload",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.app-world-hot-reload"
+      ],
+      "runtime_AUMID_assignment_implemented": false,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "headless_thread_local_only"
+    },
+    {
+      "directory": "cadence",
+      "package": "cadence",
+      "binary": "cadence.exe",
+      "assembly_identity": "OpenApp.Examples.cadence",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.cadence",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.cadence"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "code-editor",
+      "package": "code-editor",
+      "binary": "code-editor.exe",
+      "assembly_identity": "OpenApp.Examples.code-editor",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.code-editor",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.code-editor"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "counter",
+      "package": "counter",
+      "binary": "counter.exe",
+      "assembly_identity": "OpenApp.Examples.counter",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.counter",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.counter"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "crossfade-demo",
+      "package": "crossfade-demo",
+      "binary": "crossfade-demo.exe",
+      "assembly_identity": "OpenApp.Examples.crossfade-demo",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.crossfade-demo",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.crossfade-demo"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "disk-treemap",
+      "package": "disk-treemap",
+      "binary": "disk-treemap.exe",
+      "assembly_identity": "OpenApp.Examples.disk-treemap",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.disk-treemap",
+      "existing_runtime_app_id_literals": [],
+      "runtime_AUMID_assignment_implemented": false,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": true,
+      "runtime_assignment_scope": "unsupported_windows"
+    },
+    {
+      "directory": "doc-editor",
+      "package": "doc-editor",
+      "binary": "doc-editor.exe",
+      "assembly_identity": "OpenApp.Examples.doc-editor",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.doc-editor",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.doc-editor"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "drag-drop-smoke",
+      "package": "drag-drop-smoke",
+      "binary": "drag-drop-smoke.exe",
+      "assembly_identity": "OpenApp.Examples.drag-drop-smoke",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.drag-drop-smoke",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.drag-drop-smoke"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "file-explorer",
+      "package": "file-explorer",
+      "binary": "file-explorer.exe",
+      "assembly_identity": "OpenApp.Examples.file-explorer",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.file-explorer",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.file-explorer"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "hello-window",
+      "package": "hello-window",
+      "binary": "hello-window.exe",
+      "assembly_identity": "OpenApp.Examples.hello-window",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.hello-window",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.hello-window"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "image-gallery",
+      "package": "image-gallery",
+      "binary": "image-gallery.exe",
+      "assembly_identity": "OpenApp.Examples.image-gallery",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.image-gallery",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.image-gallery"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "multi-window-counter",
+      "package": "multi-window-counter",
+      "binary": "multi-window-counter.exe",
+      "assembly_identity": "OpenApp.Examples.multi-window-counter",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.multi-window-counter",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.multi-window-counter"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "palette-demo",
+      "package": "palette-demo",
+      "binary": "palette-demo.exe",
+      "assembly_identity": "OpenApp.Examples.palette-demo",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.palette-demo",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.palette-demo"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "popup-smoke",
+      "package": "popup-smoke",
+      "binary": "popup-smoke.exe",
+      "assembly_identity": "OpenApp.Examples.popup-smoke",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.popup-smoke",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.popup-smoke"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "reorder-sidebar",
+      "package": "reorder-sidebar",
+      "binary": "reorder-sidebar.exe",
+      "assembly_identity": "OpenApp.Examples.reorder-sidebar",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.reorder-sidebar",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.reorder-sidebar"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "scene-editor",
+      "package": "scene-editor",
+      "binary": "scene-editor.exe",
+      "assembly_identity": "OpenApp.Examples.scene-editor",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.scene-editor",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.scene-editor"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "scroll-demo",
+      "package": "scroll-demo",
+      "binary": "scroll-demo.exe",
+      "assembly_identity": "OpenApp.Examples.scroll-demo",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.scroll-demo",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.scroll-demo"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "settings-panel",
+      "package": "settings-panel",
+      "binary": "settings-panel.exe",
+      "assembly_identity": "OpenApp.Examples.settings-panel",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.settings-panel",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.settings-panel"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "sheet-demo",
+      "package": "sheet-demo",
+      "binary": "sheet-demo.exe",
+      "assembly_identity": "OpenApp.Examples.sheet-demo",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.sheet-demo",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.sheet-demo"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "sonata",
+      "package": "sonata",
+      "binary": "sonata.exe",
+      "assembly_identity": "OpenApp.Examples.sonata",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.sonata",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.sonata"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "status-item",
+      "package": "status-item-example",
+      "binary": "status-item-example.exe",
+      "assembly_identity": "OpenApp.Examples.status-item-example",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "com.openapp.Counter",
+      "existing_runtime_app_id_literals": [
+        "com.openapp.Counter"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "statusbar-demo",
+      "package": "statusbar-demo",
+      "binary": "statusbar-demo.exe",
+      "assembly_identity": "OpenApp.Examples.statusbar-demo",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.statusbar-demo",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.statusbar-demo"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "support-desk",
+      "package": "support-desk",
+      "binary": "support-desk.exe",
+      "assembly_identity": "OpenApp.Examples.support-desk",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.support-desk",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.support-desk"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "table-size-picker",
+      "package": "table-size-picker",
+      "binary": "table-size-picker.exe",
+      "assembly_identity": "OpenApp.Examples.table-size-picker",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.table-size-picker",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.table-size-picker"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "text-playground",
+      "package": "text-playground",
+      "binary": "text-playground.exe",
+      "assembly_identity": "OpenApp.Examples.text-playground",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.text-playground",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.text-playground"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "todo",
+      "package": "todo",
+      "binary": "todo.exe",
+      "assembly_identity": "OpenApp.Examples.todo",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "com.openapp.todo",
+      "existing_runtime_app_id_literals": [
+        "com.openapp.todo"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "typography-playground",
+      "package": "typography-playground",
+      "binary": "typography-playground.exe",
+      "assembly_identity": "OpenApp.Examples.typography-playground",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.typography-playground",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.typography-playground"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    },
+    {
+      "directory": "widget-showcase",
+      "package": "widget-showcase",
+      "binary": "widget-showcase.exe",
+      "assembly_identity": "OpenApp.Examples.widget-showcase",
+      "manifest_version": "0.2.5.0",
+      "proposed_installer_AUMID": "OpenApp.Examples.widget-showcase",
+      "existing_runtime_app_id_literals": [
+        "OpenApp.Examples.widget-showcase"
+      ],
+      "runtime_AUMID_assignment_implemented": true,
+      "shortcut_creation_implemented": false,
+      "consumer_identity_coordination_required": false,
+      "runtime_assignment_scope": "native_gui_bootstrap_source"
+    }
+  ],
+  "runtime_AUMID_assignment_implemented_semantics": "Source implementation only: the default Windows GUI entry supplies the matching ID to the native bootstrap setter; this is not effective process/query/toast acceptance.",
+  "existing_runtime_app_id_literals_semantics": "Literal for the default Windows consumer route; headless/test-only/unsupported scope is explicit in runtime_assignment_scope. Alternate and non-Windows binaries are excluded.",
+  "shortcut_creation_implemented_semantics": "Runtime create-if-missing implementation, absent by design under installer ownership; installer XML authoring exists but installed shortcut acceptance remains UNRUN.",
+  "installer_shortcut_authoring_implemented": true,
+  "native_acceptance": {
+    "effective_runtime_AUMID_query": "UNRUN",
+    "installed_shortcut": "UNRUN",
+    "foreground_toast": "UNRUN"
+  }
+}

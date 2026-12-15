@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ec3ea943eacb1901b900c30cb28cb07f21bf01d7c540d21715057827b7c3be84 # shrinks to node = AccessibilityNode { role: Checkbox, name: None, value: None, state: AxState { focused: false, selected: false, checked: None, disabled: false, expanded: None, is_modal: false, live_region: None, numeric: None } }
+cc b04622690a59ae99a7e7e5ef77f6981a445a60b6be8345ce0b6903eb61a74b12 # shrinks to node = AccessibilityNode { role: Dialog, name: None, value: None, state: AxState { focused: false, selected: false, checked: None, disabled: false, expanded: None, is_modal: false, live_region: None, numeric: None } }
+cc 1f54ef3efb3a9a073cd81c2c7b033f6710fb93f6a3342d81a57be70addf9e3a5 # shrinks to node = AccessibilityNode { role: Button, name: None, value: Some(""), state: AxState { focused: false, selected: false, checked: None, disabled: false, expanded: None, is_modal: false, live_region: None, numeric: None } }

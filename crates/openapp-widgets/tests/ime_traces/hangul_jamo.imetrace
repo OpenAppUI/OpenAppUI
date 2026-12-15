@@ -1,0 +1,14 @@
+# openapp-ime-trace v1
+# SYNTHETIC seed fixture (2026-07-22) — models macOS 2-Set Korean: jamo
+# keystrokes REPLACE the single-syllable preedit as the syllable assembles
+# (ㅎ→하→한), and starting the NEXT syllable commits the finished one while
+# a new one-char preedit opens in the same event pair. The final syllable
+# commits on Return.
+preedit "ㅎ" 3 3
+preedit "하" 3 3
+preedit "한" 3 3
+commit "한"
+preedit "ㄱ" 3 3
+preedit "그" 3 3
+preedit "글" 3 3
+commit "글"

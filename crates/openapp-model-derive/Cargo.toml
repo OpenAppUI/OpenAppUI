@@ -1,0 +1,31 @@
+[package]
+name          = "openapp-model-derive"
+description = "`#[derive(ModelRow)]`, the table-row derive for openapp-model. Internal to OpenApp; depend on `openapp`."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+# Literal versions per CRATES.md Crate 17 (:2817-2825) + card p5m-21 DD-D: the
+# sub-crate is a leaf tool crate that the workspace dep table does NOT pin (no
+# `quote =` workspace line; `syn`/`proc-macro2` ARE workspace-pinned but with the
+# `visit` feature this crate does not need). Keeping these manifest-local leaves
+# the workspace dep table untouched. The `full` feature gives `syn` the
+# field/type parsing this derive needs (it parses `DeriveInput` named fields only
+# — no AST visitor, so `visit` is omitted).
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
+# `proc-macro-crate` (3.x — already in the workspace lock via num_enum_derive):
+# resolves the crate root of the emitted path so the macro is usable from an
+# umbrella-only consumer (falls back to `::openapp::__macro_support::*`) while a
+# direct dependent still expands to the bare crate path (audit 2026-09 A5-09).
+proc-macro-crate = "3"
+
+[lints]
+workspace = true

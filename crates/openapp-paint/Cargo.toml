@@ -1,0 +1,264 @@
+[package]
+name          = "openapp-paint"
+description = "The OpenApp paint abstraction, paragraph commands and the Skia raster and GPU backends. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+# Opt-in compositor and feasibility examples. Native interop uses this exact
+# wgpu version's own `hal` export; platform defaults remain independent.
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "metal", "vulkan", "wgsl"], optional = true }
+pollster = { version = "0.4", optional = true }
+winit = { workspace = true, optional = true }
+# The test-reset declaration is std-only (`openapp_trace::__test_reset`); the
+# publish=false test worker adapts it as a dev-dependency (audit A1).
+openapp-env = { workspace = true }
+# Phase 0 abstract trait + base types. Skia-specific implementation (the
+# `SkiaPainter` raster backend) lives behind the `skia` feature flag.
+openapp-geo = { workspace = true }
+# `lru` (workspace security floor) — bounded LRU backing P2.1's `PaintCache` (ARCH §7.3
+# "Paint cache"). MIT-licensed; pure-Rust. Unconditional (NOT feature-
+# gated): `PaintCacheConfig` lives on the abstract trait surface and the
+# cache machinery is consumed by `SkiaPainter` under `skia` plus by the
+# §8.3 ship-gate tests under default features.
+lru         = { workspace = true }
+# Skia-safe: optional. Activated by `skia`. P0.10's `SkiaPainter` consumes the
+# raster surface, font cache, and paragraph types from this dep.
+skia-safe   = { workspace = true, optional = true }
+ttf-parser = { workspace = true, optional = true }
+# softbuffer: optional. Activated by `skia` because `SkiaPainter::end_frame`
+# swizzles Skia raster pixels into a `softbuffer::Buffer<'_>`. The buffer is
+# owned by `openapp-platform`'s window machinery; `SkiaPainter` consumes it
+# for the duration of one frame (softbuffer's `Buffer::present(self)` takes
+# the buffer by value, so `SkiaPainter::begin_frame` moves the buffer in
+# rather than borrowing it).
+softbuffer  = { workspace = true, optional = true }
+# raw-window-handle 0.6: softbuffer 0.4's `HasDisplayHandle` /
+# `HasWindowHandle` traits are private re-exports; we depend on the
+# canonical raw-window-handle 0.6 path directly. Pinned in Cargo.lock as a
+# transitive of softbuffer/winit.
+raw-window-handle = { version = "0.6", optional = true }
+# `png`: pure-Rust, zero-`unsafe` PNG codec used by the golden-image test
+# harness (P0.12). Optional and gated behind `__test-support` so production
+# builds (default + `skia`) do not pull it in. Phase-0 in-crate tests pull
+# `png` via `[dev-dependencies]` below.
+png = { version = "0.17", optional = true }
+# P3.7.3 — `.regions.toml` companion-file parser for the ROI tolerance-
+# band golden harness (`test_support::region_diff`). Optional + gated
+# behind `__test-support` (the same gate that scopes the `golden` harness)
+# so production builds (default + `skia`) do not pull `toml` or `serde`
+# into `openapp-paint`'s dep graph. Verified via `cargo tree -p
+# openapp-paint --no-default-features | grep -E "^toml " == empty`
+# (the post-promotion AC #4 gate in the P3.7.3 spec).
+toml = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+# P4.5 diagnostic-foundation: `url::Url` is the canonical type carried in
+# the `ImageSource::Url` variant per `docs/WIDGETS.md` §20 + PLAN §7.1
+# #15. Pinned via the workspace `[workspace.dependencies] url = "=2.5.4"`
+# entry. Unconditional (NOT feature-gated): `ImageSource` lives on the
+# public surface unconditionally so every backend (skia + future
+# alternatives) consumes the same source enum. The skeleton bodies are
+# `todo!()` in this card; the P4.5 main maker fills in the decode paths.
+url = { workspace = true }
+# `openapp_trace::{span_enter!,span_exit!}` instrument the compositor's frame
+# (`present::pass`, `paint::rounded_shape`, ...). NON-OPTIONAL + default features
+# (= `instrumentation`), mirroring `openapp-widget` / `openapp-platform` — the
+# emit macros expand to the is_active() runtime-check path (zero steady-state
+# cost when no subscriber is installed).
+openapp-trace = { workspace = true }
+# `log::warn!` for the one-shot Url-variant sync-fallback notice in
+# `ImageSource::decode`: a direct, synchronous `decode()` of a `Url` source
+# emits it once to point the caller at the `openapp-widgets` URL image
+# loader (the async fetch-and-decode path). Same facade `openapp-widgets`
+# already pulls; workspace-pinned. Unconditional (NOT feature-gated): the
+# warn emit is part of the documented Url-variant sync-fallback contract.
+log = { workspace = true }
+# Transitive of url (url → idna → idna_adapter). At `idna_adapter >=1.2.0`
+# the crate requires `edition2024` (Rust 1.85+); it was co-pinned `=1.1.0`
+# for the old 1.82 floor. That dodge-pin was LIFTED at MSRV 1.86 (p5rt-03):
+# the floor now satisfies the edition2024 transitive, so it floats to latest
+# 1.x. See `Cargo.toml` workspace.dependencies entry for the canonical
+# rationale. Declared as a direct dep here so the workspace pin inherits.
+idna_adapter = { workspace = true }
+# Phase 6.1 C1a (p61-11, DECISIONS §D-DEP) — `usvg` is the ONE user-approved
+# new dependency of the whole phase: the lightweight SVG *parser* that backs the
+# `Icon` resource (`src/icon.rs`). `default-features = false` drops the
+# text/font stack (fontdb / rustybuzz / ttf-parser / unicode-*) — icons rarely
+# embed text — leaving a lean pure-Rust transitive set with NO rasterizer. The
+# parsed `usvg::Tree` is walked and re-emitted as `skia_safe::Path`s through the
+# EXISTING Skia canvas (NO `resvg`, NO `tiny-skia` rasterizer). Non-blocking
+# flag (D-C1 caveat #3): `tiny-skia-path` (geometry-only — `PathBuilder` /
+# points / `PathSegment`, ZERO raster code) is an unavoidable non-optional
+# `usvg` transitive whose geometry we read to rebuild Skia paths; it is NOT the
+# forbidden `resvg`/`tiny-skia` rasterizer. Unconditional (NOT feature-gated):
+# `Icon` lives on the public surface like `ImageSource`; the per-icon render
+# path that touches Skia is itself `#[cfg(feature = "skia")]`.
+usvg = { version = "0.45", default-features = false }
+
+# The wgpu compositor's Objective-C autorelease pool on macOS (`dep:objc2-p0`
+# from `__wgpu-core`). macOS-only, so non-macOS builds never resolve it.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-p0 = { package = "objc2", version = "0.6", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The opt-in compositor harness still needs an explicit Linux window backend.
+winit = { workspace = true, optional = true, features = ["x11", "wayland"] }
+
+[dev-dependencies]
+openapp-geo = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# w7-02b: host-independent coverage tile goldens (unit tests only).
+sha2 = { workspace = true }
+# w7-08a: budget witnesses consume the one audit/root implementation.
+xtask = { path = "../../xtask" }
+openapp-test-worker = { workspace = true }
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# `png` for the `golden_harness` integration test. The harness module
+# lives behind `cfg(any(test, feature = "__test-support"))`; the dev-dep
+# satisfies the `cfg(test)` half. The optional `[dependencies]` entry
+# above wires the `__test-support`-feature half for downstream test crates.
+png = "0.17"
+# P2.1: re-pin this crate's own `__test-support` feature inside the
+# integration-test binaries (`tests/paint_cache_*.rs`). Without the
+# self-ref, the §8.3 ship-gate tests in `tests/*` cannot reach
+# `crate::test_support::build_test_painter_with_cache_config` (which
+# is gated `#[cfg(any(feature = "__test-support", all(test, feature =
+# "skia")))]`). Mirrors the existing `openapp-widgets` /
+# `openapp-widget` / `openapp-layout` self-ref pattern. The cargo-deny
+# allow-wildcard-paths knob covers the `path = "."` form for private
+# (publish = false) workspace members.
+openapp-paint = { path = ".", features = ["default", "skia", "__test-support", "pdf"] }
+# `skia_safe::Surface` for the §8.3 #18 / #19 ship-gate tests' raster
+# surface allocation. Per Q18 the __test-support exemption allows
+# foreign types in test-only call sites; this dev-dep wires the
+# allocation path without leaking onto the production tree.
+skia-safe = { workspace = true }
+
+# P3.3.11b — `seam_d11_l5_paint_cache_budget` samples process RSS via
+# `sysinfo::Process::memory()` to assert the Phase 3.3 D11 × L5
+# resource-bound budget against the `BudgetTracker::assert_within` API
+# (P3.3.11a foundation). Same dep + same usage shape as the workspace-
+# root soak ship-gates. Dev-dep only; does NOT propagate to the
+# production tree.
+sysinfo   = { workspace = true }
+# Phase 4.13 invariant cluster `text-pixel`: the
+# `inv_p413_text_paint_cache_no_collision` proptest (T-INV-CACHE-KEY)
+# exercises the pure `PaintCacheKey` key algebra over randomly-generated
+# rendering-input tuples. (Q25: proptest was `=1.6.0`-pinned under the old
+# 1.82 floor because >= 1.7 needs Rust 1.85+ via the getrandom edition2024
+# transitive; that pin was LIFTED at MSRV 1.86 (p5rt-03) and now floats.) The
+# key invariant is host-independent (no skia / no surface), so this is the
+# only addition needed to land the cache-key collision property here.
+proptest  = { workspace = true }
+
+[features]
+__runtime-internal = []
+__compositor-test-support = ["wgpu-compositor", "__test-support", "__compositor-harness"]
+# Shared diagnostics, kept out of production feature forwarding.
+__compositor-harness = ["__wgpu-core", "dep:winit"]
+__vulkan-test-support = ["wgpu-vulkan", "__test-support", "__compositor-harness"]
+# Linux GPU tests: the Graphite compositor on a real (or lavapipe) Vulkan adapter.
+__graphite-test-support = ["wgpu-graphite", "__test-support", "__compositor-harness"]
+__wgpu-core = ["__runtime-internal", "skia", "graphite", "dep:wgpu", "dep:pollster", "dep:raw-window-handle", "dep:objc2-p0"]
+wgpu-compositor = ["__wgpu-core", "gpu-metal"]
+wgpu-vulkan = ["__wgpu-core", "gpu-vulkan"]
+# Linux (Phase 8): the wgpu compositor on Vulkan, with Skia drawing through Graphite on
+# the compositor's own device, as on macOS and Windows.
+wgpu-graphite = ["__wgpu-core", "graphite"]
+# Phase 0 default — abstract trait + types only, no Skia in the dep tree.
+default = []
+
+# `skia` activates the skia-safe-backed `SkiaPainter` raster backend, plus
+# the Skia-typed storage on `Path`, `Image`, and `LaidOutParagraph`
+# (a paragraph records owned commands, `Paragraph::record`, that the
+# painter replays); downstream crates (e.g. `openapp-platform`) opt in to get real rendering.
+skia = ["dep:skia-safe", "dep:ttf-parser", "dep:softbuffer", "dep:raw-window-handle"]
+# Native vector PDF output shares the ordinary Skia Painter implementation.
+pdf = ["skia", "skia-safe/pdf"]
+
+# `__test-support` exposes the golden-image test harness (P0.12) to
+# downstream test crates. It implies `skia` because every harness entry
+# point operates on a `skia_safe::Surface`. Per Q18, items inside the
+# `test_support` module are allowed to leak `skia_safe::*` in their
+# public signatures — they are NOT part of the v0.1 stable user-facing
+# surface; they are an internal affordance for downstream test crates.
+# CI must NOT enable this feature in any production check; the verifier
+# confirms `UPDATE_GOLDENS` is unset across `.github/workflows/`.
+__test-support = ["__runtime-internal", "openapp-trace/__test-support", "dep:png", "dep:toml", "dep:serde"]
+__test-support-native = ["__test-support", "skia"]
+
+# The macOS GPU backend: native windows composite through the wgpu compositor,
+# whose Skia engine is Graphite (`graphite`). No platform builds Skia with Ganesh.
+gpu-metal = ["skia", "graphite"]
+# The compositor draws with Skia Graphite on its own wgpu device, through Skia's Dawn
+# backend that `skia-wgpu` runs on wgpu (rust-skia 0.158, `wgpu-30` = the compositor's wgpu).
+graphite = ["skia", "skia-safe/wgpu-30"]
+# The Windows GPU backend: the wgpu compositor on Vulkan, with Skia drawing through
+# Graphite on the compositor's own device, as on macOS and Linux.
+gpu-vulkan = ["skia", "graphite"]
+
+[lints]
+workspace = true
+
+[[test]]
+name = "compositor_resource_churn"
+path = "tests/native_features/seam___compositor_harness_resource_churn.rs"
+harness = false
+required-features = ["__compositor-harness", "__test-support"]
+
+[[test]]
+name = "p0_metal_interop"
+path = "tests/native_features/seam___p0_metal_interop.rs"
+required-features = ["wgpu-compositor", "__test-support"]
+
+[[example]]
+name = "compositor_reference"
+path = "examples/compositor_reference.rs"
+required-features = ["skia"]
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openapp-paint = { path = ".", features = ["wgpu-compositor"] }
+
+# Match the workspace's native paint feature world in package tests: the shared
+# wgpu compositor with Graphite on Linux and Windows.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-paint = { path = ".", features = ["wgpu-graphite"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+openapp-paint = { path = ".", features = ["wgpu-vulkan"] }
+
+[[example]]
+name = "wgpu_metal_session"
+path = "examples/wgpu_metal_session.rs"
+required-features = ["__compositor-test-support"]
+
+[[example]]
+name = "wgpu_metal_scene"
+path = "examples/wgpu_metal_scene.rs"
+required-features = ["__compositor-test-support"]
+
+[[example]]
+name = "wgpu_metal_matrix"
+path = "examples/wgpu_metal_matrix.rs"
+required-features = ["__compositor-test-support"]
+
+[[example]]
+name = "wgpu_vulkan_matrix"
+path = "examples/wgpu_vulkan_matrix.rs"
+required-features = ["__vulkan-test-support"]
+
+[[example]]
+name = "wgpu_vulkan_session"
+path = "examples/wgpu_vulkan_session.rs"
+required-features = ["__vulkan-test-support"]

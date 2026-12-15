@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: William Selna <wselna@icloud.com>
+Date: Thu, 3 Dec 2026 23:41:45 +0100
+Subject: [PATCH] paragraph-line-paint-upstream
+
+---
+ modules/skparagraph/include/Paragraph.h   |  7 +++++++
+ modules/skparagraph/src/ParagraphImpl.cpp | 18 ++++++++++++++++--
+ modules/skparagraph/src/ParagraphImpl.h   |  5 +++++
+ 3 files changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/modules/skparagraph/include/Paragraph.h b/modules/skparagraph/include/Paragraph.h
+index f888c0c..cf99ccd 100644
+--- a/modules/skparagraph/include/Paragraph.h
++++ b/modules/skparagraph/include/Paragraph.h
+@@ -280,6 +280,13 @@ public:
+      */
+     virtual void layout(SkScalar width, SkScalar firstLineIndent) = 0;
+ 
++    // Paint only existing native visual lines, retaining their original
++    // paragraph coordinates. Bounds clamp without overflowing first + count.
++    virtual void paintLines(SkCanvas* canvas, SkScalar x, SkScalar y,
++                            size_t firstLine, size_t lineCount) = 0;
++    virtual void paintLines(ParagraphPainter* painter, SkScalar x, SkScalar y,
++                            size_t firstLine, size_t lineCount) = 0;
++
+ protected:
+     sk_sp<FontCollection> fFontCollection;
+     ParagraphStyle fParagraphStyle;
+diff --git a/modules/skparagraph/src/ParagraphImpl.cpp b/modules/skparagraph/src/ParagraphImpl.cpp
+index 3bcf36d..9348fb7 100644
+--- a/modules/skparagraph/src/ParagraphImpl.cpp
++++ b/modules/skparagraph/src/ParagraphImpl.cpp
+@@ -258,8 +258,22 @@ void ParagraphImpl::paint(SkCanvas* canvas, SkScalar x, SkScalar y) {
+ }
+ 
+ void ParagraphImpl::paint(ParagraphPainter* painter, SkScalar x, SkScalar y) {
+-    for (auto& line : fLines) {
+-        line.paint(painter, x, y);
++    this->paintLines(painter, x, y, 0, fLines.size());
++}
++
++void ParagraphImpl::paintLines(SkCanvas* canvas, SkScalar x, SkScalar y,
++                              size_t firstLine, size_t lineCount) {
++    CanvasParagraphPainter painter(canvas);
++    this->paintLines(&painter, x, y, firstLine, lineCount);
++}
++
++void ParagraphImpl::paintLines(ParagraphPainter* painter, SkScalar x, SkScalar y,
++                              size_t firstLine, size_t lineCount) {
++    const size_t total = fLines.size();
++    const auto first = std::min(firstLine, total);
++    const auto end = first + std::min(lineCount, total - first);
++    for (auto line = first; line < end; ++line) {
++        fLines[line].paint(painter, x, y);
+     }
+ }
+ 
+diff --git a/modules/skparagraph/src/ParagraphImpl.h b/modules/skparagraph/src/ParagraphImpl.h
+index 38ca0ed..51e8c75 100644
+--- a/modules/skparagraph/src/ParagraphImpl.h
++++ b/modules/skparagraph/src/ParagraphImpl.h
+@@ -226,6 +226,11 @@ public:
+     bool containsColorFontOrBitmap(SkTextBlob* textBlob) override;
+     bool containsEmoji(SkTextBlob* textBlob) override;
+ 
++    void paintLines(SkCanvas* canvas, SkScalar x, SkScalar y,
++                    size_t firstLine, size_t lineCount) override;
++    void paintLines(ParagraphPainter* painter, SkScalar x, SkScalar y,
++                    size_t firstLine, size_t lineCount) override;
++
+     int getLineNumberAt(TextIndex codeUnitIndex) const override;
+     int getLineNumberAtUTF16Offset(size_t codeUnitIndex) override;
+     bool getLineMetricsAt(int lineNumber, LineMetrics* lineMetrics) const override;

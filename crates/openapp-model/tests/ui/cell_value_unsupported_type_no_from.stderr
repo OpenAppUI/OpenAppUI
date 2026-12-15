@@ -1,0 +1,21 @@
+error[E0277]: the trait bound `CellValue: From<NotConvertible>` is not satisfied
+  --> tests/ui/cell_value_unsupported_type_no_from.rs:13:39
+   |
+13 |     let _: CellValue = NotConvertible.into();
+   |                                       ^^^^ the trait `From<NotConvertible>` is not implemented for `CellValue`
+   |
+   = help: `CellValue` implements trait `From<T>`:
+             From<&String>
+             From<&str>
+             From<String>
+             From<bool>
+             From<f32>
+             From<f64>
+             From<i16>
+             From<i32>
+             From<i64>
+             From<i8>
+             From<u16>
+             From<u32>
+             From<u8>
+   = note: required for `NotConvertible` to implement `Into<CellValue>`

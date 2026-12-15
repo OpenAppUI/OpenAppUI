@@ -1,0 +1,58 @@
+[package]
+name          = "openapp-icons"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+description   = "The in-house OpenApp icon set: ~109 stroke-style glyphs embedded as SVG source, exposed as parse-once openapp_paint::Icon resources."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[dependencies]
+# The ONE production dependency (leaf-crate discipline, mirroring
+# `openapp-geo`'s zero-dep note): `openapp_paint::Icon` is the SVG-backed
+# resource primitive this crate constructs from its embedded glyph sources.
+# NO feature flags here — `Icon::template` and the parse/validate path are
+# unconditional in openapp-paint; the Skia raster path is a consumer concern
+# (the widget/paint layers already enable `skia`), so this crate stays lean.
+openapp-paint = { workspace = true }
+# `openapp_geo::{MemoEq, ReflexiveEq}` — the total-equality tier `openapp_signals::derived`
+# memoizes on. Named ONLY to declare this crate's public value types (`OpenIcon`,
+# `IconCategory`) usable as a `derived` output; `openapp-geo` is the zero-dependency
+# bottom of the graph, so the edge costs nothing at build time.
+openapp-geo = { workspace = true }
+
+[dev-dependencies]
+openapp-geo = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# Tests + the contact-sheet harness read pixels back via
+# `Icon::rasterize_to_rgba_for_test`, which is gated behind openapp-paint's
+# `__test-support` feature (which implies `skia`). Dev-only: production
+# consumers of openapp-icons do not pull the raster/test machinery.
+openapp-paint = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
+# `png` 0.17 — pure-Rust PNG encoder for the contact-sheet harness
+# (`tests/contact_sheet.rs`). Same pin as openapp-paint's / openapp-widgets'
+# golden-harness dev-dep.
+png = "0.17"
+
+[lints]
+workspace = true
+
+# Windows-port 2026-09-05: `gpu-metal` is a macOS-only Skia feature set (Graphite
+# on wgpu) and cargo cannot cfg-gate a FEATURE, so the activation lives in this
+# macOS-only table. On macOS it merges with the unconditional entry above (same
+# resolution as before — scripts/check_feature_drift.sh stays green); on Windows/
+# Linux the table is never read, so `cargo test` there no longer asks Skia for Metal.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+openapp-paint = { workspace = true, features = ["wgpu-compositor"] }
+
+# Match the workspace's native paint feature world in package tests. Linux
+# and Windows use the wgpu compositor with Graphite too.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+openapp-paint = { workspace = true, features = ["wgpu-graphite"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+openapp-paint = { workspace = true, features = ["wgpu-vulkan"] }

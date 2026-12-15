@@ -1,0 +1,157 @@
+# api-h2 (policy P1, owner ruling 2026-10-22) — the reviewed GROWABLE enums: the only umbrella-reachable
+# `pub enum`s that may carry #[non_exhaustive]. Every other enum is EXHAUSTIVE: a new variant is then a
+# compile error in the app's `match` on upgrade (a 0.x bump is a breaking release by cargo's rules), never a
+# wildcard arm that swallows it. One entry per line: NAME, whitespace, the defining file
+# (workspace-relative), whitespace, the one-line reason the user builds it and has no reason to match it
+# (INPUT), or why its cases come from outside the framework (OPEN-WORLD: tagged `open-world:`).
+# The census (tests/misc_13/conf_api_non_exhaustive.rs, twin: cargo xtask audit-api-shape) fails for a
+# #[non_exhaustive] enum NOT listed here (a), for an entry whose premise is false (b: no such enum in that
+# file, not umbrella-reachable, uninhabited, listed twice, no reason), lists an entry still exhaustive as
+# PENDING (c), and lists a match on an entry outside its defining crate (e): a growable enum is matched only
+# at home, and consumers call a method defined next to it.
+# Classification and per-enum reasons: docs/build/style-axes/reports/api-heat2/enum-classification.md.
+# Not here on purpose: ChromeZ (classified INPUT, owner ruling pending); MenuTarget (OUTPUT, ruling pending).
+# Left (api-h3 lane D, audit A36): AxTextDirection — the a11y wire vocabulary is off the umbrella (it stays
+# #[non_exhaustive] in its zero-dependency leaf); an app sets a run's direction from LayoutDirection.
+AxRole                    crates/openapp-a11y/src/lib.rs                             a widget declares its role; the a11y bridge consumes it (the ARIA role list keeps growing)
+AxLiveRegion              crates/openapp-a11y/src/lib.rs                             a widget sets a node's politeness; AccessKit consumes it
+TraceFilter               crates/openapp-devtools/src/inner/subscriber.rs            the DevTools caller builds a query filter; the subscriber evaluates it
+DevToolsHotkey            crates/openapp-devtools/src/inner/window.rs                the app picks the hotkey; DevTools installs it
+Alignment                 crates/openapp-geo/src/alignment.rs                        the app sets a container or image alignment; layout consumes it
+CursorIcon                crates/openapp-geo/src/cursor.rs                           the app sets a cursor; the platform maps it (the CSS cursor list keeps growing)
+CurrencyStyle             crates/openapp-i18n/src/format/currency.rs                 a formatter option
+DateStyle                 crates/openapp-i18n/src/format/date.rs                     a formatter option
+RelativeTimeUnit          crates/openapp-i18n/src/format/relative_time.rs            a formatter argument
+RelativeTimeStyle         crates/openapp-i18n/src/format/relative_time.rs            a formatter option
+Numeric                   crates/openapp-i18n/src/format/relative_time.rs            a formatter option
+UnitWidth                 crates/openapp-i18n/src/format/unit.rs                     a formatter option
+Value                     crates/openapp-i18n/src/format/value.rs                    the app builds a displayable value; the formatter consumes it
+OpenIcon                  crates/openapp-icons/src/lib.rs                            the app names a glyph; the icon set paints it (the set grows with every icon)
+GridTrack                 crates/openapp-layout/src/grid_track.rs                    the app sizes a grid track; layout consumes it
+FlexDirection             crates/openapp-geo/src/flex.rs                             the app sets a flex direction; layout consumes it (RowReverse is the expected addition)
+AlignItems                crates/openapp-geo/src/flex.rs                             the app sets cross-axis alignment; layout consumes it
+JustifyContent            crates/openapp-geo/src/flex.rs                             the app sets main-axis distribution; layout consumes it
+SelectionMode             crates/openapp-model/src/selection.rs                      the app sets how a selection responds to clicks
+ColumnWidth               crates/openapp-model/src/table.rs                          the app sizes a column; the table view consumes it
+TreeChildren              crates/openapp-model/src/tree_navigation.rs                a TreeNavigation impl returns its child slots; the view consumes them
+Method                    crates/openapp-net/src/request.rs                          the app builds a request's verb (HTTP keeps defining verbs)
+TextKind                  crates/openapp-paint/src/cache.rs                          a widget names what a shaped text is; the style rules read it
+IconRendering             crates/openapp-paint/src/icon.rs                           chosen when the icon is built; the painter consumes it
+ImageSource               crates/openapp-paint/src/image_source.rs                   the app names where an image comes from; the cache decodes it
+Paint                     crates/openapp-paint/src/paint.rs                          the widget author builds a fill; the painter consumes it (pattern and sweep paints are the expected additions)
+StrokeCap                 crates/openapp-paint/src/stroke.rs                         a stroke option
+StrokeJoin                crates/openapp-paint/src/stroke.rs                         a stroke option
+StrokePattern             crates/openapp-paint/src/stroke.rs                         a stroke and border option
+MenuItem                  crates/openapp-platform-services/src/menu.rs               the app builds a menu entry; the menu backend renders it
+MenuRole                  crates/openapp-platform-services/src/menu.rs               the app names a predefined menu role
+TrayIcon                  crates/openapp-platform-services/src/tray.rs               the app names a tray icon source
+NextWake                  crates/openapp-platform/src/app.rs                         the app's tick answers when to wake; the runtime consumes it
+ContextMenuPolicy         crates/openapp-platform/src/error.rs                       the app picks how context menus present
+FindScope                 crates/openapp-platform/src/find_bar.rs                    the find bar's configured reach
+HotkeyError               crates/openapp-platform/src/hotkey_service.rs              open-world: a global-hotkey registration failure reported by the OS (macOS accessibility permission today; Windows RegisterHotKey and Linux portals bring their own shapes), the std::io::ErrorKind case
+Backend                   crates/openapp-platform/src/lib.rs                         the app picks a render backend
+QuitDecision              crates/openapp-platform/src/quit.rs                        the app's quit callback answers; the runtime consumes it
+QuitPolicy                crates/openapp-platform/src/quit.rs                        the app's quit policy
+ModifierMatch             crates/openapp-platform/src/shortcut.rs                    a shortcut-matching option
+WindowChrome              crates/openapp-platform/src/window.rs                      a window option
+WindowKind                crates/openapp-platform/src/window.rs                      a window option (app content or framework chrome)
+ThemeIntent               crates/openapp-platform/src/window.rs                      a per-window theme option
+ScrollAction              crates/openapp-scene/src/viewport.rs                       a viewport gesture option
+ZoomCurve                 crates/openapp-scene/src/viewport.rs                       a viewport gesture option
+Background                crates/openapp-style/src/background.rs                     a style's background declaration
+BorderStyle               crates/openapp-style/src/border.rs                         a border option
+ButtonVariant             crates/openapp-style/src/defaults.rs                       canonical button variant option shared by widgets and theme defaults
+ChipVariantKind           crates/openapp-style/src/defaults.rs                       the style-side chip variant key the theme defaults read
+WashState                 crates/openapp-style/src/defaults.rs                       the pointer state a wash() call asks for
+ControlSize               crates/openapp-style/src/defaults.rs                       the size step every sized control takes, shared with the theme defaults
+MotionRole                crates/openapp-style/src/defaults.rs                       a widget names its motion role; the theme picks the step
+LineBoxRole               crates/openapp-style/src/defaults.rs                       a widget names its line-box role; the theme picks the line height
+Dimension                 crates/openapp-style/src/dimension.rs                      a layout length the app sets
+TypeStep                  crates/openapp-style/src/lengths.rs                        a type-ramp token a builder names
+FontSize                  crates/openapp-style/src/lengths.rs                        a font-size declaration
+FontWeight                crates/openapp-style/src/style.rs                          a font option
+FontStyle                 crates/openapp-style/src/style.rs                          a font option (Oblique is the expected addition)
+TextAlign                 crates/openapp-style/src/style.rs                          a text option
+TextDecoration            crates/openapp-style/src/style.rs                          a text option the cascade inherits (Overline is the expected addition)
+TextTransform             crates/openapp-style/src/style.rs                          a display-only text option
+SpacingStep               crates/openapp-style/src/theme.rs                          a spacing token a builder names
+Spacing                   crates/openapp-style/src/theme.rs                          a gap or inset declaration
+RadiusStep                crates/openapp-style/src/theme.rs                          a radius token a builder names
+Radius                    crates/openapp-style/src/theme.rs                          a corner-radius declaration
+MotionEasing              crates/openapp-style/src/theme.rs                          a motion easing option
+ThemeColor                crates/openapp-style/src/theme_color.rs                    a style's colour declaration
+ColorRole                 crates/openapp-style/src/theme_tokens.rs                   a theme colour name an app uses at build time (the theme table grows)
+GroundRole                crates/openapp-style/src/theme_tokens.rs                   a paint ground a wash() call names (the theme table grows)
+DecorationKind            crates/openapp-text/src/decoration.rs                      a decoration the caller hands to the text surface to paint
+UnderlineStyle            crates/openapp-text/src/decoration.rs                      an underline decoration option
+DisplayFold               crates/openapp-text/src/display_map.rs                     what a text surface shows in place of its text (identity, case fold, mask)
+SnapshotSource            crates/openapp-text/src/doc_history.rs                     the caller names what kind of edit a history snapshot precedes
+StyledLayoutItem          crates/openapp-text/src/layout_types.rs                    an item the caller feeds to layout_styled
+PlaceholderVerticalAlign  crates/openapp-text/src/layout_types.rs                    a placeholder layout option
+ParagraphTabEdit          crates/openapp-text/src/paragraph_tabs.rs                  a tab-ruler edit command
+RunFormat                 crates/openapp-text/src/rich_doc.rs                        the boolean run axis a toggle or span query names
+DocTextEdit               crates/openapp-text/src/rich_doc.rs                        a text-edit command
+DocParagraphEdit          crates/openapp-text/src/rich_doc.rs                        a paragraph-formatting command
+DocTextMove               crates/openapp-text/src/rich_doc.rs                        a caret-motion command
+DocParagraphStyleRef      crates/openapp-text/src/rich_doc/named_styles/family.rs    a style plan's paragraph reference the app builds
+DocCharacterStyleRef      crates/openapp-text/src/rich_doc/named_styles/family.rs    a style plan's character reference the app builds
+DocParagraphTabChange     crates/openapp-text/src/rich_doc/paragraph_batch.rs        a paragraph tab-source command
+RunEdit                   crates/openapp-text/src/rich_doc/run_edit.rs               a run-formatting command
+DocFormatScope            crates/openapp-text/src/rich_doc/story_edit/formatting.rs  a copy-formatting command option
+DocPaste                  crates/openapp-text/src/rich_doc/story_edit/formatting.rs  a paste-policy command
+BoundaryInsertionStyle    crates/openapp-text/src/styled_model.rs                    a styled model option
+Easing                    crates/openapp-widget/src/animation.rs                     an animation option
+DragGhost                 crates/openapp-widget/src/drag.rs                          a drag source option
+SubmitFocus               crates/openapp-widget/src/event.rs                         an editor option
+SubmitKey                 crates/openapp-widget/src/event.rs                         an editor option
+FindParticipation         crates/openapp-widget/src/findable.rs                      a widget's find opt-out
+EventFilter               crates/openapp-widget/src/interception.rs                  an interception filter the caller installs
+ItemGeometry              crates/openapp-widget/src/items.rs                         an item host's row recipe; the runtime hit-tests with it
+ContentFloor              crates/openapp-widget/src/layout.rs                        a structural container's floor recipe
+FloorNode                 crates/openapp-widget/src/layout.rs                        a floor recipe node
+FloorAxes                 crates/openapp-widget/src/layout.rs                        a floor recipe option
+GridTrackContribution     crates/openapp-widget/src/layout.rs                        a widget's grid style contribution
+OwnSize                   crates/openapp-widget/src/layout.rs                        a structural container's own-size recipe
+TaffyStyleContribution    crates/openapp-widget/src/layout.rs                        a widget's style contribution; the runtime's layout tree consumes it
+SelfAlign                 crates/openapp-widget/src/layout.rs                        a flex child option
+OverlayOrigin             crates/openapp-widget/src/overlay.rs                       an overlay option
+PopupAnchor               crates/openapp-widget/src/popup.rs                         a popup placement option
+PopupFocus                crates/openapp-widget/src/popup.rs                         a popup option
+OutsideClickDelivery      crates/openapp-widget/src/popup.rs                         a popup option
+MenuBarPresentation       crates/openapp-widget/src/runtime/window_chrome.rs         an app option
+EdgePolicy                crates/openapp-widget/src/scroll_viewport.rs               a viewport option
+ScrollbarKind             crates/openapp-widget/src/scrollbar.rs                     a scrollbar option
+ScrollbarMode             crates/openapp-widget/src/scrollbar.rs                     a scrollbar option
+StickyEdge                crates/openapp-widget/src/widget.rs                        a widget's sticky edge
+AvatarShape               crates/openapp-widgets/src/avatar.rs                       a widget option
+AvatarStatus              crates/openapp-widgets/src/avatar.rs                       a widget option
+BadgePosition             crates/openapp-widgets/src/badge.rs                        a widget option
+Severity                  crates/openapp-widgets/src/badge.rs                        a widget option
+BreadcrumbSeparator       crates/openapp-widgets/src/breadcrumb.rs                   a widget option
+IconPosition              crates/openapp-widgets/src/button.rs                       a widget option
+CheckValue                crates/openapp-widgets/src/checkbox.rs                     what a checkbox binds
+ChipVariant               crates/openapp-widgets/src/chip/chip_widget.rs             a widget option
+ChevronPosition           crates/openapp-widgets/src/disclosure_group.rs             a widget option
+PasteDecision             crates/openapp-widgets/src/editor/clipboard.rs             the app's per-cell paste answer; the editor consumes it
+FormFieldKind             crates/openapp-widgets/src/form_dialog.rs                  the app builds a form field
+ImageFit                  crates/openapp-widgets/src/image.rs                        a widget option
+Progress                  crates/openapp-widgets/src/progress.rs                     the value the app feeds a progress bar
+ProgressValue             crates/openapp-widgets/src/progress.rs                     what a progress bar binds
+PdfFontPolicy             crates/openapp-widgets/src/rich_doc_area/pdf_export.rs     an export option
+SheetModel                crates/openapp-widgets/src/sheet_view.rs                   the sheet constructor's model argument
+SidebarPosition           crates/openapp-widgets/src/sidebar.rs                      a widget option
+TabPosition               crates/openapp-widgets/src/tab_panel.rs                    a widget option
+TruncationMode            crates/openapp-widgets/src/text.rs                         a widget option
+ToastPosition             crates/openapp-widgets/src/toast.rs                        a toast queue option
+CollapsePriority          crates/openapp-widgets/src/toolbar.rs                      a widget option
+VerticalAlign             crates/openapp-widgets/src/vertical_align.rs               a widget option
+Catalogs                  crates/openapp/src/widget_app.rs                           the app passes it to WidgetApp::translations; the framework reads it
+ChartStatus               crates/openapp-style/src/theme.rs                          the app names a status to read its colour off the chart palette; the palette consumes it
+LegendPlacement           crates/openapp-widgets/src/chart/model.rs                  the app sets where a chart legend sits; the chart consumes it
+ChartState                crates/openapp-widgets/src/chart/model.rs                  the app drives Loading / Error through .state(..); the chart paints and speaks it
+AxisFormat                crates/openapp-widgets/src/chart/ticks.rs                  the app picks how an axis formats its values; the chart's labels and AX names consume it
+SerialEpoch               crates/openapp-widgets/src/chart/ticks.rs                  the app picks the date system a serial-date axis counts from (AxisFormat::serial_date); the chart's labels consume it
+Trendline                 crates/openapp-widgets/src/chart/model.rs                  the app picks a trendline's fit (.trendline / .trendline_for); the chart fits and draws it
+SeriesKind                crates/openapp-widgets/src/chart/model.rs                  the app picks how a combo series draws (.series_as); the chart lays it out
+StyleTarget               crates/openapp-style/src/style_slots.rs                    a style write's target that a Styleable widget accepts or refuses; a new style property adds a target, and a widget answers it through a default arm
+ThemeDiagnostic           crates/openapp-style/src/theme_spec.rs                     a finding the theme resolver reports for the app to show; a new derivation bar adds a finding

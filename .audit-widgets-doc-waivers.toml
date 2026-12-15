@@ -1,0 +1,168 @@
+# `.audit-widgets-doc-waivers.toml` — workspace waiver file for
+# `cargo xtask audit-widgets-doc` (CARD 6).
+#
+# This file is the calibration knob that lets the WIDGETS.md drift auditor
+# land GREEN on the OTHER pre-existing drifted sections while still BLOCKING
+# NEW drift. A waiver matches a finding when BOTH its `section` and `method`
+# equal the finding's — so each entry pardons exactly ONE documented phantom
+# `pub fn`. A freshly-introduced phantom in an already-waivered section is not
+# covered by any entry and fails the audit.
+#
+# Matched findings DOWNGRADE from ERROR to NOTE. NOTE-level findings appear in
+# the audit output but do NOT fail the exit code.
+#
+# ─── Schema ─────────────────────────────────────────────────────────
+#
+#   [[waivers]]
+#   section = "<verbatim ## heading text>"   # e.g. "28. List / VirtualList"
+#   method  = "<phantom pub fn name>"         # e.g. "item_builder"
+#   reason  = "<free-form rationale>"
+#   carrier = "<tracking token>"              # the reconcile that will remove it
+#
+# `section` is the exact `##` heading text the audit emits in finding output
+# (the `## ` prefix stripped, trimmed). `method` is the unresolved `pub fn`
+# name. `reason` is printed with the NOTE. `carrier` names the follow-on that
+# resolves the drift.
+#
+# ─── Discipline ─────────────────────────────────────────────────────
+#
+# EMPTY since the w7-13 docs PR (WIDGETS.md half, 2026-10-09): every
+# waiver's carrier landed — WIDGETS.md documents the shipped surface and
+# `cargo xtask audit-widgets-doc` passes with no entry. The 62 entries that
+# lived here (CARD 6's seed, the style campaign's reconciles, w5-114's exact
+# drift, the w5-160 / w6-04d / w6-05a / w6-07b / w7-11 / w7-14 / w7-16 /
+# w3-25 / w5-62 / w5-100 / family 1 and 3 carriers) are resolved in the doc,
+# not re-carried.
+#
+# A new entry is a pending reconcile, never a standing exemption: it needs a
+# `carrier` that names the docs change which deletes it, and it pins one
+# exact (section, method) finding.
+#
+# EMPTY again since the second w7-13 docs PR (2026-10-13): the eight entries
+# carried after the first PR (w5-100's §68 `latched_style`, w6-05b2-i's three
+# §28 signatures, w5-192's §70 `context_menu`, w7-21b's §70 `block_overlay` /
+# `block_underlay`, w6-05b2-iii's §73 `root`) are resolved in WIDGETS.md.
+
+[[waivers]]
+section = "23. ContextMenu"
+method = "new"
+reason = "U4-5 replaces per-host methods and legacy context-menu builders with WidgetContextMenu and canonical Menu/MenuDefaults rows. Protected WIDGETS is reserved for the coordinator docs PR; remove this waiver with that correction."
+carrier = "docs-pr-u4-5"
+detail = "no public export for ContextMenu"
+
+# Remove with DOCS_PR_LIST U4-5 shared context-menu capability.
+
+[[waivers]]
+section = "23. ContextMenu"
+method = "item"
+reason = "U4-5 replaces per-host methods and legacy context-menu builders with WidgetContextMenu and canonical Menu/MenuDefaults rows. Protected WIDGETS is reserved for the coordinator docs PR; remove this waiver with that correction."
+carrier = "docs-pr-u4-5"
+detail = "no public export for ContextMenu"
+
+# Remove with DOCS_PR_LIST U4-5 shared context-menu capability.
+
+[[waivers]]
+section = "23. ContextMenu"
+method = "item_with_shortcut"
+reason = "U4-5 replaces per-host methods and legacy context-menu builders with WidgetContextMenu and canonical Menu/MenuDefaults rows. Protected WIDGETS is reserved for the coordinator docs PR; remove this waiver with that correction."
+carrier = "docs-pr-u4-5"
+detail = "no public export for ContextMenu"
+
+# Remove with DOCS_PR_LIST U4-5 shared context-menu capability.
+
+[[waivers]]
+section = "23. ContextMenu"
+method = "separator"
+reason = "U4-5 replaces per-host methods and legacy context-menu builders with WidgetContextMenu and canonical Menu/MenuDefaults rows. Protected WIDGETS is reserved for the coordinator docs PR; remove this waiver with that correction."
+carrier = "docs-pr-u4-5"
+detail = "no public export for ContextMenu"
+
+# Remove with DOCS_PR_LIST U4-5 shared context-menu capability.
+
+[[waivers]]
+section = "23. ContextMenu"
+method = "submenu"
+reason = "U4-5 replaces per-host methods and legacy context-menu builders with WidgetContextMenu and canonical Menu/MenuDefaults rows. Protected WIDGETS is reserved for the coordinator docs PR; remove this waiver with that correction."
+carrier = "docs-pr-u4-5"
+detail = "no public export for ContextMenu"
+
+# Remove with DOCS_PR_LIST U4-5 shared context-menu capability.
+
+[[waivers]]
+section = "23. ContextMenu"
+method = "activated"
+reason = "U4-5 replaces per-host methods and legacy context-menu builders with WidgetContextMenu and canonical Menu/MenuDefaults rows. Protected WIDGETS is reserved for the coordinator docs PR; remove this waiver with that correction."
+carrier = "docs-pr-u4-5"
+detail = "openapp_widgets::context_menu::ContextMenuWrapper::activated has no exported declaration"
+
+# Remove with DOCS_PR_LIST U4-5 shared context-menu capability.
+
+[[waivers]]
+section = "10. TextField"
+method = "context_menu"
+reason = "U4-5 moves the editor methods onto the single WidgetContextMenu trait. U4-8b keeps generic method signatures public while sealed adapters remain private; WIDGETS still lists inherent builder declarations. Remove this exact waiver with the coordinator docs PR correction."
+carrier = "docs-pr-u4-5"
+detail = "openapp_widgets::text_field::TextFieldBuilder::context_menu has no exported declaration"
+
+# Remove with DOCS_PR_LIST U4-5 shared capability / U4-8b generic-bound correction.
+
+[[waivers]]
+section = "10. TextField"
+method = "no_context_menu"
+reason = "U4-5 moves the editor methods onto the single WidgetContextMenu trait. U4-8b keeps generic method signatures public while sealed adapters remain private; WIDGETS still lists inherent builder declarations. Remove this exact waiver with the coordinator docs PR correction."
+carrier = "docs-pr-u4-5"
+detail = "openapp_widgets::text_field::TextFieldBuilder::no_context_menu has no exported declaration"
+
+# Remove with DOCS_PR_LIST U4-5 shared capability / U4-8b generic-bound correction.
+
+[[waivers]]
+section = "10. TextField"
+method = "context_menu_activated"
+reason = "U4-5 moves the editor methods onto the single WidgetContextMenu trait. U4-8b keeps generic method signatures public while sealed adapters remain private; WIDGETS still lists inherent builder declarations. Remove this exact waiver with the coordinator docs PR correction."
+carrier = "docs-pr-u4-5"
+detail = "openapp_widgets::text_field::TextFieldBuilder::context_menu_activated has no exported declaration"
+
+# Remove with DOCS_PR_LIST U4-5 shared capability / U4-8b generic-bound correction.
+
+[[waivers]]
+section = "11. TextArea"
+method = "context_menu"
+reason = "U4-5 moves the editor methods onto the single WidgetContextMenu trait. U4-8b keeps generic method signatures public while sealed adapters remain private; WIDGETS still lists inherent builder declarations. Remove this exact waiver with the coordinator docs PR correction."
+carrier = "docs-pr-u4-5"
+detail = "openapp_widgets::text_area::TextAreaBuilder::context_menu has no exported declaration"
+
+# Remove with DOCS_PR_LIST U4-5 shared capability / U4-8b generic-bound correction.
+
+[[waivers]]
+section = "11. TextArea"
+method = "no_context_menu"
+reason = "U4-5 moves the editor methods onto the single WidgetContextMenu trait. U4-8b keeps generic method signatures public while sealed adapters remain private; WIDGETS still lists inherent builder declarations. Remove this exact waiver with the coordinator docs PR correction."
+carrier = "docs-pr-u4-5"
+detail = "openapp_widgets::text_area::TextAreaBuilder::no_context_menu has no exported declaration"
+
+# Remove with DOCS_PR_LIST U4-5 shared capability / U4-8b generic-bound correction.
+
+[[waivers]]
+section = "11. TextArea"
+method = "context_menu_activated"
+reason = "U4-5 moves the editor methods onto the single WidgetContextMenu trait. U4-8b keeps generic method signatures public while sealed adapters remain private; WIDGETS still lists inherent builder declarations. Remove this exact waiver with the coordinator docs PR correction."
+carrier = "docs-pr-u4-5"
+detail = "openapp_widgets::text_area::TextAreaBuilder::context_menu_activated has no exported declaration"
+
+# Remove with the w5-31 WIDGETS rows (DOCS_PR_LIST "w5-31").
+
+[[waivers]]
+section = "24. Popup / Tooltip"
+method = "dismiss_when_open"
+reason = "U4-6B retires the caller-owned Popup guard in favor of ordinary PopupWhen ownership. Protected WIDGETS is reconciled by the paired docs PR; remove this exact waiver with its retired declaration."
+carrier = "docs-pr-u4-6b-popup-retirement"
+detail = "openapp_widget::popup::Popup::dismiss_when_open has no exported declaration"
+
+# Remove with DOCS_PR_LIST U4-6B Popup retirement.
+
+[[waivers]]
+section = "24. Popup / Tooltip"
+method = "requires_open"
+reason = "U4-6B retires the caller-owned Popup guard in favor of ordinary PopupWhen ownership. Protected WIDGETS is reconciled by the paired docs PR; remove this exact waiver with its retired declaration."
+carrier = "docs-pr-u4-6b-popup-retirement"
+detail = "openapp_widget::popup::Popup::requires_open has no exported declaration"

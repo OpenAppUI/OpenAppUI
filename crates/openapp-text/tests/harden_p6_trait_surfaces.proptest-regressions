@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 4bd6efaa66002f5a5c974494ef6a05cbaae8a1d5fda99bb252edd91530a9f0e8 # shrinks to (a, b, differ) = (RichStyle { bold: false, italic: false, underline: false, strikethrough: false, color: None, link: None }, RichStyle { bold: false, italic: false, underline: false, strikethrough: false, color: None, link: Some("now-a-link") }, true)
+cc 89a217d44b70e24f36b98d4c648ef9c25f90dada18c31418869a57c56aa50214 # shrinks to (a, b, differ) = (RichStyle { bold: false, italic: false, underline: false, strikethrough: false, color: None, link: None }, RichStyle { bold: false, italic: false, underline: false, strikethrough: false, color: None, link: Some("now-a-link") }, true)

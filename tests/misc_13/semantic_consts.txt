@@ -1,0 +1,18 @@
+# api-tuning-consts (policy P11) — the reviewed closed set of umbrella-reachable
+# `pub const`s that are SEMANTIC (a catalog id, a document-format limit, a protocol
+# floor), not tuning values. One entry per line: NAME, whitespace, the reason.
+# The census arm (tests/misc_13/conf_api_tuning_consts.rs) fails for any OTHER
+# umbrella-reachable `pub const` of an f32 / f64 / u8..usize / Duration type, and
+# for an entry whose premise is false (the name no longer exists, is no longer
+# umbrella-reachable, or is ambiguous). A tuning value never earns an entry: it
+# becomes a theme token, a resolved result or a builder door.
+MAX_LIST_LEVEL           a document-format limit (u8): the deepest list nesting the indent ops allow
+MIN_PERIOD               a timer floor (Duration): the interval engine's 1 ms period clamp; hunt U6-5 folds its two copies
+WIDGET_CATALOG_AR        a bundled widget-catalog locale id (&str), not a tuning value
+WIDGET_CATALOG_DE        a bundled widget-catalog locale id (&str), not a tuning value
+WIDGET_CATALOG_EN_US     a bundled widget-catalog locale id (&str), not a tuning value
+WIDGET_CATALOG_ES        a bundled widget-catalog locale id (&str), not a tuning value
+WIDGET_CATALOG_FR        a bundled widget-catalog locale id (&str), not a tuning value
+WIDGET_CATALOG_IT        a bundled widget-catalog locale id (&str), not a tuning value
+WIDGET_CATALOG_JA        a bundled widget-catalog locale id (&str), not a tuning value
+BUNDLED_WIDGET_CATALOGS  the roster of bundled widget catalogs (&[(&str, &str)]), not a tuning value

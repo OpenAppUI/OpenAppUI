@@ -1,0 +1,5 @@
+# Diff visualisations are written by the golden-image harness on
+# mismatch (see `crates/openapp-paint/src/test_support/golden.rs`).
+# They are debug artefacts only and MUST NOT be committed; the golden
+# files (`*.png` without `.diff`) ARE committed.
+*.diff.png

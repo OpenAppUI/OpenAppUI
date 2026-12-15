@@ -1,0 +1,21 @@
+error[E0277]: the trait bound `CellValue: From<Blob>` is not satisfied
+  --> tests/ui/derive_row_unsupported_field.rs:18:10
+   |
+18 | #[derive(ModelRow)]
+   |          ^^^^^^^^ the trait `From<Blob>` is not implemented for `CellValue`
+   |
+   = help: `CellValue` implements trait `From<T>`:
+             From<&String>
+             From<&str>
+             From<String>
+             From<bool>
+             From<f32>
+             From<f64>
+             From<i16>
+             From<i32>
+             From<i64>
+             From<i8>
+             From<u16>
+             From<u32>
+             From<u8>
+   = note: this error originates in the derive macro `ModelRow` (in Nightly builds, run with -Z macro-backtrace for more info)

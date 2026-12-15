@@ -1,0 +1,315 @@
+# w7-08a: one registry; sections select the existing worlds.
+[default]
+# scripts/known_red_tests.txt — the ALLOWED-RED registry.
+#
+# The single checked-in answer to "is this run green?". A full
+# `cargo nextest run --workspace` on origin/main must pass EVERYTHING except
+# the entries below; `scripts/known_red_gate.py` (wired into
+# scripts/staff_test.sh and scripts/bench_tests.sh) turns that sentence into an
+# exit code, so nobody has to eyeball a failure list and decide by name which
+# reds are "the usual ones" any more.
+#
+# ── Format ────────────────────────────────────────────────────────────────
+#
+# One entry per line, written EXACTLY as nextest prints it on a FAIL line:
+#
+#     FAIL [   0.7s] ( 3/15) <binary-id> <test-name>
+#                            ╰──────── the entry ────────╯
+#
+# i.e. `<crate>::<test-binary> <module-path>::<test-fn>` (two whitespace-
+# separated tokens; the second has no `<module-path>::` prefix when the test
+# sits at the binary's root). Blank lines and `#` comments are ignored.
+#
+# ── Discipline ────────────────────────────────────────────────────────────
+#
+# This file is a LOAD-BEARING exception list, not a parking lot:
+#
+#   * An entry is only ever justified by NON-DETERMINISM THE TEST CANNOT OWN —
+#     a wallclock budget that a busy machine blows. A test that is red because
+#     the code is wrong, or because the contract moved, is FIXED, not listed.
+#     A deliberate spec-ahead RED belongs on its phase branch with a line in
+#     that phase's plan INDEX — never here, and never behind `#[ignore]`.
+#   * Every entry carries WHY, in place.
+#   * The gate reports an entry that PASSED as a stale-registry note. Two clean
+#     runs in a row on an idle machine means the entry should go.
+#
+# ── The registry ──────────────────────────────────────────────────────────
+#
+# `dispatch_batch_within_budget_p99` was REMOVED here (card w5-59): the p4_9_11
+# wall-clock bands are retired. The dispatch witness pins WORK now (one hit
+# test per MouseDown, visits bounded by the hit path, one handler), and the
+# band's architectural overshoot is gone with it: two of the three per-MouseDown
+# hit tests were redundant and are resolved once. The one wall-clock smoke left
+# (`real_frame_within_budget_p99`) runs in staff_test.sh's workspace leg under a
+# vsync budget, not a committed baseline, and is not registered here.
+
+# ── Style-axes landing, 2026-09-27 (owner's call: land sniff on main with the
+# carded reds registered, each with its closer; remove each block as its card
+# lands). These are NOT load flakes — they are the style-axes refactor's
+# baseline-by-name (34 names), every one a RED-first witness or a stale golden
+# with a card that closes it. docs/build/style-axes/STATUS.md is the ledger of
+# WHY per name; the card named in each block is the closer.
+#
+# golden-rebless (coordinator, 2026-09-28): the 23 widget golden names were
+# re-blessed image by image (reports/golden-rebless-widgets.md) and left here.
+#
+# The style-axis roster arms. Two are DOCS (the consolidated docs PR: the
+# `**Styling:**` paragraphs and four documented builders that no longer exist);
+# `no_informal_style_builder_outside_the_three_axes` (CODE, 19 `*_font_size`
+# builders) closed with w3-21 and left this registry.
+# `surface_painters_without_any_style_axis` closed with w5-65 (its six widgets
+# got an axis; the five-plus-§59 new `source_style_axes_are_documented` lines
+# are docs, the DOCS PR). docs/build/style-axes/DOCS_PR_LIST.md has the
+# arm-derived list.
+# w3-21 adds docs lines to both arms: its fourteen `<part>_style` doors
+# (LabelStyle / InkStateStyle parts) are not named in their `**Styling:**`
+# paragraphs, and §21/§22/§27/§29/§31/§40's missing paragraphs list them.
+# w5-122 adds ONE docs line to this arm (TimePicker's new `active_field_style`
+# part; WIDGETS.md §54 gets its `**Styling:**` paragraph in the docs PR):
+#   §54 TimePicker: source has Styled={} Styleable={} parts={"active_field_style"} but the spec has NO `**Styling:**` paragraph
+# (w3-21's `a_label_part_can_be_sized_without_its_body` closed with it.)
+#
+# U4-9 closes the former w6-05b ColumnView vertical-wheel red (verified in its report).
+#
+# w6-03b: all 12 retired entries explicitly PASS in Batch 6 finals.
+# Evidence: docs/build/style-axes/reports/codex-batch6/finals-report.md
+#
+# w5-171 (closer; registered by the main merge 2026-10-02, coordinator's
+# ruling): origin/main 2b76a3c96 (PR #150 — R15's 1.2 em line box, the text
+# grid, ldev-04's bundled Noto as every test build's default face) arrives
+# with five openapp-text reds on macOS. They are main's: reproduced on
+# 2b76a3c96 detached, with byte-identical messages; main's own
+# known_red_tests.txt does not list them (its CI is Linux). Each closes by a
+# ruling-driven re-point with `// Was:` + delta, or by an engine fix where
+# ldev-04's "every host" pin fails on macOS; the page goldens close by LOOK.
+# Lines:
+#   11px "HX" at 1x: centring the advance box must leave the caps HIGH (25.04) of the cap-band answer (24.04)
+#   Middle (y 13.48) must sit below Baseline (y 13.91)
+#   height 16 != pinned 18
+#   page slice sequence (gap0): BlockId(5) splits 0..1 / 1..7, want 0..2 / 2..7 + BlockId(6)
+#   page slice sequence (gap8): BlockId(5) 0..7, want 0..8
+#
+# w5-171 (same closer, widened by the coordinator's ruling 2026-10-02):
+# origin/main is red on macOS after PR #150 — 65 openapp-widgets tests (63
+# after sniff's w3-24 merged in: its re-blessed tree goldens and the ColumnView
+# pitch turned v22_p4_22_tree_pseudo_states and cov_p64_column_view_nav green),
+# reproduced by name on 2b76a3c96 detached (main's registry, Linux CI, does
+# not list them). w5-171's work list:
+# (a) 60 stay red on the host fonts too (OPENAPP_TEST_FONT=system), so the
+#     cause is R15's 1.2 em line box / the text grid, not the font;
+# (b) 5 pass on the host fonts — ldev-04's bundled-Noto swap alone.
+# Each closes by a ruling-driven re-point with `// Was:` + delta (a band
+# follows the type metrics, never a frozen pixel count), an engine fix, or —
+# for a golden — a re-bless after the LOOK.
+# (a) R15 / text grid:
+# (b) font swap (bundled Noto) only:
+# (c) openapp-workspace-tests, red on 2b76a3c96 at the same line (45:28,
+#     "a breadcrumb chip named "T" is published with bounds"):
+#
+# w5-173 (closer; registered by the main merge 2026-10-02, coordinator's ruling
+# (ii)): TimePicker's `INTRINSIC_W = 132` and its segment layout are frozen
+# pixel counts the spacing ramp never reaches — the class of the tombstoned
+# `INTRINSIC_H`. Exposed once the picker's height followed the type (d2c3c3a50):
+# the sweep had classed it geometry-only while its box ignored the type ramp.
+# One line (w5-172: the hugging box is the one closed-field row, 28 at Body;
+# was 132.00×31.00):
+#   TimePicker: its content-sized box lays a label 14.66px inside (hugging box 132.00×28.00), yet its box and every rect / label origin are IDENTICAL after `theme.spacing` was scaled ×1.5
+# Closed by w5-173: segment width and gaps now follow measured text / spacing.
+#
+#
+# w7-13 (closer: the w7-13 docs PR; registered by the census arms' worker half,
+# the one sanctioned spec-ahead shape): ARCHITECTURE.md / CRATES.md checked
+# against the tree. RED on the tip by count and name (2026-10-09, e9f13826cc):
+# pointers 239 / 333, links 14 / 133, module-tree entries 31 / 342, dependency
+# graph 25 / 27 crates. Full lists: target/style-axes-evidence/w7-13/<arm>.txt.
+# closer: w7-13
+# 2026-10-13: the pointer, link and module-tree arms went GREEN with PR #155
+# (main → sniff f63b8ce517) and stayed green in every finals run since
+# (w6-05b2-ii bca939e9ce, w6-05b2-iii 4649980725, w7-21b ba6b5e8af5: "6
+# documented reds", none of them these three) — their rows are removed as stale
+# (the discipline above). The dependency-graph arm is still red (batch 10 added
+# openapp-async / openapp-clock edges); it leaves with the next w7-13 docs PR.
+#
+# Closed by the lane-A closers (style/lane-a-closers): w7-01a's
+# `CodeArea::find_options` store, w7-01c's `UiEvent::InternalDragLeft` and its
+# five arms, and w5-141b1's IME edge (the runtime observes the caret's
+# PLACEMENT). Their four rows left the registry with the fix.
+#
+# Closed by w5-213: the derived defaults::indicator role clears all stock
+# ring grounds; the original every_stock_indicator witness is green.
+# Closed by w7-06b: the unchanged all-features counter hotkey witness
+# and explicit event-window/firing-time subject witnesses are green.
+
+#
+# ── API heat 1 census (lane api-h1, 2026-10-22; the owner's heat rule: this
+# lane's gates are the RED witnesses for the shape heats, recorded here so they
+# do not block other work). Not load flakes and not a parking lot: each row
+# was a census arm of the public-API audit (2026-10-15) whose findings were the
+# shape heats' work list. The block is EMPTY: every arm is GREEN and stays live
+# (`cargo xtask audit-api-shape` and its misc_13 twins).
+# Counts at registration (heat 2): pending 20, variant 45, home-match sites 96,
+# struct 225, trait 63 (heat 1 was enum 209, variant 121, struct 225, trait 63).
+# API heat 2 closed every P1 arm (2026-10-23, PR #171 with lanes #172-#178):
+# pending (c) 0, variant (d) 0, home match (e) 0, struct 0.
+# API heat 3 (2026-10-23, PR #171 with lanes #179-#183) closed the rest, each
+# lane registering its own witness RED and deleting it when green:
+#   lane T, P2 traits: 63 open at registration, 0 now (21 sealed, 42 marked
+#     `User-implementable:`); P2 is relaxed (a marked trait may gain a required
+#     item in a 0.x bump, the sealed set is the protection);
+#   lane E, P5 / A33 error convention: 20 at registration (impls 16, foreign 1,
+#     strings 2, names 1), 0 now, plus the preferences unknown-version witness
+#     (typed PreferencesError::UnknownVersion);
+#   lane P, A31 panic contracts and part kinds, A35 WidgetId minting: 17 false
+#     claims, 79 undocumented paths, 11 part-field rejections, 69 minting
+#     findings at registration, 0 now;
+#   lane W, A20b Widget contract: 15 probes and a missing WidgetInternals at
+#     registration, 0 now;
+#   lane D, A36 one vocabulary: direction 3, navigation 1, cell 1 at
+#     registration, 0 now.
+# Full lists: docs/build/style-axes/reports/api-heat2/census-non-exhaustive.txt,
+# api-heat1/census-trait-markers.txt, api-heat3/census-errors.txt and
+# api-heat3/census-contracts.txt (API_CENSUS_OUT=1).
+# API W2 (2026-10-24, owner ruling: `WidgetInternals` off the prelude and the
+# umbrella root, `into_boxed_widget` back on `Widget` as contract): the A20b arm
+# grew two rules (umbrella-reachable WidgetInternals; a Widget without the
+# erasure), registered RED (xtask twin 2 findings, misc_13 twin 3 tests at
+# registration), 0 now; the rows left when W2 landed.
+#
+# API residue lane (api-residue, 2026-10-24; the heat rule: each witness RED
+# first, registered with its count, deleted when green). The audit items no
+# heat covered: tests/misc_13/conf_api_residue.rs and its xtask twin
+# (`cargo xtask audit-api-shape`, xtask::audit_api_residue). Counts at
+# registration (base 6a565a7ca4): A25b opaque MaybeSignal 213, A26 Color pub
+# field 1, A8 raw u64 trace origin 1, A38 cfg surface 2, A13 enum arrays 6, A40
+# widgets accessor naming 8, A40 proposal 35. Every arm but the proposal half
+# was GREEN and its row deleted by the lane (closer: api-residue). The A40
+# proposal half (accessor naming outside openapp-widgets, 35) stayed RED and
+# registered until the owner ruled the table for every crate (A40 strict,
+# 2026-10-24): the API closer renamed the 35 at their definitions, dropped the
+# suffix from the two `*_signal` names that returned a non-signal, and the arm
+# is one rule arm (no proposal split), 0 now; its two rows left with it.
+# A26 generalized (api-residue-newtypes, base 25b38e4db5): the arm was exact on
+# Color; it now reads every umbrella-reachable `#[non_exhaustive]` tuple struct
+# with a pub field. 7 at registration (model ContentId, platform-services
+# ActionId, text BlockId + ObjectId, widget Child + TextModelToken, widgets
+# ChartSource), 0 now; its rows are deleted.
+# api Q (heat 3 questionables, 2026-10-24) registered seven RED rows for its
+# four items and deleted each in the commit that turned it green: the hidden
+# seal module (xtask arm 2, misc_13 twin 2, live Paragraph 1), the rich-editor
+# carrier before mount (2 editors), the devtools install name (1), and the
+# umbrella-only baselines (25 sub-crate files, 25 sub-crate worlds). The block
+# is empty again.
+# api-residue-2 (2026-10-25, the last two audit rows no heat covered): A27 stage
+# b, ONE flex vocabulary (FlexDirection / AlignItems / JustifyContent defined once
+# in openapp-geo; the widget crate's FlexStyleAxis / FlexStyleAlign /
+# FlexStyleJustify mirrors go), as a fourth concept of the A36 vocabulary census
+# (9 at registration: 6 second enums + 3 canonical types not yet reachable); and
+# A29, the settle latch `App::main_thread_notifier` returned as a bare
+# `Arc<(Mutex<bool>, Condvar)>`, now a `MainThreadNotifier` newtype, as the
+# residue census's sync-seam arm (the collector now reads `pub trait` fns too;
+# 1 at registration: the trait fn; the WidgetApp override and the umbrella
+# forward are trait impls and follow its type). Both arms GREEN in the same
+# change (census: A27b 0, A29 0); their four rows left with it. The block is
+# empty again.
+
+# 2026-12-10 (Linux suite clean-up): the three rows above
+# (conf_style_axis_roster's two docs arms and conf_w713's dependency-graph arm)
+# pass in a full `cargo nextest run --workspace` on Linux; they read docs and
+# Cargo metadata only, so they are green on every host and leave as stale.
+
+[linux]
+# Was: scripts/known_red_tests_linux.txt maintained these same entries separately.
+# scripts/known_red_tests_linux.txt — the Linux ALLOWED-RED registry.
+#
+# Read by `scripts/known_red_gate.py --registry scripts/known_red_tests_linux.txt`
+# in the `nextest-linux` CI job (same entry format as scripts/known_red_tests.txt:
+# `<crate>::<test-binary> <module-path>::<test-fn>`, exactly as nextest prints it
+# on a FAIL line).
+#
+# ── How this differs from scripts/known_red_tests.txt ─────────────────────────
+#
+# That registry admits only non-determinism a test cannot own. This one also
+# admits tests that are red on Linux because the Linux port is not finished yet
+# (host font metrics, Noop platform services, ...). The discipline instead:
+#
+#   * EVERY entry names the linux-port card that turns it green
+#     (docs/build/linux-port/CARDS.md), e.g.  `# lplat-33: inotify double-fire`.
+#   * The list only shrinks: a card that lands deletes its entries in the same
+#     commit. A NEW Linux red is fixed or gets a card first, never just added.
+#
+
+# ── Status ───────────────────────────────────────────────────────────────────
+#
+# Seeded 2026-09-27 (linux-port ldev-01) from a full local run on Ubuntu 24.04 under
+# Xvfb: `cargo nextest run --workspace --no-fail-fast` — 17926 tests, 17671 passed,
+# 255 failed. Every red was re-run once and failed again (deterministic). Of the 255:
+# 9 are red on every host and live in scripts/known_red_tests.txt (the job passes
+# both registries); 1 (audit_ap11_ship_gate) only needed the git tags, which the
+# job now fetches; the 245 below are Linux-only. Classification is by failure
+# message, cross-checked against docs/build/windows-port/DEV05B_TRIAGE.md (the
+# macOS bundled-font measurement); entries marked UNVERIFIED have no established
+# cause yet and belong to the named card's triage.
+#
+# 2026-09-28: 245 -> 113. lplat-09 (61), lplat-08 (6), lsvc-01 (2), ldev-10 (2)
+# fixed test-side; lplat-33 (14) fixed in the watchers; 47 ldev-04 font reds
+# fixed by the bundled Noto Sans / Serif / Sans Mono faces (the tests that compare
+# a family, weight or slant now opt into them, dev-05b).
+# 2026-09-28 (Wave 1): 113 -> 112. lplat-20: phase1_counter_e2e clicks the
+# laid-out button centre instead of a CoreText-tuned constant.
+# 2026-09-29 (Wave 1, dev-05b + R15): 112 -> 80. The bundled Noto faces are the
+# default of every test build and every line gets the 1.2 em line box (R15), so
+# 31 ldev-04 reds pass (13 of them against re-blessed Linux golden variants) and
+# the support-desk palette probe (ldev-07) with them.
+
+# ── ldev-04: Fonts and goldens on Linux (fontconfig, not CoreText; Georgia/Menlo/Helvetica absent) (70)
+# UNVERIFIED cause (no ⌘ chord involved; suspected host font metrics)
+
+# dev-05b group B: needs a real monospace face
+
+# dev-05b group C: needs a second family / glyph coverage
+
+# dev-05b group E: golden / pixel probe
+
+# dev-05b group F: metric-sensitive (host-number pin or metric bug)
+
+# host font metrics / goldens (not in the dev-05b list; classified by message)
+
+# ── lplat-03: Linux clipboard backend (today: Noop) (5) ───────────────────────
+# no Linux clipboard backend (Unsupported { backend: "none" })
+
+# ── lplat-07: Linux font families: FontPicker enumerates none, so its popup never opens (4)
+# FontPicker opens no popup: no font families enumerated on Linux
+
+
+# ── ldev-07: Examples on Linux (1) ────────────────────────────────────────────
+# support-desk probe (scrim / caret blink) red under Xvfb; unverified cause
+
+# 2026-10-09 (main → sniff merge, PR #154 Linux waves 1–4 + P2): the Linux
+# registry on main went 81 -> 78 -> 16 -> 9 -> 0 (see docs/build/impl/linux-waves-1-3.md
+# and linux-combined-validation.md; the badge_count_1m and p4_22 command-palette
+# .linux.png references were re-captured on Linux and reviewed by LOOK, closing
+# those two w5-175 rows). The six rows below were added on sniff after that
+# validation base and have never run on a Linux host (ldev-04 / ldev-07); they
+# stay until a Linux run says otherwise.
+
+
+# ── w5-175: Linux references moved by macOS work (6) ─────────────────────────
+# 2026-10-15 (main → sniff merge fee44bf1a6): Heat 2 moved these macOS references after
+# PR #157 re-captured their .linux.png twins; the owner's Linux agent re-captures them.
+
+# 2026-10-19 (main → sniff merge, PR #161): main a764460f6c pins BADGE_GLYPH_CONTRAST 6.1 and the
+# selection targets 5.65 / 8.45 on every host; the macOS references were re-blessed on the merge
+# (badge red / selected-row blue fills only), so their .linux.png twins are stale.
+
+# 2026-12-10 (Linux suite clean-up): every row below the status block passed
+# or was re-captured. A full `cargo nextest run --workspace -P ci-linux` on
+# Ubuntu 24.04 under Xvfb with the CI package set: the ldev-04 / ldev-07
+# example rows and the misc_19 / v22_1 w5-175 rows passed as they stand; the
+# seam_du10 wide / small and v22_1 breadcrumb rows passed after their
+# .linux.png twins were re-captured and reviewed (macOS work moved their
+# references: baf9820eac's device-aligned glyph icons, the DevTools panes
+# bee3bce8a5 / 78d85b3502 added). The section is empty.
+
+[devtools]
+# Was: scripts/devtools_known_reds.json maintained these same entries separately.
+

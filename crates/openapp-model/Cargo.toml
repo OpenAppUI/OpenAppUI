@@ -1,0 +1,103 @@
+[package]
+name          = "openapp-model"
+description = "Collection models for OpenApp: list, table, tree and grid model traits with change notification. Internal to OpenApp; depend on `openapp`."
+exclude = ["tests/"]  # tests and goldens never ship (one-package release; crates.io caps uploads at 10 MiB)
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+[lib]
+# Default. Listed explicitly so subsequent cards know where to extend.
+
+[lints.rust]
+# `cargo-llvm-cov` sets `cfg(coverage)` / `cfg(coverage_nightly)` while building
+# under a coverage run; the crate root gates `feature(coverage_attribute)` on the
+# latter and the Category-B KEEP+EXCLUDE sites use `#[cfg_attr(coverage_nightly,
+# coverage(off))]`. Register both cfg names so a normal 1.96 / nightly build does
+# not warn `unexpected_cfgs` on them (the cargo-llvm-cov-documented idiom).
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(coverage)',
+    'cfg(coverage_nightly)',
+] }
+
+[lints.clippy]
+doc_lazy_continuation = "allow"
+doc_overindented_list_items = "allow"
+# MSRV 1.88 (audit A34): same two allows as [workspace.lints.clippy] (see the root Cargo.toml).
+collapsible_if = "allow"
+manual_is_multiple_of = "allow"
+
+[dependencies]
+# The change-notification SUBSTRATE is pure std (DD2): no direct openapp-geo
+# line (zero geo use; ColumnWidth is model-local + geo-free, lands in p5m-20;
+# geo persists only transitively via signals' WidgetId — DD-41e).
+#
+# openapp-signals IS a direct crate-level dependency (DD2 / DD-41e): the one
+# runtime consumer is `FilteredListModel`'s signal-bound predicate (p5m-41) —
+# `with_signal_predicate` subscribes to a `Signal<F>` and re-filters (one
+# `Reset`) when the host's flush delivers a new predicate. This line was
+# deferred by p5m-01 to its justifying consumer; p5m-41 adds it here. NOT a
+# "change-coalescing tick" (CRATES.md:2827 mis-attribution rejected — the
+# signals graph is inert until the host pumps it, so coalescing cannot be a
+# synchronous model property; DD2).
+openapp-signals = { workspace = true } # DD-41e — FilteredListModel signal-bound predicate (p5m-41)
+openapp-trace = { workspace = true }   # substrate tracing
+# `openapp_geo::{MemoEq, ReflexiveEq}` — the total-equality tier
+# `openapp_signals::derived` memoizes on. Named ONLY to declare this crate's public
+# value types usable as a `derived` output; zero-dependency crate, no build cost.
+openapp-geo = { workspace = true }
+# `indexmap` — card w5-24: `Selection<K>` keeps its keys in selection order with
+# O(1) membership (the same vetted crate `ForEach<K>` keys its subtrees with).
+indexmap      = { workspace = true }
+log           = { workspace = true }   # KEPT — human decision 2026-06-05; trace-levels revamp deferred to Phase 5.1
+
+# p5m-21 (DD-E) — the `#[derive(ModelRow)]` proc-macro sub-crate, re-exported as
+# `openapp_model::ModelRow` (the derive) so apps never name it directly. The emitted
+# `impl ModelRow` / `RowsModel<R>` glue references `::openapp_model::{ModelRow, RowsModel,
+# CellValue, ColumnSpec, ColumnWidth}` — all landed here in this crate.
+openapp-model-derive = { workspace = true }
+imbl = { workspace = true } # Persistent snapshots in the canonical key index.
+
+[dev-dependencies]
+openapp-test-worker = { workspace = true }
+xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-env = { workspace = true }  # w6-11: the subprocess witness reads its child flag through the one parser
+openapp-signals = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# Self-edge with `__test-support` enabled so this crate's own integration tests
+# reach the `__test-support`-gated seams (`inner_ref_for_test`,
+# `mapped_inner_ref_for_test`) under `cargo test -p openapp-model`
+# (openapp-net idiom).
+openapp-model = { path = ".", features = ["__runtime-internal", "__test-support"] }
+
+# p5m-22 — `trybuild` drives the W-22.3 compile-FAIL witness: a type with no
+# `From<…> for CellValue` (and a lossy `u64`) must fail to build. This is the
+# band-aid-immune proof that cells are TYPED, not stringly/`Any` (a blanket
+# `From<T: Display>` would let `NotConvertible.into()` silently compile, which
+# trybuild then catches as an unexpected pass). The card's §4 coupling note
+# recommends riding p5m-21's harness; p5m-22 BLOCKS p5m-21, so p5m-21's harness
+# does not exist yet — this card therefore takes the §4 standalone alternative
+# (a non-derive `let _: CellValue = NotConvertible.into();` fixture under a
+# crate-local `trybuild` dev-dep). The observable — real compiler rejection +
+# captured `.stderr` — is identical either way. DD-F's "no Cargo.toml dep
+# change" governs the *production* dep set (`CellValue` is std-only); this is a
+# dev-only edge. Matches `openapp-widget`'s `trybuild = "1"` precedent;
+# MIT-licensed, pure-Rust, workspace MSRV satisfied.
+trybuild = "1"
+
+# p5m-testing — `proptest` drives the shared property-test infrastructure
+# (`tests/common/mod.rs`): bounded op-sequence generators + small-model
+# generators feed the differential equivalence tests (real proxy vs. naive
+# reference) and the replay-oracle round-trips. Already a workspace dependency
+# (pinned `=1.6.0` for MSRV; see workspace `Cargo.toml`), inherited here via
+# `workspace = true`. Dev-only — no production dep-set change.
+proptest = { workspace = true }
+
+[features]
+# Workspace pre-publication structure attachment; not an application callback door.
+__runtime-internal = []
+# 2026-08 *_for_test gating pass — widens the `#[cfg(any(test, feature =
+# "__test-support"))]` test seams to external test crates (openapp-net idiom).
+__test-support = []
