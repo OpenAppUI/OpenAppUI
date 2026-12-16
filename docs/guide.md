@@ -94,103 +94,34 @@ The framework opens the X11 and Wayland libraries at run time. So the build need
 
 ### The prebuilt Skia archive
 
-The build links Skia from a prebuilt archive. It does not build Skia from source. If no archive matches the build, the build stops with an error that says the archive is missing.
+OpenAppUI's published crates provide the patched Skia bindings and automatically fetch the matching prebuilt archive during a normal Cargo build. If you install `openapp` from crates.io, you do not need a source checkout, Python, or a `SKIA_BINARIES_URL` setting.
 
-OpenAppUI v0.2 uses Skia milestone 158 through the Skia bindings 0.158.0. The archives for this version are in a release with the tag `skia-binaries-0.158.0`.
+The archive is matched to the published bindings and verified before it is used. Most app developers can leave the build setup alone.
 
-The environment variable `SKIA_BINARIES_URL` tells the build where the archive is. Its value is a URL template. The build puts the bindings version in place of `{tag}` and the archive key in place of `{key}`. Keep both as they are. A `file://` URL points at an archive on your disk.
-
-To get the archive in a clone of the framework repository, do these steps:
-
-1. Install Python 3.
-2. In the root of the clone, run `python3 scripts/skia_prebuilt.py fetch`.
-3. Copy the `SKIA_BINARIES_URL=…` line that the script writes.
-4. Export the variable in every shell that runs cargo.
-
-The script downloads the archive for your host over HTTPS into the folder `.cache/openapp-skia/skia-binaries-0.158.0` in your home folder. It needs no GitHub account and no sign-in. Then it writes a `file://` URL to that archive:
-
-```bash
-python3 scripts/skia_prebuilt.py fetch
-# The script writes a line of this form:
-#   SKIA_BINARIES_URL=file://<cache-folder>/skia-binaries-{key}.tar.gz
-export SKIA_BINARIES_URL='file://<cache-folder>/skia-binaries-{key}.tar.gz'
-```
-
-In Windows PowerShell, set the variable with `$env:SKIA_BINARIES_URL = '<the URL>'`.
-
-Each archive comes with a qualification receipt: a file with the name of the archive and the extension `.qualified-v1.json`. The script downloads the receipt with the archive and compares the two. If the receipt is missing or does not match the archive, the script stops with an error and writes no URL. Then the release has no usable archive for your host.
-
-These options change what the script reads:
-
-- `--repo <owner>/<name>` reads the releases of a different GitHub repository.
-- `--dest <folder>` puts the archive in a different folder.
-- The environment variable `GH_TOKEN` gives the script a GitHub token, which a private repository needs.
-
-For an app outside the clone, set the same variable to the archive location:
-
-```bash
-export SKIA_BINARIES_URL='https://github.com/OpenAppUI/OpenAppUI/releases/download/skia-binaries-{tag}/skia-binaries-{key}.tar.gz'
-```
-
-The archive key includes the Cargo features of Skia. The `pdf` feature of `openapp` changes the key, so it needs an archive for that key. *Developer workflow and build reference* gives the details.
+When working from a framework source checkout, `scripts/skia_prebuilt.py fetch` can download the archive into a local cache and print a `SKIA_BINARIES_URL` value. Set that variable only when you want to use a local archive or override the default download.
 
 ## Add OpenAppUI to your app
 
-Your app depends on the `openapp` crate only. You never add one of the `openapp-*` crates that it uses internally.
+The published `openapp` crate is the app-facing entry point. Cargo downloads its supporting OpenAppUI crates and other dependencies automatically. Standard apps do not need a Git dependency, a local framework checkout, or a `[patch.crates-io]` table.
 
-### Why your app repeats the patch table
+### Install the crate
 
-The framework uses changed copies of six crates: `notify`, `skia-safe`, `skia-bindings`, `accesskit_macos`, `winit` and `taffy`. Its workspace replaces these crates with a `[patch.crates-io]` table. Cargo applies a `[patch]` table only from the root of the workspace that it builds. It ignores the patch table of a dependency. So the root `Cargo.toml` of your app must repeat the same six entries. Without them, Cargo builds your app against the unchanged crates, and the build fails.
+Create a project and add `openapp` from [crates.io](https://crates.io/crates/openapp):
 
-### The dependency declaration
+```bash
+cargo new hello
+cd hello
+cargo add openapp
+```
 
-Add these tables to the root `Cargo.toml` of your app:
+This adds the current published version to `hello/Cargo.toml`:
 
 ```toml
 [dependencies]
-openapp = { git = "https://github.com/OpenAppUI/OpenAppUI", tag = "v0.2.5" }
-
-[patch.crates-io]
-notify          = { git = "https://github.com/OpenAppUI/OpenAppUI", tag = "v0.2.5" }
-skia-safe       = { git = "https://github.com/OpenAppUI/OpenAppUI", tag = "v0.2.5" }
-skia-bindings   = { git = "https://github.com/OpenAppUI/OpenAppUI", tag = "v0.2.5" }
-accesskit_macos = { git = "https://github.com/OpenAppUI/OpenAppUI", tag = "v0.2.5" }
-winit           = { git = "https://github.com/OpenAppUI/OpenAppUI", tag = "v0.2.5" }
-taffy           = { git = "https://github.com/OpenAppUI/OpenAppUI", tag = "v0.2.5" }
+openapp = "0.2.5"
 ```
 
-You can also build against a local clone of the framework repository. Then the declaration uses paths into the clone. This example puts the clone `OpenAppUI` next to the folder of your app:
-
-```toml
-[dependencies]
-openapp = { path = "../OpenAppUI/crates/openapp" }
-
-[patch.crates-io]
-notify          = { path = "../OpenAppUI/vendor/notify-8.2.0" }
-skia-safe       = { path = "../OpenAppUI/third_party/rust_skia_m158/skia-safe" }
-skia-bindings   = { path = "../OpenAppUI/third_party/rust_skia_m158/skia-bindings" }
-accesskit_macos = { path = "../OpenAppUI/third_party/accesskit_macos" }
-winit           = { path = "../OpenAppUI/vendor/winit-0.30.13" }
-taffy           = { path = "../OpenAppUI/vendor/taffy-0.14.0" }
-```
-
-### The build profiles
-
-Copy these profiles into the root `Cargo.toml` of your app. They are the profiles of the framework repository, which keeps Skia optimized also in a debug build:
-
-```toml
-[profile.release]
-opt-level     = 3
-lto           = "thin"
-codegen-units = 1
-strip         = true
-
-# Keep Skia optimized in debug builds.
-[profile.dev.package.skia-safe]
-opt-level = 3
-[profile.dev.package.skia-bindings]
-opt-level = 3
-```
+The `openapp` crate is the only OpenAppUI dependency most apps need. Its published `openapp-*` crates are pulled in automatically. Use the optional features below when your app needs them.
 
 ### Cargo features
 
@@ -208,13 +139,14 @@ This chapter builds two small apps: a window with one button, and a counter. On 
 
 ## Make the project
 
-Make a binary crate with Cargo. Then add the dependency, the patch table and the profiles from *Introduction and requirements*.
+Create a binary crate and add the published OpenAppUI dependency with Cargo:
 
 1. Run `cargo new hello`.
-2. Add the `[dependencies]` and `[patch.crates-io]` tables to `hello/Cargo.toml`.
-3. Add the build profiles to `hello/Cargo.toml`.
+2. Change into the project with `cd hello`.
+3. Run `cargo add openapp` to add the published crate from crates.io.
 4. On macOS, add the `MACOSX_DEPLOYMENT_TARGET` setting to `hello/.cargo/config.toml`.
-5. Export `SKIA_BINARIES_URL` in your shell.
+
+Cargo handles the supporting OpenAppUI crates and the Skia archive during the build.
 
 ## The smallest app
 
