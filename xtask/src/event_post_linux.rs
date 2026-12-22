@@ -77,6 +77,16 @@ pub fn key(window: u32, keysym: u32) -> Result<(), TestError> {
 
 /// Inject a chord while the X11 root, rather than OpenApp, has keyboard focus.
 pub fn global_chord(keysyms: &[u32]) -> Result<(), TestError> {
+    chord(None, keysyms, std::time::Duration::ZERO)
+}
+
+/// Focus `window`, or the X11 root when `None`, and inject a chord, waiting `hold`
+/// after each key goes down as a person does.
+pub fn chord(
+    window: Option<u32>,
+    keysyms: &[u32],
+    hold: std::time::Duration,
+) -> Result<(), TestError> {
     let (connection, screen) = x11rb::connect(None).map_err(|e| TestError::Other(e.to_string()))?;
     let setup = connection.setup();
     let mapping = connection
@@ -100,7 +110,7 @@ pub fn global_chord(keysyms: &[u32]) -> Result<(), TestError> {
     connection
         .set_input_focus(
             x11rb::protocol::xproto::InputFocus::PARENT,
-            setup.roots[screen].root,
+            window.unwrap_or(setup.roots[screen].root),
             x11rb::CURRENT_TIME,
         )
         .map_err(|e| TestError::Other(e.to_string()))?
@@ -119,6 +129,9 @@ pub fn global_chord(keysyms: &[u32]) -> Result<(), TestError> {
                 .map_err(|e| TestError::Other(e.to_string()))?
                 .check()
                 .map_err(|e| TestError::Other(e.to_string()))?;
+            if kind == x11rb::protocol::xproto::KEY_PRESS_EVENT {
+                std::thread::sleep(hold);
+            }
         }
     }
     connection

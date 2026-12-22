@@ -535,7 +535,8 @@ fn devtools_hotkey_armed() -> bool {
     DEVTOOLS_HOTKEY_CALLBACK.with(|slot| slot.get().is_some())
 }
 
-/// Dispatch the canonical action bound to `hotkey`. For
+/// Dispatch the canonical action bound to `hotkey` for `inspected`, the window
+/// that had keyboard focus when the chord was pressed. For
 /// `CmdShiftI` this is the DevTools fire seam ([`fire_devtools_hotkey`]) —
 /// the SAME action the widget-runtime KeyDown path drives, so an out-of-app
 /// global-monitor hit and an in-app keystroke converge on one idempotent
@@ -544,12 +545,12 @@ fn devtools_hotkey_armed() -> bool {
 /// Kept as a free fn (not a method) so the monitor dispatch closure can name
 /// it without capturing the service.
 #[cfg(any(windows, target_os = "macos", target_os = "linux", test))]
-pub(crate) fn dispatch_hotkey_action(hotkey: Hotkey) {
+pub(crate) fn dispatch_hotkey_action(hotkey: Hotkey, inspected: Option<crate::WindowId>) {
     match hotkey {
         Hotkey::CmdShiftI => {
             // Ignore the bool: `false` merely means DevTools isn't armed on
             // this thread (a no-op fire), which is a valid state.
-            let _ = fire_devtools_hotkey(crate::focused_window());
+            let _ = fire_devtools_hotkey(inspected);
         }
     }
 }
@@ -730,7 +731,7 @@ pub(crate) mod monitor {
                     .filter(|hotkey| hotkey.matches_keydown(&event))
                     .collect();
                 for hotkey in hits {
-                    dispatch_hotkey_action(hotkey);
+                    dispatch_hotkey_action(hotkey, crate::focused_window());
                 }
             });
             if let Some(handle) = self

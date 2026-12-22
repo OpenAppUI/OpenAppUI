@@ -33,6 +33,7 @@ pub fn run(args: &[String]) -> i32 {
         "window_handle",
         "startup_failure",
         "global_hotkey",
+        "global_hotkey_in_app",
         "global_menu",
     ] {
         match Command::new(&executable)
@@ -48,6 +49,14 @@ pub fn run(args: &[String]) -> i32 {
     }
     0
 }
+
+/// The windows the DevTools hotkey fired for in the `global_hotkey_in_app` case.
+static HOTKEY_SUBJECTS: std::sync::Mutex<Vec<Option<WindowId>>> = std::sync::Mutex::new(Vec::new());
+/// How often that case presses the chord. A press that lands while the loop is
+/// drawing reaches the hotkey before the grab's FocusOut does and hides a lost
+/// focus, which one press in four did.
+const HOTKEY_PRESSES: usize = 8;
+
 fn probe(name: &str) -> i32 {
     if name == "global_hotkey" {
         return hotkey_probe();
@@ -107,6 +116,12 @@ fn probe(name: &str) -> i32 {
                 handle.set_ime_cursor_area(openapp::Rect::new(20.0, 40.0, 2.0, 20.0));
             }
             self.handle = Some(handle.clone());
+            if self.name == "global_hotkey_in_app" {
+                openapp_platform::set_devtools_hotkey_callback(|subject| {
+                    HOTKEY_SUBJECTS.lock().unwrap().push(subject);
+                });
+                openapp_platform::install_system_hotkey_service();
+            }
             if self.name == "global_menu" {
                 use openapp_platform_services::{MenuDef, MenuItem};
                 let menu = MenuDef::new(
@@ -180,6 +195,33 @@ fn probe(name: &str) -> i32 {
                 .unwrap();
                 self.injected = true;
             }
+            // The window manager focuses a new window in its own time, and a focus
+            // change during the grab would hide the FocusOut this case is about.
+            if self.name == "global_hotkey_in_app"
+                && self.frames > 0
+                && Instant::now() >= self.deadline - Duration::from_millis(7000)
+            {
+                let handle = self.handle.as_ref().unwrap();
+                if !self.injected {
+                    let xid = handle.x11_window().unwrap() as u32;
+                    // Pressed from another thread, so this loop runs while the
+                    // keys are down: the release gives the window its focus back.
+                    std::thread::spawn(move || {
+                        let chord = [0xffe3, 0xffe1, u32::from(b'i')];
+                        for _ in 0..HOTKEY_PRESSES {
+                            crate::event_post::chord(Some(xid), &chord, Duration::from_millis(50))
+                                .unwrap();
+                        }
+                    });
+                    self.injected = true;
+                }
+                let subjects = HOTKEY_SUBJECTS.lock().unwrap();
+                assert!(
+                    subjects.iter().all(|subject| *subject == Some(handle.id())),
+                    "the chord inspects the window it was pressed in: {subjects:?}"
+                );
+                self.key = subjects.len() == HOTKEY_PRESSES;
+            }
             if self.name == "ime" && self.preedit && !self.committed {
                 crate::event_post::key(
                     self.handle.as_ref().unwrap().x11_window().unwrap() as u32,
@@ -189,7 +231,10 @@ fn probe(name: &str) -> i32 {
                 self.committed = true;
             }
             if self.frames > 0
-                && (!matches!(self.name.as_str(), "keyboard" | "ime") || self.key)
+                && (!matches!(
+                    self.name.as_str(),
+                    "keyboard" | "ime" | "global_hotkey_in_app"
+                ) || self.key)
                 && !self.closed
             {
                 if self.name == "close_veto" {
@@ -248,7 +293,7 @@ fn probe(name: &str) -> i32 {
     if name == "close_veto" {
         assert_eq!(app.attempts, 2);
     }
-    if matches!(name, "keyboard" | "ime") {
+    if matches!(name, "keyboard" | "ime" | "global_hotkey_in_app") {
         assert!(app.key);
     }
     if name == "global_menu" {
@@ -269,7 +314,8 @@ fn hotkey_probe() -> i32 {
     use openapp_platform::linux::{bus, hotkey::LinuxHotkeyService};
     use std::sync::atomic::{AtomicUsize, Ordering};
     static FIRED: AtomicUsize = AtomicUsize::new(0);
-    openapp_platform::hotkey_service::set_devtools_hotkey_callback(|_subject| {
+    openapp_platform::hotkey_service::set_devtools_hotkey_callback(|subject| {
+        assert_eq!(subject, None, "no window of this app has the focus");
         FIRED.fetch_add(1, Ordering::SeqCst);
     });
     let service = LinuxHotkeyService::new();

@@ -21,6 +21,19 @@ pub(crate) fn native_window(id: crate::WindowId) -> Option<std::sync::Arc<winit:
     PARENTS.with(|parents| parents.borrow().get(&id)?.upgrade())
 }
 
+/// The live framework window whose native X11 window is `xid`.
+#[cfg_attr(debug_assertions, inline(never))]
+pub(crate) fn window_for_x11(xid: u64) -> Option<crate::WindowId> {
+    use winit::raw_window_handle::HasWindowHandle as _;
+    PARENTS.with(|parents| {
+        parents.borrow().iter().find_map(|(id, window)| {
+            let window = window.upgrade()?;
+            let raw = window.window_handle().ok()?.as_raw();
+            (super::window_handle::x11_window_from_raw_handle(raw) == Some(xid)).then_some(*id)
+        })
+    })
+}
+
 #[cfg_attr(debug_assertions, inline(never))]
 pub(crate) fn first_window() -> Option<crate::WindowId> {
     crate::focused_window().or_else(|| {
