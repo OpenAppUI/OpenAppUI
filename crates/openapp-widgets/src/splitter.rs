@@ -1165,7 +1165,7 @@ impl Widget for Splitter {
             return result;
         }
         match event {
-            UiEvent::KeyDown { key, repeat, .. } if !*repeat => {
+            UiEvent::KeyDown { key, .. } => {
                 let handled = split_keyboard_steps(
                     self.orientation.get(),
                     &ctx.direction().horizontal_key(key),

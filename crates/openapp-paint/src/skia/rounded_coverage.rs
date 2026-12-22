@@ -967,6 +967,59 @@ struct CoveragePlan {
     recipe: Recipe,
     kernel: kernel::Kernel,
 }
+/// `rect` as [`coverage_plan`] can place it on the `f32` pixel grid: `rect`
+/// itself unless it reaches past that grid. A shape that does is `None` when it
+/// lies outside `clip`; else its edges far outside `clip` are brought near it,
+/// which leaves every pixel in `clip` as it was — an edge moves only where the
+/// clip shows the straight inside of the shape, clear of its corners and outline.
+fn near_clip(
+    rect: openapp_geo::space::Rect<openapp_geo::space::Committed>,
+    radius: f32,
+    stroke: &Stroke,
+    matrix: [f32; 9],
+    clip: skia_safe::IRect,
+) -> Option<openapp_geo::space::Rect<openapp_geo::space::Committed>> {
+    // Half the grid, so the outline and the antialiased fringe fit too.
+    const REACH: f64 = 8_388_608.0;
+    let [a, b, tx, c, d, ty] = [0, 1, 2, 3, 4, 5].map(|i| f64::from(matrix[i]));
+    let (left, top) = (f64::from(rect.origin.x), f64::from(rect.origin.y));
+    let right = left + f64::from(rect.size.width);
+    let bottom = top + f64::from(rect.size.height);
+    let reaches =
+        |x: f64, y: f64| (a * x + b * y + tx).abs() > REACH || (c * x + d * y + ty).abs() > REACH;
+    let corners = [(left, top), (right, top), (left, bottom), (right, bottom)];
+    if !corners.into_iter().any(|(x, y)| reaches(x, y)) {
+        return Some(rect);
+    }
+    // The clip in the shape's own coordinates.
+    let determinant = a * d - b * c;
+    let shown = [
+        (clip.left, clip.top),
+        (clip.right, clip.top),
+        (clip.left, clip.bottom),
+        (clip.right, clip.bottom),
+    ]
+    .map(|(x, y)| {
+        let (x, y) = (f64::from(x) - tx, f64::from(y) - ty);
+        ((d * x - b * y) / determinant, (a * y - c * x) / determinant)
+    });
+    let pixel = (a.abs() + b.abs() + c.abs() + d.abs()) / determinant.abs();
+    let margin = 2.0 * (f64::from(radius) + f64::from(stroke.width) + pixel);
+    let near = |from: f64, to: f64, axis: fn((f64, f64)) -> f64| {
+        let shown = shown.map(axis);
+        let low = shown.into_iter().fold(f64::INFINITY, f64::min) - margin;
+        let high = shown.into_iter().fold(f64::NEG_INFINITY, f64::max) + margin;
+        (from < high && to > low).then(|| (from.max(low), to.min(high)))
+    };
+    let (left, right) = near(left, right, |p| p.0)?;
+    let (top, bottom) = near(top, bottom, |p| p.1)?;
+    Some(openapp_geo::space::Rect::new(
+        left as f32,
+        top as f32,
+        (right - left) as f32,
+        (bottom - top) as f32,
+    ))
+}
 fn coverage_plan(
     canvas: &Canvas,
     rect: openapp_geo::space::Rect<openapp_geo::space::Committed>,
@@ -1013,6 +1066,8 @@ fn coverage_plan(
     if rect.size.width <= 0.0 || rect.size.height <= 0.0 {
         return None;
     }
+    let clip = canvas.device_clip_bounds()?;
+    let rect = near_clip(rect, radius, stroke, v, clip)?;
     // Normalize the geometry origin before f32 device addition. Integer
     // placement is not part of coverage identity and is applied once below.
     let x = f64::from(v[0]) * f64::from(rect.origin.x)
@@ -1024,7 +1079,7 @@ fn coverage_plan(
     let integer = (x.floor(), y.floor());
     let phase = ((x - integer.0) as f32, (y - integer.1) as f32);
     assert!(
-        integer.0.abs() <= 16_777_216.0 && integer.1.abs() <= 16_777_216.0,
+        super::paint_convert::on_pixel_grid(integer),
         "rounded-stroke: unsupported device placement range"
     );
     let canonical = Matrix::new_all(v[0], v[1], phase.0, v[3], v[4], phase.1, 0.0, 0.0, 1.0);
@@ -1103,7 +1158,6 @@ fn coverage_plan(
                 .all(|n| n.abs() <= 16_777_216.0),
         "rounded-stroke: unsupported coverage extent"
     );
-    let clip = canvas.device_clip_bounds()?;
     // The receiving clip may expose only the fully opaque interior of a
     // rounded shape. In that case the exact coverage is a device rect;
     // no padded tiles, region construction or mask shader are needed.

@@ -624,7 +624,19 @@ pub(crate) fn nice_step(raw: f64) -> f64 {
     NICE.iter()
         .map(|m| m * mag)
         .find(|s| *s >= raw * (1.0 - 1e-9))
-        .unwrap_or(10.0 * mag)
+        .filter(|s| s.is_finite())
+        // At the end of the f64 range the next nice number is past it.
+        .unwrap_or(raw)
+}
+
+/// `(max - min) / part`, also where the difference alone overflows.
+fn share(min: f64, max: f64, part: f64) -> f64 {
+    let span = max - min;
+    if span.is_finite() {
+        span / part
+    } else {
+        max / part - min / part
+    }
 }
 
 /// The next smaller nice step.
@@ -650,8 +662,12 @@ pub(crate) fn nice_domain(min: f64, max: f64, length: f32, vertical: bool) -> (f
     let target = (length / if vertical { SPACING_Y } else { SPACING_X })
         .floor()
         .clamp(2.0, 10.0) as f64;
-    let step = nice_step((max - min) / target);
-    ((min / step).floor() * step, (max / step).ceil() * step)
+    let step = nice_step(share(min, max, target));
+    let end = |v: f64| v.clamp(f64::MIN, f64::MAX);
+    (
+        end((min / step).floor() * step),
+        end((max / step).ceil() * step),
+    )
 }
 
 /// Whether `v` is a whole multiple of `step`.
@@ -666,11 +682,15 @@ fn linear_values(min: f64, max: f64, target: f64, snap_ends: bool) -> Vec<(f64, 
     if !(min.is_finite() && max.is_finite()) || max <= min {
         return vec![(min, 0)];
     }
-    let mut step = nice_step((max - min) / target);
+    let mut step = nice_step(share(min, max, target));
     // The domain was niced to some step; the ticks take the largest nice step
-    // that both ends are multiples of, so the ends are ticks.
-    while snap_ends && !(multiple(min, step) && multiple(max, step)) && step > (max - min) * 1e-6 {
-        step = smaller_step(step);
+    // that both ends are multiples of, so the ends are ticks. Ends that no
+    // reasonable step meets keep the automatic one.
+    if snap_ends {
+        step = std::iter::successors(Some(step), |s| Some(smaller_step(*s)))
+            .take_while(|s| share(min, max, *s) <= MAX_STEPS)
+            .find(|s| multiple(min, *s) && multiple(max, *s))
+            .unwrap_or(step);
     }
     let digits = (0u8..=10)
         .find(|d| multiple(step * 10f64.powi(i32::from(*d)), 1.0))

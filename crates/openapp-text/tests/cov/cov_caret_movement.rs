@@ -35,8 +35,8 @@
 //!
 //! UAX-29 word boundaries are computed by the free functions
 //! `prev_word_boundary` / `next_word_boundary` in `src/caret.rs`, which call
-//! `unicode_segmentation::split_word_bound_indices`. The expected byte
-//! offsets below are the UAX-29 segment-start indices for the fixtures,
+//! `unicode_segmentation::split_word_bound_indices` and pass over spaces. The
+//! expected byte offsets below are the word ends and starts of the fixtures,
 //! derived analytically and pinned as constants (NOT re-derived through the
 //! same library — that would be a circular oracle).
 //!
@@ -105,22 +105,26 @@ fn pos(caret: &Caret) -> usize {
 //
 // Boundary START indices, ascending:  0, 3, 4, 5, 8, 9, 12
 //
-// move_word_right(pos) lands on the FIRST boundary strictly > pos.
-// move_word_left(pos)  lands on the LAST  boundary strictly < pos.
+// A step passes the spaces before (right) or after (left) the word it takes:
+// move_word_right(pos) lands on the FIRST segment END > pos that is no space's.
+// move_word_left(pos)  lands on the LAST  segment START < pos that is no space's.
 // (Per `next_word_boundary` / `prev_word_boundary` in src/caret.rs.)
 // ─────────────────────────────────────────────────────────────────────────
 
 const FIXTURE: &str = "foo, bar baz";
-/// UAX-29 word-segment start indices for FIXTURE, ascending (analytically
-/// derived; see the block comment above). The trailing 12 is `len`.
-const WORD_BOUNDARIES: [usize; 7] = [0, 3, 4, 5, 8, 9, 12];
+/// Where successive `move_word_right`s from 0 land in FIXTURE: after "foo",
+/// ",", " bar" and " baz" (analytically derived; see the block comment above).
+const RIGHT_STOPS: [usize; 4] = [3, 4, 8, 12];
+/// Where successive `move_word_left`s from the end land: before "baz",
+/// "bar ", ", " and "foo".
+const LEFT_STOPS: [usize; 4] = [9, 5, 3, 0];
 
 // ─────────────────────────────────────────────────────────────────────────
 // move_word_right — EXACT landings, full left→right sweep
 // ─────────────────────────────────────────────────────────────────────────
 
 /// From offset 0, each successive `move_word_right` lands on the EXACT next
-/// UAX-29 boundary: 0 → 3 → 4 → 5 → 8 → 9 → 12, then idempotent at 12.
+/// word end: 0 → 3 → 4 → 8 → 12, then idempotent at 12.
 #[test]
 fn move_word_right_lands_on_each_exact_boundary_from_zero() {
     on_main(|| {
@@ -129,13 +133,13 @@ fn move_word_right_lands_on_each_exact_boundary_from_zero() {
         assert_eq!(FIXTURE.len(), 12, "fixture length regressed");
         assert_eq!(pos(&caret), 0, "fresh caret must start at 0");
 
-        // Walk the boundary table forward, asserting each EXACT landing.
-        for &expected in WORD_BOUNDARIES.iter().skip(1) {
+        // Walk the stops, asserting each EXACT landing.
+        for expected in RIGHT_STOPS {
             caret.move_word_right(&registry);
             assert_eq!(
                 pos(&caret),
                 expected,
-                "move_word_right must land on the exact next UAX-29 boundary"
+                "move_word_right must land on the exact next word end"
             );
         }
         // Already at len (12); one more move is a no-op (next_word_boundary
@@ -171,7 +175,7 @@ fn move_word_right_from_mid_word_jumps_to_next_boundary() {
 // ─────────────────────────────────────────────────────────────────────────
 
 /// From the document end, each successive `move_word_left` lands on the
-/// EXACT previous UAX-29 boundary: 12 → 9 → 8 → 5 → 4 → 3 → 0, then
+/// EXACT previous word start: 12 → 9 → 5 → 3 → 0, then
 /// idempotent at 0. `move_word_left` had NO direct test before this.
 #[test]
 fn move_word_left_lands_on_each_exact_boundary_from_end() {
@@ -181,14 +185,13 @@ fn move_word_left_lands_on_each_exact_boundary_from_end() {
         caret.move_doc_end(&registry);
         assert_eq!(pos(&caret), 12, "move_doc_end must land on len");
 
-        // Walk the boundary table BACKWARD, asserting each EXACT landing.
-        // Skip the last element (12, the start point); iterate 9,8,5,4,3,0.
-        for &expected in WORD_BOUNDARIES.iter().rev().skip(1) {
+        // Walk the stops, asserting each EXACT landing.
+        for expected in LEFT_STOPS {
             caret.move_word_left(&registry);
             assert_eq!(
                 pos(&caret),
                 expected,
-                "move_word_left must land on the exact previous UAX-29 boundary"
+                "move_word_left must land on the exact previous word start"
             );
         }
         // Already at 0; one more move is a no-op (prev_word_boundary returns
@@ -219,36 +222,22 @@ fn move_word_left_from_mid_word_jumps_to_word_start() {
     });
 }
 
-/// Word movement is a faithful inverse on this fixture: stepping right N
-/// times then left N times returns to the same offsets at every step. This
-/// pins the symmetry of `next_word_boundary` / `prev_word_boundary`.
+/// Rightward steps land on word ends and leftward ones on word starts, so
+/// the way back passes each word once but stops on its other side.
 #[test]
-fn word_movement_right_then_left_is_inverse() {
+fn word_movement_right_then_left_passes_each_word_once() {
     on_main(|| {
         let (registry, caret) = make(FIXTURE);
-        // March right collecting landings.
-        let mut going_right = Vec::new();
-        for _ in 0..6 {
+        let going_right = RIGHT_STOPS.map(|_| {
             caret.move_word_right(&registry);
-            going_right.push(pos(&caret));
-        }
-        assert_eq!(
-            going_right,
-            vec![3, 4, 5, 8, 9, 12],
-            "rightward landings must match the boundary table"
-        );
-        // Now march left; landings must be the reverse boundary sequence
-        // ending at 0.
-        let mut going_left = Vec::new();
-        for _ in 0..6 {
+            pos(&caret)
+        });
+        assert_eq!(going_right, RIGHT_STOPS);
+        let going_left = LEFT_STOPS.map(|_| {
             caret.move_word_left(&registry);
-            going_left.push(pos(&caret));
-        }
-        assert_eq!(
-            going_left,
-            vec![9, 8, 5, 4, 3, 0],
-            "leftward landings must be the inverse, ending at 0"
-        );
+            pos(&caret)
+        });
+        assert_eq!(going_left, LEFT_STOPS);
     });
 }
 

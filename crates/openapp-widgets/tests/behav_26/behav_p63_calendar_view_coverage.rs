@@ -499,12 +499,11 @@ fn keydown_arrow_right_moves_selection_via_handle() {
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// Keyboard fall-through — a non-arrow KeyDown is Ignored (the `_ =>` arm), and
-// a REPEAT arrow is Ignored (the `if !*repeat` guard) — neither moves the
-// selection.
+// Keyboard fall-through — a non-arrow KeyDown is Ignored (the `_ =>` arm) and
+// leaves the selection; a REPEAT arrow (a held key) moves it like a press.
 // ═════════════════════════════════════════════════════════════════════════
 #[test]
-fn keydown_non_arrow_and_repeat_are_ignored() {
+fn keydown_non_arrow_is_ignored_and_repeat_steps() {
     on_main(|| {
         let scope = SignalScope::new();
         scope.run(|| {
@@ -533,22 +532,22 @@ fn keydown_non_arrow_and_repeat_are_ignored() {
                 "a non-arrow key leaves the selection untouched"
             );
 
-            // A REPEAT ArrowRight is gated out by `if !*repeat` → Ignored.
-            let repeat_right = openapp_platform::input_recipe::KeyDown {
-                key: Key::ArrowRight,
+            // A REPEAT ArrowDown (a held key) moves one more week.
+            let repeat_down = openapp_platform::input_recipe::KeyDown {
+                key: Key::ArrowDown,
                 modifiers: Modifiers::default(),
                 repeat: true,
             }
             .build();
             assert_eq!(
-                dispatch(&scope, &cal, &repeat_right),
-                EventResult::Ignored,
-                "a REPEAT arrow KeyDown is gated out (`if !*repeat`) → Ignored"
+                dispatch(&scope, &cal, &repeat_down),
+                EventResult::Handled,
+                "a REPEAT arrow KeyDown steps like a press"
             );
             assert_eq!(
                 selected.peek(),
-                seed,
-                "a repeat arrow does not move the selection"
+                seed.add_days(7),
+                "a repeated ArrowDown moves the selection one week"
             );
         });
     });

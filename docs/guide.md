@@ -5818,7 +5818,7 @@ fn main() -> Result<(), PlatformError> {
 
         let show = button("Show splash");
         show.clicked().listen(clone_capture!([handle], move |_| {
-            let body = column().padding(24.0).child(text("Notes 0.2 — loading…"));
+            let body = text("Notes 0.2 — loading…");
             match splash_screen(body, Size { width: 480.0, height: 280.0 })
                 .centered_in(Size { width: 1920.0, height: 1080.0 })
                 .show()
@@ -5846,7 +5846,7 @@ fn main() -> Result<(), PlatformError> {
 }
 ```
 
-The size is an argument because the splash window has no frame to resize. Also, the framework does not measure the content before the window opens. The framework shows the content in the splash window, and your app does not route a body to that window.
+The size is an argument because the splash window has no frame to resize. Also, the framework does not measure the content before the window opens. The framework shows the content in the splash window, and your app does not route a body to that window. An event handler runs outside a build closure, so a container that takes children panics there. For a body with children, pass `dynamic(Signal::new(()), (), |_, _| column().child(..))`, which builds them when the window opens.
 
 **Warning:** `splash_screen` panics when a dimension of the size is zero, negative or not finite.
 
@@ -15792,8 +15792,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{line}");
     }
     // An unknown unit: `value` prints the number and the raw identifier, `try_value` answers `None`.
-    let furlongs = Value::unit(12.0, "furlong", UnitOptions::defaults());
-    assert_eq!(format::try_value(&furlongs, &Locale::EN_US), None);
+    let points = Value::unit(12.0, "story-point", UnitOptions::defaults());
+    assert_eq!(format::try_value(&points, &Locale::EN_US), None);
 
     let app = WidgetApp::new(|| {
         // The label reads the format locale, so it formats again after a locale switch.

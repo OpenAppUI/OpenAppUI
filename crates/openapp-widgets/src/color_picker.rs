@@ -182,6 +182,10 @@ pub struct ColorPicker {
     /// the same signal observes each change. A binding, so a field of a larger
     /// value binds too ([`Signal::project`]).
     color: SignalBinding<Color>,
+    /// The hue, saturation and value the user last picked, which the color
+    /// itself cannot always say: a gray has no hue, black no saturation, and
+    /// a dark color only rounded ones. [`hsv_of`] is the one reader.
+    picked: Signal<Option<[f32; 3]>>,
 
     /// Whether the optional alpha strip is shown (`.alpha(true)`). Default
     /// `false`.
@@ -201,6 +205,23 @@ pub struct ColorPicker {
     /// (interior-mutable; `handle` is `&self`), mirroring
     /// `Slider::is_dragging`.
     drag: crate::adjustment_gesture::AdjustmentGesture<DragTarget, Color>,
+}
+
+/// The hue, saturation and value `color` is shown and edited at: the `picked`
+/// ones while they make this color, else its own — with the picked hue for a
+/// gray, which has none.
+fn hsv_of(color: Color, picked: Option<[f32; 3]>) -> [f32; 3] {
+    let own = [color.hue(), color.saturation(), color.value()];
+    let Some([hue, sat, val]) = picked else {
+        return own;
+    };
+    if Color::from_hsv(hue, sat, val, alpha_f32(color)) == color {
+        [hue, sat, val]
+    } else if own[1] == 0.0 {
+        [hue, own[1], own[2]]
+    } else {
+        own
+    }
 }
 
 fn picker_regions(
@@ -297,6 +318,7 @@ impl ColorPicker {
             sizing: openapp_widget::LayoutStyle::default(),
             effects: openapp_widget::SurfacePaintState::default(),
             color,
+            picked: Signal::new(None),
             alpha: false,
             slots: openapp_style::StyleSlots::default(),
             regions: Rc::new(Default::default()),
@@ -338,8 +360,8 @@ impl ColorPicker {
         let (sat, val) = sv_fraction(r, pos);
         let sat = regions.direction.fraction(sat);
         // PRESERVE the non-dragged channels: SV drag keeps hue + alpha.
-        let recomposed = Color::from_hsv(cur.hue(), sat, val, alpha_f32(cur));
-        self.write(cur, recomposed);
+        let [hue, ..] = hsv_of(cur, self.picked.peek());
+        self.pick(cur, [hue, sat, val], alpha_f32(cur));
     }
 
     /// Recompose + write for a hue-strip drag: map the cursor against
@@ -367,8 +389,8 @@ impl ColorPicker {
         let r = regions.hue;
         let frac = regions.direction.fraction(horizontal_fraction(r, pos));
         let hue = (frac * 360.0).min(HUE_MAX);
-        let recomposed = Color::from_hsv(hue, cur.saturation(), cur.value(), alpha_f32(cur));
-        self.write(cur, recomposed);
+        let [_, sat, val] = hsv_of(cur, self.picked.peek());
+        self.pick(cur, [hue, sat, val], alpha_f32(cur));
     }
 
     /// Recompose + write for an alpha-strip drag: map the cursor against
@@ -381,15 +403,18 @@ impl ColorPicker {
             .expect(openapp_widget::UNPREPARED_GEOMETRY_MSG);
         let r = regions.alpha;
         let a = regions.direction.fraction(horizontal_fraction(r, pos));
-        let recomposed = Color::from_hsv(cur.hue(), cur.saturation(), cur.value(), a);
-        self.write(cur, recomposed);
+        self.pick(cur, hsv_of(cur, self.picked.peek()), a);
     }
 
-    /// Commit a recomposed color: skip a no-op, write the bound signal.
+    /// Recompose the color from `hsv` and commit it: remember the pick, skip a
+    /// no-op, write the bound signal.
     /// The genuine `Signal<Color>` write — the SAME
     /// `Signal::set` seam Slider's `write_value` rides — so `color.peek()`
     /// genuinely changes and any other observer of the same signal sees it.
-    fn write(&self, prev: Color, recomposed: Color) {
+    fn pick(&self, prev: Color, hsv: [f32; 3], alpha: f32) {
+        let [hue, sat, val] = hsv;
+        let recomposed = Color::from_hsv(hue, sat, val, alpha);
+        self.picked.set_if_changed(Some(hsv));
         if prev == recomposed {
             return;
         }
@@ -407,10 +432,10 @@ impl ColorPicker {
     /// stops responding to arrow keys and `color.peek()` stays at the seed.
     fn nudge_sv(&self, ds: f32, dv: f32) {
         let cur = self.color.peek();
-        let sat = (cur.saturation() + ds).clamp(0.0, 1.0);
-        let val = (cur.value() + dv).clamp(0.0, 1.0);
-        let recomposed = Color::from_hsv(cur.hue(), sat, val, alpha_f32(cur));
-        self.write(cur, recomposed);
+        let [hue, sat, val] = hsv_of(cur, self.picked.peek());
+        let sat = (sat + ds).clamp(0.0, 1.0);
+        let val = (val + dv).clamp(0.0, 1.0);
+        self.pick(cur, [hue, sat, val], alpha_f32(cur));
     }
 
     /// Dispatch a drag-to-position to whichever sub-control is currently
@@ -506,9 +531,7 @@ impl Renderable for ColorPicker {
         // is the load-bearing controlled-binding read: the SV/hue/alpha thumb
         // positions + the field's hue all reflect `color.get()`.
         let cur = self.color.get();
-        let hue = cur.hue();
-        let sat = cur.saturation();
-        let val = cur.value();
+        let [hue, sat, val] = hsv_of(cur, self.picked.get());
         let alpha = alpha_f32(cur);
 
         let regions = self
@@ -960,9 +983,8 @@ impl Widget for ColorPicker {
             // idiom (slider.rs): ArrowRight/Up raise saturation/value,
             // ArrowLeft/Down lower them, Home/End jump the SV field to its
             // corners — each recomposing via the channel-preserving `from_hsv`
-            // path so hue + alpha survive. `repeat` fires are ignored so a held
-            // key does not race the auto-repeat.
-            UiEvent::KeyDown { key, repeat, .. } if !*repeat => {
+            // path so hue + alpha survive. A held key steps once per repeat.
+            UiEvent::KeyDown { key, .. } => {
                 match ctx.direction().horizontal_key(key) {
                     Key::ArrowRight => {
                         self.nudge_sv(SV_KEY_STEP, 0.0);

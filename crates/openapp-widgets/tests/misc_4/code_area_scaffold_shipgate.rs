@@ -836,19 +836,17 @@ fn alt_arrow_word_motion_and_alt_backspace_delete_words() {
         "⌥⌫ must delete the previous UAX-29 word"
     );
 
-    // ⌥⇧← twice selects "demo " backwards; typing replaces it.
-    for _ in 0..2 {
-        {
-            let _ = h.dispatch_event(&{
-                let __w606_input_0 = Key::ArrowLeft;
-                let __w606_input_1 = Modifiers::NONE.with_alt(true).with_shift(true);
-                let k: Key = __w606_input_0;
-                let modifiers: Modifiers = __w606_input_1;
-                boundary_input::boundary_event(k, modifiers)
-            });
-            h.tick()
-        };
-    }
+    // ⌥⇧← selects "demo " backwards; typing replaces it.
+    {
+        let _ = h.dispatch_event(&{
+            let __w606_input_0 = Key::ArrowLeft;
+            let __w606_input_1 = Modifiers::NONE.with_alt(true).with_shift(true);
+            let k: Key = __w606_input_0;
+            let modifiers: Modifiers = __w606_input_1;
+            boundary_input::boundary_event(k, modifiers)
+        });
+        h.tick()
+    };
     {
         let _ = h.dispatch_event(
             &openapp_platform::input_recipe::TextInput { text: "X".into() }.build(),

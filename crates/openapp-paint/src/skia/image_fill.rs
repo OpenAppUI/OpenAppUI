@@ -118,11 +118,12 @@ pub(super) fn plan(
     if bytes > COPY_BYTES {
         return None;
     }
-    let (canonical, integer) = paint_convert::image_placement(
-        image,
-        openapp_geo::space::Rect::new(dst.left, dst.top, dst.width(), dst.height()),
-        &canvas.local_to_device_as_3x3(),
-    );
+    let rect = openapp_geo::space::Rect::new(dst.left, dst.top, dst.width(), dst.height());
+    let matrix = canvas.local_to_device_as_3x3();
+    if !paint_convert::image_placeable(rect, &matrix) {
+        return None;
+    }
+    let (canonical, integer) = paint_convert::image_placement(image, rect, &matrix);
     let mut m = [0.0f32; 9];
     canonical.get_9(&mut m);
     // The rectangle starts on the pixel the placement names, or (an edge a

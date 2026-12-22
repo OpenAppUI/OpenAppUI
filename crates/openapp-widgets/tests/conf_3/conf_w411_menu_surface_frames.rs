@@ -355,25 +355,13 @@ fn menu_panel_frames_are_deterministic_and_g2_is_byte_identical_to_g1() {
         };
         let _ = openapp_style::AccessibilityPreferences::signal();
         for style in [BorderStyle::Dashed, BorderStyle::Dotted] {
-            let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let widget = menu(Vec::new())
-                    .border(Border::solid(2.0, EDGE).with_style(style))
-                    .corner_radius(13.0);
-                let fixture = PaintFixture::new(&Theme::light());
-                let mut painter = build_test_painter(new_skia_surface(320, 160));
-                paint_prepared_fixture((&widget, BOUNDS, &fixture), &mut painter);
-            }));
-            let error = refused
-                .expect_err("rounded patterns must explicitly refuse, never delegate natively");
-            let message = error
-                .downcast_ref::<String>()
-                .map(String::as_str)
-                .or_else(|| error.downcast_ref::<&str>().copied())
-                .unwrap_or("");
-            assert!(
-                message.contains("unsupported dash/dot recipe; no native delegation"),
-                "wrong refusal: {message}"
-            );
+            let widget = menu(Vec::new())
+                .border(Border::solid(2.0, EDGE).with_style(style))
+                .corner_radius(13.0);
+            let fixture = PaintFixture::new(&Theme::light());
+            let mut painter = build_test_painter(new_skia_surface(320, 160));
+            // A patterned border on a rounded panel paints; it used to refuse.
+            paint_prepared_fixture((&widget, BOUNDS, &fixture), &mut painter);
         }
         let request = capture_request();
         let mut frames = Vec::new();

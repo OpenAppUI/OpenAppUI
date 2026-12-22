@@ -21,8 +21,8 @@ fn pixels_with_radius(width: f32, pattern: StrokePattern, radius: f32) -> Vec<u8
 }
 
 fn pixels(width: f32, pattern: StrokePattern) -> Vec<u8> {
-    // The canonical kernel supports rectangle patterns; rounded ones
-    // refuse.
+    // A square box takes the kernel's rectangle patterns; a rounded one's are
+    // below.
     pixels_with_radius(
         width,
         pattern,
@@ -65,19 +65,20 @@ fn box_border_keeps_patterns_and_invalid_width_is_empty() {
     }
 }
 
+// SEAM-TEST-TAXONOMY: cell=STROKE-PATTERN × L8; kind=mechanism-witness; mechanism=a dashed or dotted border on a rounded box paints gaps inside the box, like one on a square box
 #[test]
-fn rounded_box_border_patterns_refuse_without_native_delegation() {
+fn rounded_box_border_patterns_paint_inside_the_box() {
+    let ink = |p: &[u8]| p.chunks_exact(4).map(|p| u64::from(p[3])).sum::<u64>();
+    let solid = ink(&pixels_with_radius(2.0, StrokePattern::Solid, 4.0));
     for pattern in [StrokePattern::Dashed, StrokePattern::Dotted] {
-        let error = std::panic::catch_unwind(|| pixels_with_radius(2.0, pattern, 4.0))
-            .expect_err("rounded patterns must refuse explicitly");
-        let message = error
-            .downcast_ref::<String>()
-            .map(String::as_str)
-            .or_else(|| error.downcast_ref::<&str>().copied())
-            .unwrap_or("");
-        assert!(
-            message.contains("unsupported dash/dot recipe; no native delegation"),
-            "wrong refusal: {message}"
-        );
+        let p = pixels_with_radius(2.0, pattern, 4.0);
+        assert!(ink(&p) > 0 && ink(&p) < solid, "{pattern:?}");
+        for y in 0..40 {
+            for x in 0..48 {
+                if !(8..40).contains(&x) || !(8..32).contains(&y) {
+                    assert_eq!(p[(y * 48 + x) * 4 + 3], 0, "{pattern:?} at ({x}, {y})");
+                }
+            }
+        }
     }
 }

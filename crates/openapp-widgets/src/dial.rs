@@ -831,7 +831,7 @@ impl Widget for Dial {
             // (Up/Right increase, Down/Left decrease), PageUp/PageDown step by
             // ten, Home/End jump to min/max. Writes the same bound signal as a
             // drag. Mirrors `Slider::handle`'s KeyDown arm (`slider.rs`).
-            UiEvent::KeyDown { key, repeat, .. } if !*repeat => match key {
+            UiEvent::KeyDown { key, .. } => match key {
                 Key::ArrowRight | Key::ArrowUp => {
                     self.step_by(1);
                     EventResult::Handled

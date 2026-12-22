@@ -25,8 +25,8 @@
 //!     value↔pixel mapping at the track EDGES;
 //!   - both-thumb drag + the COINCIDENT-pair tie-break in `nearest_thumb`;
 //!   - the `MouseDown` OUTSIDE-bounds ignore arm, the `MouseMove`/`MouseUp`
-//!     no-active-drag ignore arms, and the `KeyDown { repeat: true }` /
-//!     unhandled-key ignore arms (the `EventResult` is the observable);
+//!     no-active-drag ignore arms, the `KeyDown { repeat: true }` step and the
+//!     unhandled-key ignore arm (the `EventResult` is the observable);
 //!   - the `layout` intrinsic `constrain`;
 //!   - the disabled-opacity paint branch via a DISABLED ancestor arena bit;
 //!   - the `#[cfg(__test-support)]` test-only helpers
@@ -418,14 +418,12 @@ fn default_key_step_advances_one_percent_and_home_end_on_lower() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// KEYBOARD — the IGNORE arms: a `KeyDown { repeat: true }` and an unhandled key
-//   (e.g. `Key::Tab`) must NOT mutate the bound signal. The observable is the
-//   bound signal staying byte-for-byte at its seed AND the dispatched
-//   `EventResult` being `Ignored`. This drives the `if !*repeat` guard's
-//   false branch and the `_ => EventResult::Ignored` arm.
+// KEYBOARD — a `KeyDown { repeat: true }` (a held key) steps like a press; an
+//   unhandled key (e.g. `Key::Tab`) must NOT mutate the bound signal: it hits
+//   the `_ => EventResult::Ignored` arm.
 // ─────────────────────────────────────────────────────────────────────────
 #[test]
-fn key_repeat_and_unhandled_key_are_ignored() {
+fn key_repeat_steps_and_unhandled_key_is_ignored() {
     on_main(|| {
         with_primed_prefs(|| {
             let scope = SignalScope::new();
@@ -468,8 +466,7 @@ fn key_repeat_and_unhandled_key_are_ignored() {
                 };
                 value.set((30.0, 70.0));
 
-                // A repeat KeyDown (held key auto-repeat) is dropped by the
-                // `if !*repeat` guard — no write.
+                // A repeat KeyDown (held key auto-repeat) is one more step.
                 let _ = runtime.dispatch_event(
                     &openapp_platform::input_recipe::KeyDown {
                         key: Key::ArrowRight,
@@ -481,10 +478,10 @@ fn key_repeat_and_unhandled_key_are_ignored() {
                 openapp_signals::SignalRuntime::flush();
                 assert_eq!(
                     value.peek(),
-                    (30.0, 70.0),
-                    "a KeyDown with repeat=true must be DROPPED (the `if !*repeat` \
-                     guard); the signal stays at its seed."
+                    (35.0, 70.0),
+                    "a KeyDown with repeat=true steps the active thumb by `step`."
                 );
+                value.set((30.0, 70.0));
 
                 // An unhandled key (Tab) hits the `_ => Ignored` arm — no write.
                 {

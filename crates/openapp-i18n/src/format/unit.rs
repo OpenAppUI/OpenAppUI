@@ -12,7 +12,7 @@
 //! ordinary mistake, so an unknown unit never panics:
 //! [`crate::format::try_value`] answers `None` for it, and
 //! [`crate::format::value`] degrades it to the formatted number followed by
-//! the raw identifier (`"12 furlong"`).
+//! the raw identifier (`"12 story-point"`).
 
 use super::memo::{memoize, normalized_locale, FormatterMemo};
 use std::cell::RefCell;
@@ -183,7 +183,7 @@ pub(crate) fn try_format(
 ///
 /// Identical to [`try_format`] for any unit CLDR knows. For an unknown unit it
 /// DEGRADES rather than failing: it renders the locale-formatted number, a space,
-/// and the raw unit identifier verbatim (`"12 furlong"`). For a non-finite `value`
+/// and the raw unit identifier verbatim (`"12 story-point"`). For a non-finite `value`
 /// it returns the Rust [`f64`] debug form (`"NaN"` / `"inf"` / `"-inf"`), matching
 /// [`crate::format::number::format`].
 ///

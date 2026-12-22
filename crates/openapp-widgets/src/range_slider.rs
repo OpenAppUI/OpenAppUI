@@ -958,35 +958,33 @@ impl Widget for RangeSlider {
             // `Home`/`End` jump it to the domain extreme. Every write routes
             // through the SAME cross-clamp+recompose+`value.set` path the drag
             // uses, so the `lo <= hi` / `min_distance` invariants hold.
-            UiEvent::KeyDown { key, repeat, .. } if !*repeat => {
-                match ctx.direction().horizontal_key(key) {
-                    Key::ArrowUp => {
-                        self.focused_thumb.set(RangeHandle::Upper);
-                        EventResult::Handled
-                    }
-                    Key::ArrowDown => {
-                        self.focused_thumb.set(RangeHandle::Lower);
-                        EventResult::Handled
-                    }
-                    Key::ArrowRight => {
-                        self.step_focused_thumb_by(1);
-                        EventResult::Handled
-                    }
-                    Key::ArrowLeft => {
-                        self.step_focused_thumb_by(-1);
-                        EventResult::Handled
-                    }
-                    Key::Home => {
-                        self.jump_focused_thumb_to(self.min);
-                        EventResult::Handled
-                    }
-                    Key::End => {
-                        self.jump_focused_thumb_to(self.max);
-                        EventResult::Handled
-                    }
-                    _ => EventResult::Ignored,
+            UiEvent::KeyDown { key, .. } => match ctx.direction().horizontal_key(key) {
+                Key::ArrowUp => {
+                    self.focused_thumb.set(RangeHandle::Upper);
+                    EventResult::Handled
                 }
-            }
+                Key::ArrowDown => {
+                    self.focused_thumb.set(RangeHandle::Lower);
+                    EventResult::Handled
+                }
+                Key::ArrowRight => {
+                    self.step_focused_thumb_by(1);
+                    EventResult::Handled
+                }
+                Key::ArrowLeft => {
+                    self.step_focused_thumb_by(-1);
+                    EventResult::Handled
+                }
+                Key::Home => {
+                    self.jump_focused_thumb_to(self.min);
+                    EventResult::Handled
+                }
+                Key::End => {
+                    self.jump_focused_thumb_to(self.max);
+                    EventResult::Handled
+                }
+                _ => EventResult::Ignored,
+            },
             _ => EventResult::Ignored,
         }
     }

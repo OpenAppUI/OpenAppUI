@@ -10,6 +10,7 @@ mod collection_wheel_parity;
 mod color_picker_accessibility_publishes_colorwell;
 mod color_picker_drag_behavior;
 mod color_picker_hue_right_edge_no_wrap;
+mod color_picker_keeps_hue_of_grays;
 mod color_picker_keyboard_operable;
 mod color_picker_sv_drag_round_trip;
 mod color_picker_sv_field_pixel;

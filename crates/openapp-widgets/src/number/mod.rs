@@ -431,6 +431,9 @@ impl<T: Number> CommitEngine<T> {
             return;
         }
         let raw = self.text.peek();
+        // Text nobody edited stands for the bound value, digits the field
+        // does not show included: parsing it would round the value.
+        let untouched = self.input_error.peek().is_none() && raw == *self.last_valid.borrow();
         self.rejected.borrow_mut().take();
         self.input_error.set_if_changed(None);
         if raw.trim().is_empty() && self.required {
@@ -476,7 +479,10 @@ impl<T: Number> CommitEngine<T> {
         // locale, and the canonical re-format below must use the SAME locale
         // so a live switch cannot split parse and reformat).
         let locale = self.effective_locale(crate::format_locale::ReadMode::Untracked);
-        let parsed = self.input_policy.borrow().parse(&raw, &locale);
+        let parsed = match self.value.peek().filter(|_| untouched) {
+            Some(value) => Ok(value),
+            None => self.input_policy.borrow().parse(&raw, &locale),
+        };
         match parsed {
             Ok(parsed) => {
                 let clamped = parsed.clamp_to(self.lower_bound(), self.max.get());
@@ -2117,6 +2123,23 @@ impl<T: Number> Widget for NumberField<T> {
                 // visual smoke; pinned by
                 // `behav_number_field_substrate_dispatch`.)
                 self.engine.commit_value(true);
+                EventResult::Handled
+            }
+            // The embedded field has no line above or below, so it lets the
+            // vertical arrows through: they step the value being typed.
+            UiEvent::KeyDown {
+                key: key @ (Key::ArrowUp | Key::ArrowDown),
+                modifiers: openapp_platform::Modifiers::NONE,
+                ..
+            } => {
+                if self.engine.text.peek() != *self.engine.last_valid.borrow() {
+                    self.engine.commit_text(false);
+                }
+                if *key == Key::ArrowUp {
+                    self.apply_step_up_impl();
+                } else {
+                    self.apply_step_down_impl();
+                }
                 EventResult::Handled
             }
             UiEvent::Scroll { delta_y, .. } => {

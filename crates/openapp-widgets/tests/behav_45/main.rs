@@ -4,6 +4,7 @@
 //! Run one file: `cargo nextest run -p <crate> -E "test(<module>::)"`.
 
 pub use openapp_widgets_testkit as common;
+mod behav_held_arrow_keys_keep_adjusting;
 mod behav_p71_t3_parent_move_updates_all_descendant_bounds;
 mod behav_p73_05a_rebuild_ambient_cx;
 mod behav_plat12_emoji_ime_protocol;
