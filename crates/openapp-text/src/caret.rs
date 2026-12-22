@@ -1662,8 +1662,17 @@ fn word_boundaries(text: &str) -> Vec<usize> {
     out
 }
 
-/// Walk `text` to the next word boundary at or after `pos`. Returns
-/// `text.len()` when no further boundary exists.
+/// Whether `segment` only separates words of one line: a word step passes it
+/// together with the word behind it. A line break is a stop of its own.
+fn separates_words(segment: &str) -> bool {
+    segment
+        .chars()
+        .all(|c| c.is_whitespace() && !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
+}
+
+/// Walk `text` to the end of the word at or after `pos`: the next word
+/// boundary that is not merely the end of the spaces before a word. Returns
+/// `text.len()` when no further word exists.
 ///
 /// `pub` since the CodeArea scaffold: any text surface implementing
 /// ⌥-word-motion / ⌥⌫ needs exactly this UAX-29 walk; previously each
@@ -1676,12 +1685,13 @@ pub fn next_word_boundary(text: &str, pos: usize) -> usize {
     }
     word_boundaries(text)
         .into_iter()
-        .find(|&idx| idx > pos)
+        .find(|&idx| idx > pos && !separates_words(&text[pos..idx]))
         .unwrap_or(text.len())
 }
 
-/// Walk `text` to the previous word boundary strictly before `pos`.
-/// Returns `0` when no earlier boundary exists.
+/// Walk `text` to the start of the word before `pos`: the previous word
+/// boundary that is not merely the start of the spaces after a word. Returns
+/// `0` when no earlier word exists.
 ///
 /// `pub` since the CodeArea scaffold — see [`next_word_boundary`].
 pub fn prev_word_boundary(text: &str, pos: usize) -> usize {
@@ -1690,7 +1700,7 @@ pub fn prev_word_boundary(text: &str, pos: usize) -> usize {
     }
     word_boundaries(text)
         .into_iter()
-        .rfind(|&idx| idx < pos)
+        .rfind(|&idx| idx < pos && !separates_words(&text[idx..pos]))
         .unwrap_or(0)
 }
 
