@@ -4324,6 +4324,13 @@ impl<T: SkiaTarget> Painter for T {
         paint: &Paint,
         stroke: &Stroke,
     ) {
+        if !matches!(stroke.pattern, crate::StrokePattern::Solid)
+            && rect.normalized_corner_radius(radius) > 0.0
+        {
+            // A dashed or dotted rounded outline has no analytic recipe; it
+            // strokes the path, as any patterned path does.
+            return self.stroke_path(&Path::rounded_rect(rect, radius), paint, stroke);
+        }
         note_ink(
             self,
             super::ink_watch::InkShape::Stroke {
@@ -4531,18 +4538,17 @@ impl<T: SkiaTarget> Painter for T {
         if let (Some(canvas), Some(image)) = (parts.canvas, image.skia.as_ref()) {
             let rect =
                 SkRect::from_xywh(dst.origin.x, dst.origin.y, dst.size.width, dst.size.height);
-            if vector {
+            // An image placed past the pixel grid has no whole pixel to start
+            // on; it maps natively through the transform, as in PDF.
+            let matrix = canvas.local_to_device_as_3x3();
+            if vector || !paint_convert::image_placeable(dst, &matrix) {
                 // Preserve the source image in PDF instead of rasterizing a
                 // device-normalized shader over the destination clip.
                 canvas.draw_image_rect(image, None, rect, &skia_safe::Paint::default());
                 return;
             }
-            let paint = paint_convert::normalized_image_paint(
-                image,
-                dst,
-                &canvas.local_to_device_as_3x3(),
-                parts.effect_cache,
-            );
+            let paint =
+                paint_convert::normalized_image_paint(image, dst, &matrix, parts.effect_cache);
             parts.rounded_coverage.submit(canvas, |canvas| {
                 canvas.draw_rect(rect, &paint);
             });

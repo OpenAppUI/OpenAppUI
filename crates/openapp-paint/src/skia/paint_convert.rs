@@ -641,6 +641,33 @@ pub(crate) fn normalized_image_paint(
     placed_image_paint(image, &canonical, integer, &inverse, cache)
 }
 
+/// Whether whole-pixel `placement` is one the `f32` pixel grid can name.
+/// Farther out neighbouring pixels share a coordinate.
+pub(super) fn on_pixel_grid(placement: (f64, f64)) -> bool {
+    placement.0.abs() <= 16_777_216.0 && placement.1.abs() <= 16_777_216.0
+}
+
+/// Where `dst`'s first corner lands under `original`, in device pixels.
+fn image_corner(dst: Rect, original: &Matrix) -> (f64, f64) {
+    let mut matrix = [0.0; 9];
+    original.get_9(&mut matrix);
+    (
+        f64::from(matrix[0]) * f64::from(dst.origin.x)
+            + f64::from(matrix[1]) * f64::from(dst.origin.y)
+            + f64::from(matrix[2]),
+        f64::from(matrix[3]) * f64::from(dst.origin.x)
+            + f64::from(matrix[4]) * f64::from(dst.origin.y)
+            + f64::from(matrix[5]),
+    )
+}
+
+/// Whether [`image_placement`] can place `dst` under `original`: its corner
+/// is a pixel of the grid.
+pub(crate) fn image_placeable(dst: Rect, original: &Matrix) -> bool {
+    let (x, y) = image_corner(dst, original);
+    on_pixel_grid((x.floor(), y.floor()))
+}
+
 /// Where an image drawn into `dst` under `original` lands: the image's own
 /// geometry with only the fractional part of its device position, and the
 /// whole device pixels that were taken out of it.
@@ -661,15 +688,10 @@ pub(crate) fn image_placement(
     );
     let mut matrix = [0.0; 9];
     original.get_9(&mut matrix);
-    let x = f64::from(matrix[0]) * f64::from(dst.origin.x)
-        + f64::from(matrix[1]) * f64::from(dst.origin.y)
-        + f64::from(matrix[2]);
-    let y = f64::from(matrix[3]) * f64::from(dst.origin.x)
-        + f64::from(matrix[4]) * f64::from(dst.origin.y)
-        + f64::from(matrix[5]);
+    let (x, y) = image_corner(dst, original);
     let integer = (x.floor(), y.floor());
     assert!(
-        integer.0.abs() <= 16_777_216.0 && integer.1.abs() <= 16_777_216.0,
+        on_pixel_grid(integer),
         "image-sampler: unsupported device placement range"
     );
     let scale = (
@@ -719,7 +741,7 @@ fn normalized_device_material(
     cache: &mut EffectCache,
 ) -> SkPaint {
     assert!(
-        integer.0.abs() <= 16_777_216.0 && integer.1.abs() <= 16_777_216.0,
+        on_pixel_grid(integer),
         "material-sampler: unsupported device placement range"
     );
     const SOURCE:&str="uniform float2 placement; uniform shader material; half4 main(float2 p) { return material.eval(p - placement); }";
@@ -768,6 +790,10 @@ pub(crate) fn normalized_fill_paint(
     let mut matrix = [0.0; 9];
     original.get_9(&mut matrix);
     let integer = (f64::from(matrix[2]).floor(), f64::from(matrix[5]).floor());
+    if !on_pixel_grid(integer) {
+        // No whole pixel to measure the material from: it maps natively.
+        return build_fill_paint_with_cache(paint, gradient, dest);
+    }
     let canonical = Matrix::new_all(
         matrix[0],
         matrix[1],

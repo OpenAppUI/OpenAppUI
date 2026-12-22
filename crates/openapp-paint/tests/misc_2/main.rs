@@ -45,3 +45,6 @@ mod w702_recording_door;
 
 #[cfg(feature = "__test-support")]
 mod lower_cd_cache;
+
+#[cfg(all(feature = "skia", feature = "__test-support"))]
+mod far_placement;

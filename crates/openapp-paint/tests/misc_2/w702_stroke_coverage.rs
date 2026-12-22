@@ -40,8 +40,8 @@ fn render(offset: (f32, f32), scale: f32, pattern: openapp_paint::StrokePattern)
 }
 #[test]
 fn alpha_strokes_are_exact_across_clipped_placement_and_tile_seams() {
-    // The approved area recipe explicitly refuses patterned rounded
-    // strokes; their production-door controls are below.
+    // The approved area recipe has no patterned rounded stroke; the painter
+    // strokes the path for one, below.
     for scale in [1.0, 1.25, 2.0] {
         let a = render((0.0, 0.0), scale, openapp_paint::StrokePattern::Solid);
         let b = render((150.0, 110.0), scale, openapp_paint::StrokePattern::Solid);
@@ -53,15 +53,24 @@ fn alpha_strokes_are_exact_across_clipped_placement_and_tile_seams() {
         assert_eq!(a, b, "scale {scale}: {changed} changed pixels");
     }
 }
+// SEAM-TEST-TAXONOMY: cell=STROKE-PATTERN × L8; kind=mechanism-witness; mechanism=a dashed or dotted rounded outline paints gaps: less ink than the solid outline, and some
 #[test]
-#[should_panic(expected = "rounded-stroke: unsupported dash/dot recipe; no native delegation")]
-fn a_dashed_rounded_stroke_is_an_explicit_refusal() {
-    render((0.0, 0.0), 1.0, openapp_paint::StrokePattern::Dashed);
-}
-#[test]
-#[should_panic(expected = "rounded-stroke: unsupported dash/dot recipe; no native delegation")]
-fn a_dotted_rounded_stroke_is_an_explicit_refusal() {
-    render((0.0, 0.0), 1.0, openapp_paint::StrokePattern::Dotted);
+fn a_patterned_rounded_stroke_paints_its_gaps() {
+    use openapp_paint::StrokePattern::{Dashed, Dotted, Solid};
+    let ink = |pattern| {
+        render((0.0, 0.0), 1.0, pattern)
+            .chunks_exact(4)
+            .filter(|p| *p != [245, 245, 247, 255])
+            .count()
+    };
+    let solid = ink(Solid);
+    for pattern in [Dashed, Dotted] {
+        let painted = ink(pattern);
+        assert!(
+            painted > 0 && painted < solid,
+            "{pattern:?}: {painted} of {solid}"
+        );
+    }
 }
 #[test]
 #[should_panic(expected = "rounded-stroke: unsupported singular transform")]
