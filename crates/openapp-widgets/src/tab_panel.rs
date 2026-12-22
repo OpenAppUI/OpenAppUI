@@ -431,6 +431,9 @@ pub struct TabPanel<T: Clone + Eq + Send + 'static> {
     /// lazily-minted [`Self::closed`] slot, fired with the
     /// closed tab's value.
     closed_event: crate::lazy_event::LazyEvent<T>,
+    /// The close button (if any) under the press in progress; `None` when no
+    /// press is.
+    pressed_close: Cell<Option<Option<usize>>>,
     /// Per-tab header rects from the most recent paint (indexed parallel to
     /// [`Self::tabs`]). Written by `paint`, read by `handle` for hit-test —
     /// the RadioGroup `option_rects` / SegmentedControl `segment_rects` pattern.
@@ -683,6 +686,7 @@ impl<T: Clone + Eq + Send + 'static> TabPanel<T> {
             closable: false,
             tab_label_style: openapp_widget::LabelStyle::new(),
             closed_event: crate::lazy_event::LazyEvent::new(),
+            pressed_close: Cell::new(None),
             closed: Signal::new(Vec::new()),
             geometry_bounds: Default::default(),
             prepared_geometry: prepared_geometry.clone(),
@@ -843,6 +847,18 @@ impl<T: Clone + Eq + Send + 'static> TabPanel<T> {
             Some((value, _)) => self.closed.peek().iter().any(|c| c == value),
             None => false,
         }
+    }
+
+    /// The live tab whose close button is at `local`.
+    fn close_at(&self, local: Point<Local>) -> Option<usize> {
+        if !self.closable {
+            return None;
+        }
+        self.prepared_geometry().closes.iter().position(|r| {
+            r.size.width > 0.0
+                && r.size.height > 0.0
+                && self.geometry_bounds.visual_contains(*r, local)
+        })
     }
 
     /// Whether the tab at `idx` has been torn out via the tear-off gesture
@@ -1681,8 +1697,11 @@ impl<T: Clone + Eq + Send + 'static> Widget for TabPanel<T> {
             // runtime's pending-drag arm runs independently of this result.
             UiEvent::MouseDown {
                 button: MouseButton::Left,
+                pos,
                 ..
             } => {
+                self.pressed_close
+                    .set(Some(self.close_at(self.geometry_bounds.to_local(*pos))));
                 if self.detachable {
                     *self.tear.armed.borrow_mut() = self
                         .items
@@ -1732,34 +1751,33 @@ impl<T: Clone + Eq + Send + 'static> Widget for TabPanel<T> {
                 }
                 // Close affordance FIRST (it sits inside the header rect, so the
                 // header arm would otherwise eat the click).
-                if self.closable {
-                    let close_rects = self.prepared_geometry().closes.clone();
-                    for (i, r) in close_rects.iter().enumerate() {
-                        if r.size.width > 0.0
-                            && r.size.height > 0.0
-                            && self.geometry_bounds.visual_contains(*r, local)
-                        {
-                            let value = self.tabs[i].0.clone();
-                            drop(close_rects);
-                            self.closed_event.fire(value.clone());
-                            // Drop the value from the `children()`-eligible set
-                            // so its body is no longer walked (the v0.1 scope
-                            // fence; arena teardown is deferred to a caller-owned
-                            // model).
-                            // `Signal::update` notifies subscribers → the
-                            // paint body's `closed.get()` dep marks this panel
-                            // paint-dirty, so the closed tab visually drops even
-                            // when no `closed()` model swap fires (the one-state
-                            // repaint channel — P4.5.3 gap closure, mirrors the
-                            // FindBar Cell->Signal migration).
-                            self.closed.update(|closed| {
-                                if !closed.contains(&value) {
-                                    closed.push(value);
-                                }
-                            });
-                            return EventResult::Handled;
+                // A close button takes a click that began on it: a press that
+                // slid onto the button from the label beside it still selects,
+                // and one that slid off the button is cancelled.
+                let pressed_close = self.pressed_close.take();
+                let close = self.close_at(local);
+                if pressed_close.is_some_and(|pressed| pressed.is_some() && pressed != close) {
+                    return EventResult::Handled;
+                }
+                if let Some(i) = close.filter(|_| pressed_close != Some(None)) {
+                    let value = self.tabs[i].0.clone();
+                    self.closed_event.fire(value.clone());
+                    // Drop the value from the `children()`-eligible set
+                    // so its body is no longer walked (the v0.1 scope
+                    // fence; arena teardown is deferred to a caller-owned
+                    // model).
+                    // `Signal::update` notifies subscribers → the
+                    // paint body's `closed.get()` dep marks this panel
+                    // paint-dirty, so the closed tab visually drops even
+                    // when no `closed()` model swap fires (the one-state
+                    // repaint channel — P4.5.3 gap closure, mirrors the
+                    // FindBar Cell->Signal migration).
+                    self.closed.update(|closed| {
+                        if !closed.contains(&value) {
+                            closed.push(value);
                         }
-                    }
+                    });
+                    return EventResult::Handled;
                 }
                 // Header rect → the RadioGroup `select` idiom. Resolve the
                 // clicked header index, then route through the production
@@ -1789,7 +1807,9 @@ impl<T: Clone + Eq + Send + 'static> Widget for TabPanel<T> {
             // (Top/Bottom = horizontal bar → Left/Right step; Leading/Trailing
             // = vertical bar → Up/Down step) + the NET-NEW Home/End arms. `repeat`
             // is filtered so a held key does not auto-advance per OS repeat.
-            UiEvent::KeyDown { key, repeat, .. } if !*repeat => {
+            // Only the bar's own keys: one that a control in the shown body left
+            // unhandled does not switch the tab under the user.
+            UiEvent::KeyDown { key, repeat, .. } if !*repeat && ctx.bubbled_from().is_none() => {
                 // `Top`/`Bottom` = a horizontal tab bar (arrows step Left/Right);
                 // `Leading`/`Trailing` = a vertical tab bar (arrows step Up/Down).
                 let axis = if matches!(self.position, TabPosition::Top | TabPosition::Bottom) {

@@ -452,6 +452,7 @@ pub(crate) fn build(
     // A 100% stack's axis reads as percent unless the app formats it.
     let percent =
         ticks::AxisFormat::Percent(openapp_i18n::format::number::NumberOptions::defaults());
+    let whole_days = points.iter().all(|p| matches!(p.x, XValue::Date(_)));
     let faces = Faces {
         labels: Labels {
             locale: ticks::locale(chart),
@@ -463,6 +464,7 @@ pub(crate) fn build(
             x_format: chart.cartesian.x_format.as_ref(),
             y_axis: &chart.cartesian.y_axis,
             x_axis: &chart.cartesian.x_axis,
+            whole_days,
             measure: &measure,
         },
         labels2: Labels {
@@ -471,6 +473,7 @@ pub(crate) fn build(
             x_format: chart.cartesian.x_format.as_ref(),
             y_axis: &chart.cartesian.y2_axis,
             x_axis: &chart.cartesian.x_axis,
+            whole_days,
             measure: &measure,
         },
     };
@@ -838,8 +841,9 @@ fn line_model(
             let (lo, hi) =
                 super::trend::widen_x(&fits, min as f64 / 86_400.0, max as f64 / 86_400.0);
             Scale::Time {
-                min: (lo * 86_400.0).floor() as i64,
-                max: (hi * 86_400.0).ceil() as i64,
+                // Out to whole seconds, past the rounding of the trip through days.
+                min: (lo * 86_400.0 + 1e-3).floor() as i64,
+                max: (hi * 86_400.0 - 1e-3).ceil() as i64,
             }
         }
         other => other,
@@ -3211,6 +3215,7 @@ pub(crate) fn numeric_frame(
             x_format: chart.cartesian.x_format.as_ref(),
             y_axis: &chart.cartesian.y_axis,
             x_axis: &chart.cartesian.x_axis,
+            whole_days: false,
             measure: &measure,
         },
         labels2: Labels {
@@ -3219,6 +3224,7 @@ pub(crate) fn numeric_frame(
             x_format: chart.cartesian.x_format.as_ref(),
             y_axis: &chart.cartesian.y2_axis,
             x_axis: &chart.cartesian.x_axis,
+            whole_days: false,
             measure: &measure,
         },
     };

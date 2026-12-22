@@ -11298,7 +11298,7 @@ impl Runtime {
                 true
             }
             DragEvent::Drop { cursor } => {
-                self.typed_drag_source = None;
+                let source = self.typed_drag_source.take();
                 self.clear_drag_hover();
                 let active = self
                     .active_drag_payload
@@ -11310,7 +11310,7 @@ impl Runtime {
                         openapp_trace::event!("drag::rejected", "window_id" => self.window_id.raw().get(), "stored_type_id" => &stored, "offered_type_id" => &offered);
                         false
                     });
-                self.commit_erased_drop(active, cursor)
+                self.commit_erased_drop(active, source, cursor)
             }
             DragEvent::Cancel => {
                 let was_started =
@@ -11665,6 +11665,7 @@ impl Runtime {
                 type_id,
                 payload_ref,
                 local,
+                self.drag_source_id(),
                 self.drag_operations,
                 self.drag_modifiers,
             ) {
@@ -13959,7 +13960,7 @@ impl Runtime {
                         self.broadcast_internal_drag_event(&drop_event, *pos);
                     }
                     // U5-10: the leaf→root commit walk OS file drops share.
-                    self.commit_erased_drop(active, *pos);
+                    self.commit_erased_drop(active, Some(active_drag.source_id), *pos);
                 }
                 // Always clear pending on MouseUp (a click without
                 // crossing the threshold).
@@ -15566,7 +15567,12 @@ impl Runtime {
     /// handler (refusing nodes are skipped, the payload carried on), then emits
     /// `drag::drop`. Returns whether a target accepted. `None` (no payload in
     /// flight) walks nothing and traces `accepted = 0`.
-    fn commit_erased_drop(&self, active: Option<(TypeId, Box<dyn Any>)>, pos: Point) -> bool {
+    fn commit_erased_drop(
+        &self,
+        active: Option<(TypeId, Box<dyn Any>)>,
+        source: Option<WidgetId>,
+        pos: Point,
+    ) -> bool {
         let path = match self.root {
             Some(root) => hit_test(&self.arena.borrow(), &self.bounds, root, pos),
             None => Vec::new(),
@@ -15627,6 +15633,7 @@ impl Runtime {
                         type_id,
                         &*boxed,
                         node_local,
+                        source,
                         self.drag_operations,
                         self.drag_modifiers,
                     ) {
@@ -15747,7 +15754,8 @@ impl Runtime {
             self.active_drag_payload = None;
         }
         let payload: Box<dyn Any> = Box::new(crate::DroppedFiles { paths });
-        if self.commit_erased_drop(Some((TypeId::of::<crate::DroppedFiles>(), payload)), pos) {
+        let files = Some((TypeId::of::<crate::DroppedFiles>(), payload));
+        if self.commit_erased_drop(files, None, pos) {
             EventResult::Handled
         } else {
             EventResult::Ignored

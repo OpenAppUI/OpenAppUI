@@ -5,6 +5,13 @@ impl Runtime {
         let arena = self.arena.borrow();
         arena.get(source).is_some() && !arena.in_dropping_subtree(source)
     }
+    /// The mounted source of the drag in flight.
+    pub(super) fn drag_source_id(&self) -> Option<WidgetId> {
+        self.runtime_active_drag
+            .as_ref()
+            .map(|drag| drag.source_id)
+            .or(self.typed_drag_source)
+    }
     fn drag_source_retired(&self) -> bool {
         let source = self
             .runtime_active_drag

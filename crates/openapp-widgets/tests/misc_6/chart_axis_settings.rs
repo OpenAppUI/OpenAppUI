@@ -312,3 +312,55 @@ fn gridlines_follow_the_axis_settings() {
         }
     });
 }
+
+/// The x labels of a line through `xs`, without the no-break spaces a locale
+/// puts inside a time.
+fn time_labels<X: Into<openapp_widgets::XValue> + Clone + 'static>(xs: Vec<X>) -> Vec<String> {
+    let points: Vec<(X, f64)> = xs.into_iter().zip((0..).map(f64::from)).collect();
+    mount(move || line_chart(points.clone()), false, false)
+        .model()
+        .x_ticks
+        .iter()
+        .map(|t| t.label.replace('\u{202f}', " "))
+        .collect()
+}
+
+#[test]
+fn a_time_axis_labels_every_span_from_seconds_to_days() {
+    use openapp_civil::{CalendarDate, DateTime, Time};
+    super::common::on_main(|| {
+        let day = |d| CalendarDate::from_ymd(2026, 3, d);
+        let at = |d, h, m, s| DateTime::new(day(d), Time::from_hms(h, m, s));
+
+        let minutes = time_labels((0..5).map(|i| at(2, 9, 10 + 5 * i, 0)).collect());
+        assert!(
+            minutes.len() >= 2 && minutes.contains(&"9:20 AM".to_string()),
+            "twenty minutes tick in minutes: {minutes:?}"
+        );
+        let seconds = time_labels((0..4).map(|i| at(2, 9, 10, 10 * i)).collect());
+        assert!(
+            seconds.len() >= 2 && seconds.contains(&"9:10:20 AM".to_string()),
+            "half a minute ticks in seconds: {seconds:?}"
+        );
+        assert_eq!(
+            time_labels(vec![at(2, 9, 10, 0)]),
+            ["9:10 AM"],
+            "one reading"
+        );
+
+        let night = time_labels(vec![at(2, 18, 0, 0), at(3, 6, 0, 0)]);
+        assert!(
+            night.contains(&"Mar 3, 2026".to_string()),
+            "midnight names the day it begins: {night:?}"
+        );
+        let working = time_labels(vec![at(2, 0, 0, 0), at(2, 18, 0, 0)]);
+        assert_eq!(working[0], "12:00 AM", "one day needs no date: {working:?}");
+
+        assert_eq!(time_labels(vec![day(2)]), ["Mar 2, 2026"], "one date");
+        assert_eq!(
+            time_labels(vec![day(2), day(3)]),
+            ["Mar 2, 2026", "Mar 3, 2026"],
+            "two dates have no hours between them"
+        );
+    });
+}

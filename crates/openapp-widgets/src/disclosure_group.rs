@@ -1556,13 +1556,17 @@ impl Widget for DisclosureGroup {
         // primitive the pointer + inbound-AT paths run.
         if let UiEvent::KeyDown {
             key: openapp_platform::Key::Space | openapp_platform::Key::Enter,
+            repeat,
             ..
         } = event
         {
             if ctx.bubbled_from().is_none()
                 || ctx.bubbled_from() == self.header_widget.borrow().id()
             {
-                self.toggle_expanded();
+                // A held key toggles once: the header lets its repeats through.
+                if !*repeat {
+                    self.toggle_expanded();
+                }
                 return EventResult::Handled;
             }
         }

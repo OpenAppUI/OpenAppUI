@@ -1031,10 +1031,14 @@ where
             // The drag terminal must land in the dispatch that ends the hover
             // (see `__private::drop_hover_hooks`), so the column takes the
             // workspace hooks rather than the public `hovered` signal.
-            mount.drop_target(openapp_widget::__private::drop_hover_hooks(
-                declaration,
-                on_drag_enter,
-                on_drag_leave,
+            // The payload is an index into THIS column, so a row of another
+            // column is refused, not read as the row at the same index here.
+            mount.drop_target(openapp_widget::__private::own_drags_only(
+                openapp_widget::__private::drop_hover_hooks(
+                    declaration,
+                    on_drag_enter,
+                    on_drag_leave,
+                ),
             ));
         }
         {
@@ -1043,13 +1047,12 @@ where
             let order = Rc::clone(&self.order);
             let anim_state = Rc::clone(&self.anim_state);
             mount.drag_source(
-                openapp_widget::DragSourceDecl::new(move |press_pos_local: Point| -> usize {
+                openapp_widget::__private::declining_drag_source(move |press_pos_local: Point| {
+                    // The row under the press; the space below the last one holds
+                    // nothing to drag.
                     let idx = row_geometry(row_height.get())
-                        .position_clamped(
-                            openapp_geo::space::Point::new(0.0, press_pos_local.y),
-                            len(),
-                        )
-                        .unwrap_or(0);
+                        .position_at(openapp_geo::space::Point::new(0.0, press_pos_local.y))
+                        .filter(|&row| row < len())?;
                     // Capture BOTH the follow anchor AND the picked row's stable
                     // IDENTITY. The returned payload is the press-time index, but an
                     // external mutation mid-drag can shift or remove that row, so the
@@ -1059,7 +1062,7 @@ where
                     let mut st = anim_state.borrow_mut();
                     st.press_y = press_pos_local.y;
                     st.pressed_key = pressed_key;
-                    idx
+                    Some(idx)
                 })
                 .ghost(reorderable_drag_ghost)
                 .composed(true),

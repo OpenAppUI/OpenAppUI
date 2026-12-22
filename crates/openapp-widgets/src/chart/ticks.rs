@@ -501,6 +501,8 @@ pub(crate) struct Labels<'a> {
     pub(crate) y_axis: &'a ChartAxis,
     /// The chart's `.x_axis(..)`.
     pub(crate) x_axis: &'a ChartAxis,
+    /// Every x value is a date, so a time axis has no hours to tick.
+    pub(crate) whole_days: bool,
     /// A tick label's size in the label face.
     pub(crate) measure: &'a dyn Fn(&str) -> Size,
 }
@@ -558,7 +560,7 @@ pub(crate) fn ticks_with(
             .into_iter()
             .map(number_tick)
             .collect(),
-        Scale::Time { min, max } => time_values(*min, *max, target)
+        Scale::Time { min, max } => time_values(*min, *max, target, labels.whole_days)
             .into_iter()
             .map(|(secs, x, default)| Tick {
                 position: scale.map_value(secs as f64, from, to),
@@ -731,7 +733,8 @@ fn digits_of(v: f64) -> u8 {
 }
 
 /// A time domain's ticks in its largest fitting unit: (seconds, the x value, the default label).
-fn time_values(min: i64, max: i64, target: f64) -> Vec<(i64, XValue, Value)> {
+/// `whole_days`: the data is dates alone, so no tick falls between two days.
+fn time_values(min: i64, max: i64, target: f64, whole_days: bool) -> Vec<(i64, XValue, Value)> {
     const DAY: i64 = 86_400;
     let span_days = (max - min) as f64 / DAY as f64;
     let start = DateTime::from_unix_seconds(min);
@@ -774,7 +777,7 @@ fn time_values(min: i64, max: i64, target: f64) -> Vec<(i64, XValue, Value)> {
                 (year, month + 1)
             };
         }
-    } else if span_days >= 2.0 {
+    } else if whole_days || span_days >= 2.0 {
         let step = [1i64, 2, 7, 14, 28]
             .into_iter()
             .find(|s| *s as f64 >= span_days / target)
@@ -795,16 +798,43 @@ fn time_values(min: i64, max: i64, target: f64) -> Vec<(i64, XValue, Value)> {
             secs += step * DAY;
         }
     } else {
-        let hours = (max - min) as f64 / 3_600.0;
-        let step = [1i64, 2, 3, 6, 12]
+        const HOUR: i64 = 3_600;
+        const STEPS: [i64; 17] = [
+            1,
+            2,
+            5,
+            10,
+            15,
+            30,
+            60,
+            120,
+            300,
+            600,
+            900,
+            1_800,
+            HOUR,
+            2 * HOUR,
+            3 * HOUR,
+            6 * HOUR,
+            12 * HOUR,
+        ];
+        let step = STEPS
             .into_iter()
-            .find(|s| *s as f64 >= hours / target)
-            .unwrap_or(12)
-            * 3_600;
+            .find(|s| *s as f64 >= (max - min) as f64 / target)
+            .unwrap_or(12 * HOUR);
+        // A time of day repeats once the domain runs into another day, so there
+        // midnight reads as the date it begins.
+        let days = start.date != DateTime::from_unix_seconds(max).date;
+        let seconds = step < 60 && (min != max || min % 60 != 0);
         let mut secs = (min + step - 1).div_euclid(step) * step;
         while secs <= max {
             let dt = DateTime::from_unix_seconds(secs);
-            out.push((secs, XValue::DateTime(dt), Value::time(dt.time, false)));
+            let label = if days && dt.time == Time::default() {
+                Value::date(dt.date, DateStyle::Medium)
+            } else {
+                Value::time(dt.time, seconds)
+            };
+            out.push((secs, XValue::DateTime(dt), label));
             secs += step;
         }
     }

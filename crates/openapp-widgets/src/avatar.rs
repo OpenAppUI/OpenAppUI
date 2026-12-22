@@ -808,7 +808,7 @@ impl Widget for Avatar {
 
     fn handle(
         &self,
-        _ctx: &mut EventCtx<'_>,
+        ctx: &mut EventCtx<'_>,
         event: &UiEvent<openapp_geo::space::Committed>,
     ) -> EventResult {
         if self.clicked.is_armed() {
@@ -831,6 +831,10 @@ impl Widget for Avatar {
                 _ => false,
             };
             if activate {
+                // Pressed, slid off and released outside: a cancelled click.
+                if ctx.press_released_outside() {
+                    return EventResult::Handled;
+                }
                 // Fire the one-shot; no user code runs
                 // inside dispatch (the old catch_unwind wrap went with the
                 // closure — a subscriber panic follows the effect panic

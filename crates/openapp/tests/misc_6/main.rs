@@ -8,6 +8,9 @@ mod menu_input_ordering;
 // Sheets, editors and planners: copies and pastes keep every value, edits land in
 // their own cell, carets keep their column, clicks move nothing.
 mod behav_sheets_editors_and_planners;
+// Lists, trees, tabs and docks: a drag moves only its own rows, a slid press
+// clicks nothing, a pane keeps its keys, and every popup row has the keyboard.
+mod behav_lists_tabs_and_docks;
 // Single instance, OS notifications, power and the main-thread proxy reach the
 // umbrella, each with a door to the installed service.
 mod apih_services_reach_the_umbrella;

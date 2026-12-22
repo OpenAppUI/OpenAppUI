@@ -178,6 +178,13 @@ pub(crate) struct EllipsisSegmentList<T: Clone + 'static> {
     /// Per-item bounds captured on the most recent paint; consumed by
     /// the MouseUp arm in [`Widget::handle`].
     item_bounds: RefCell<Vec<Rect<Committed>>>,
+    /// The list's committed box, the frame its accessibility items report in.
+    geometry_bounds: openapp_widget::GeometryBounds,
+    /// The row under the pointer; it moves the cursor below.
+    pointer: openapp_widget::ItemPointerState<usize>,
+    /// The highlighted row: the arrow keys and the pointer move it, Enter and
+    /// Space choose it.
+    highlighted: Signal<Option<usize>>,
     /// The parent [`Breadcrumb`]'s `popup_visible` open flag (a shared
     /// signal handle). The MouseUp arm flips it `false` after
     /// firing `clicked` so the popup DISMISSES on an item click
@@ -204,8 +211,42 @@ impl<T: Clone + 'static> EllipsisSegmentList<T> {
             icon_fn,
             clicked,
             item_bounds: RefCell::new(Vec::new()),
+            geometry_bounds: openapp_widget::GeometryBounds::default(),
+            pointer: openapp_widget::ItemPointerState::new(),
+            highlighted: Signal::new(None),
             popup_visible,
         }
+    }
+
+    /// Choose row `i`: report its segment and close the popup.
+    fn choose(&self, i: usize) {
+        let Some(orig_idx) = self.items.borrow().get(i).map(|(index, _)| *index) else {
+            return;
+        };
+        // The row's index was captured when the popup opened. The path can have
+        // folded since, so report the LIVE segment at that index and nothing
+        // when there is none: a consumer that navigates to the depth it is
+        // given never receives one past the end. The popup closes either way.
+        let live = self.path.peek().get(orig_idx).cloned();
+        if let Some(segment) = live {
+            self.clicked.fire((orig_idx, segment));
+        }
+        self.popup_visible.set(false);
+    }
+
+    fn step(&self, step: crate::row_cursor::RowStep) {
+        let read = self.highlighted.clone();
+        let write = self.highlighted.clone();
+        let rows = crate::row_cursor::IndexRows(self.items.borrow().len());
+        // Every row shows at once, so a page is the whole list.
+        crate::row_cursor::RowCursor::bind(
+            move |_| read.peek(),
+            move |next| {
+                write.set_if_changed(next);
+            },
+            false,
+        )
+        .step(&rows, step, rows.0.max(1), |_| true);
     }
 
     fn metrics(&self, theme: &openapp_style::ComputedStyle) -> (f32, f32, Size) {
@@ -273,17 +314,33 @@ impl<T: Clone + 'static> Renderable for EllipsisSegmentList<T> {
         // w3-38 — no floor, no frame: the popup panel around the list paints
         // them (it used a see-through `surface` fill and a square border-ink
         // stroke over a rounded fill, off the one panel path).
-        let fg = ctx.theme.ink(ctx.app_theme());
+        let ink = ctx.theme.ink(ctx.app_theme());
+        let looks = crate::pseudo_state_paint::popup_list_looks(&ctx.theme, ctx.app_theme());
+        let highlighted_row = self.highlighted.get();
         let items = self.items.borrow();
         let popup_content = bounds;
         let mut y = popup_content.origin.y;
-        for (_orig_idx, seg) in items.iter() {
+        for (i, (_orig_idx, seg)) in items.iter().enumerate() {
             let row = openapp_geo::space::Rect {
                 origin: openapp_geo::space::Point::new(popup_content.origin.x, y),
                 size: Size {
                     width: popup_content.size.width,
                     height: row_height,
                 },
+            };
+            let highlighted = highlighted_row == Some(i);
+            openapp_widget::paint_item(
+                ctx,
+                row,
+                0.0,
+                openapp_widget::ItemState::default().with_selected(highlighted),
+                &looks,
+                |_| {},
+            );
+            let fg = if highlighted {
+                looks.selected.ink(ctx.app_theme())
+            } else {
+                ink
             };
             // Phase 6.2 (icon-sweep B, card p62-09) — leading glyph for
             // the elided segment, mirroring the inline chip paint arm:
@@ -347,7 +404,7 @@ impl<T: Clone + 'static> openapp_widget::Sizable for EllipsisSegmentList<T> {
 
 impl<T: Clone + 'static> Widget for EllipsisSegmentList<T> {
     fn geometry(&self) -> Option<openapp_widget::GeometryMount> {
-        Some(openapp_widget::GeometryMount::prepare())
+        Some(openapp_widget::GeometryMount::bounds(&self.geometry_bounds))
     }
     fn prepare_geometry(
         &self,
@@ -355,6 +412,21 @@ impl<T: Clone + 'static> Widget for EllipsisSegmentList<T> {
         bounds: openapp_geo::space::Rect<openapp_geo::space::Committed>,
     ) {
         self.prepare_rows(ctx.theme, bounds);
+    }
+    fn mount(&self, mount: &openapp_widget::MountCtx<'_>) {
+        mount.item_host(
+            openapp_widget::ItemHost::new(
+                &self.pointer,
+                |list: &Self| {
+                    Rc::new(crate::row_keys::PositionKeys(list.items.borrow().len()))
+                        as Rc<dyn openapp_widget::RowKeys<usize>>
+                },
+                |list: &Self, _bounds| {
+                    openapp_widget::ItemGeometry::rects(list.item_bounds.borrow().clone().into())
+                },
+            )
+            .moves_cursor(&self.highlighted),
+        );
     }
     fn measure_context(
         &self,
@@ -386,46 +458,39 @@ impl<T: Clone + 'static> Widget for EllipsisSegmentList<T> {
         _ctx: &mut EventCtx<'_>,
         event: &UiEvent<openapp_geo::space::Committed>,
     ) -> EventResult {
-        if let UiEvent::MouseUp {
-            pos,
-            button: MouseButton::Left,
-            ..
-        } = event
-        {
-            let item_bounds = self.item_bounds.borrow();
-            for (i, rect) in item_bounds.iter().enumerate() {
-                if rect.contains(*pos) {
-                    let items = self.items.borrow();
-                    if let Some(orig_idx) = items.get(i).map(|(oi, _)| *oi) {
-                        drop(items);
-                        drop(item_bounds);
-                        // Conformance finding #4 — LIVE-PATH GUARD (mirrors the
-                        // inline chip arm in `Breadcrumb::handle`). The snapshot
-                        // `orig_idx` was captured at popup-open time; if the path
-                        // folded below `collapse_threshold` while the popup was
-                        // open, that index can out-run the CURRENT path. Re-read
-                        // the live path and dispatch ONLY when `orig_idx` is still
-                        // in range — with the LIVE value at that index (never the
-                        // stale snapshot label, exactly as the inline arm does).
-                        // A stale index is a no-op: the popup still dismisses
-                        // below, so the documented consumer `navigate_to_depth(i)`
-                        // never receives an out-of-range depth.
-                        {
-                            let path = self.path.peek();
-                            if let Some(live_seg) = path.get(orig_idx) {
-                                self.clicked.fire((orig_idx, live_seg.clone()));
-                            }
-                        }
-                        // Dismiss on item click (the module-doc contract:
-                        // "clicking any popup item dispatches on_click(...)
-                        // and dismisses the popup"): flip the shared open
-                        // flag false so the shared PopupWhen controller ends
-                        // this owner popup on the receiving frame (hunt712 C1).
-                        self.popup_visible.set(false);
-                        return EventResult::Handled;
-                    }
+        match event {
+            UiEvent::MouseUp {
+                pos,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let row = self
+                    .item_bounds
+                    .borrow()
+                    .iter()
+                    .position(|r| r.contains(*pos));
+                if let Some(row) = row {
+                    self.choose(row);
+                    return EventResult::Handled;
                 }
             }
+            UiEvent::KeyDown {
+                key,
+                modifiers,
+                repeat,
+            } => {
+                if let Some(step) = crate::row_cursor::RowStep::for_key(key, *modifiers, false) {
+                    self.step(step);
+                    return EventResult::Handled;
+                }
+                if matches!(key, Key::Enter | Key::Space) {
+                    if let Some(row) = self.highlighted.peek().filter(|_| !*repeat) {
+                        self.choose(row);
+                    }
+                    return EventResult::Handled;
+                }
+            }
+            _ => {}
         }
         EventResult::Ignored
     }
@@ -437,6 +502,61 @@ impl<T: Clone + 'static> Widget for EllipsisSegmentList<T> {
     fn type_name(&self) -> &'static str {
         "EllipsisSegmentList"
     }
+
+    /// The open list takes the keyboard: the popup focuses it.
+    fn is_focusable(&self) -> bool {
+        true
+    }
+
+    fn accessibility(&self) -> Option<openapp_widget::AccessibilityNode> {
+        Some(crate::collection_a11y::container_node(
+            openapp_a11y::AxRole::ListBox,
+            None,
+        ))
+    }
+
+    fn accessibility_items(&self) -> Option<openapp_a11y::AxItemCollection> {
+        let painted = self.geometry_bounds.peek().unwrap_or_default();
+        let rows = self.item_bounds.borrow();
+        let items = self.items.borrow();
+        let keys = crate::row_keys::PositionKeys(items.len());
+        let nodes: Vec<_> = items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, segment))| {
+                openapp_widget::ax_item(
+                    &keys,
+                    &i,
+                    crate::collection_a11y::item_node_full(
+                        openapp_a11y::AxRole::ListBoxOption,
+                        Some((self.label_fn)(segment)),
+                        self.highlighted.peek() == Some(i),
+                        None,
+                        None,
+                    ),
+                    rows.get(i)
+                        .and_then(|row| crate::collection_a11y::item_rect_local(painted, *row)),
+                )
+            })
+            .collect();
+        Some(openapp_widget::ax_items(&keys, nodes))
+    }
+
+    fn accessibility_actions(
+        &self,
+        target: openapp_widget::AxActionTarget,
+    ) -> openapp_widget::AxActionTable<'_> {
+        let openapp_widget::AxActionTarget::Item(key) = target else {
+            return openapp_widget::AxActionTable::default();
+        };
+        openapp_widget::AxActionTable::default().click(move |_ctx| {
+            let keys = crate::row_keys::PositionKeys(self.items.borrow().len());
+            if let Some((index, _)) = openapp_widget::row_of_ax_key(&keys, key) {
+                self.choose(index);
+            }
+        })
+    }
+
     fn children(&self, _out: &mut Vec<WidgetId>) {}
 }
 
@@ -1187,7 +1307,8 @@ impl<T: Clone + 'static> Breadcrumb<T> {
                 .anchor(PopupAnchor::below())
                 .anchor_region(anchor_region)
                 .dismiss_on_outside_click(true)
-                .dismiss_on_escape(true);
+                .dismiss_on_escape(true)
+                .autofocus();
             Some(popup)
         })
     }

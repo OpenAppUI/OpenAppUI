@@ -1999,6 +1999,12 @@ where
                 // the runtime resolved it through this tree's item host before
                 // this dispatch (a disabled row is never an item under the
                 // pointer); its depth is its visible row's.
+                //
+                // Only a press that takes a row arms the row drag below; one on
+                // a disclosure triangle, a disabled row or the space around the
+                // rows drags nothing, and an earlier press's row is not left
+                // armed for it.
+                *self.active_drag.borrow_mut() = None;
                 let local = self.layout_bounds.to_local(*pos);
                 let size = self.layout_bounds.get().unwrap_or_default().size;
                 let local_x = self
@@ -2070,7 +2076,9 @@ where
                 EventResult::Ignored
             }
             UiEvent::KeyDown { key, modifiers, .. } => {
-                let current = self.selected_id.peek().anchor().copied();
+                // The last row a click or a key reached, as in a table: a Shift
+                // extension moves it and leaves the anchor behind.
+                let current = self.selected_id.peek().current().copied();
                 if let Some(navigation) = crate::row_cursor::RowNavigation::for_key(key, *modifiers)
                 {
                     let rows = self.rows();
@@ -2366,40 +2374,34 @@ where
             let rows = Rc::clone(&self.rows);
             // The runtime owns feedback and terminal erasure from this one
             // accepted placement verdict.
-            mount.drop_target(
-                openapp_widget::DropDecl::new(move |payload: N::NodeId, pos| {
-                    on_drop_typed(payload, pos)
-                })
-                .resolve(move |payload, pos| {
-                    let model = model.borrow();
-                    let expanded = expanded.peek();
-                    let pitch = row_height.get();
-                    row_drop_plan(&*model, mover, &expanded, pitch, pos.y, *payload)?;
-                    row_placement(
-                        &*model,
-                        &rows.borrow().as_ref()?.rows,
-                        pitch,
-                        pos.y,
-                        bounds.local_peek()?.size.width,
-                    )
-                }),
-            );
+            // A node id names a row of THIS tree's model alone, so a row dragged
+            // over from another tree is refused, not looked up here.
+            let reorder = openapp_widget::DropDecl::new(move |payload: N::NodeId, pos| {
+                on_drop_typed(payload, pos)
+            })
+            .resolve(move |payload, pos| {
+                let model = model.borrow();
+                let expanded = expanded.peek();
+                let pitch = row_height.get();
+                row_drop_plan(&*model, mover, &expanded, pitch, pos.y, *payload)?;
+                row_placement(
+                    &*model,
+                    &rows.borrow().as_ref()?.rows,
+                    pitch,
+                    pos.y,
+                    bounds.local_peek()?.size.width,
+                )
+            });
+            mount.drop_target(openapp_widget::__private::own_drags_only(reorder));
             let active_drag = Rc::clone(&self.active_drag);
             mount.drag_source(
-                openapp_widget::DragSourceDecl::new(
-                    move |_press_pos: SpacePoint<Local>| -> N::NodeId {
-                        // The row id the MouseDown handler recorded (P4.7-fix1
-                        // contract: the runtime fires this snapshot only after the
-                        // MouseDown arm populated the cell). TAKEN: once the drag
-                        // has started the runtime carries the payload, so the tree
-                        // holds no drag state — a drop the verdict refuses (which
-                        // never reaches `on_drop`) leaves nothing behind (w6-07a).
-                        active_drag.borrow_mut().take().expect(
-                            "Tree::mount snapshot — active_drag must be set by \
-                     the MouseDown handler before the runtime's threshold-cross translation \
-                     invokes this closure (P4.7-fix1 contract)",
-                        )
-                    },
+                openapp_widget::__private::declining_drag_source(
+                    // The row the MouseDown handler recorded, or no drag when the
+                    // press took none. TAKEN: once the drag has started the
+                    // runtime carries the payload, so the tree holds no drag state
+                    // — a drop the verdict refuses (which never reaches `on_drop`)
+                    // leaves nothing behind (w6-07a).
+                    move |_press_pos: SpacePoint<Local>| active_drag.borrow_mut().take(),
                 )
                 .ghost(tree_drag_ghost),
             );
