@@ -92,7 +92,7 @@ openapp-layout   = { workspace = true }
 # `Subscription` change channel (NOT the `openapp-signals` reactive channel) —
 # the D3 boundary the B18-b boundary witness makes executable. `openapp-model`
 # depends on {signals, geo}, NOT on any widget crate, so this adds no cycle.
-openapp-model    = { workspace = true }
+openapp-model    = { workspace = true, features = ["__runtime-internal"] }
 # Phase 7.7 GR3-b (p7-7-31) — the painting-free grid **engine** substrate. The
 # `grid_cell_editor` host widget consumes `GridEditController` (the `editing_cell`
 # SSOT it drives the in-cell editor mount off), `CellEditorMount` (the reactive

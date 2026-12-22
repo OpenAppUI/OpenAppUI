@@ -869,13 +869,7 @@ impl Widget for KanbanSurface {
         ))
     }
     fn handle(&self, ctx: &mut EventCtx<'_>, event: &UiEvent<Committed>) -> EventResult {
-        let UiEvent::KeyDown {
-            key,
-            modifiers,
-            repeat: false,
-            ..
-        } = event
-        else {
+        let UiEvent::KeyDown { key, modifiers, .. } = event else {
             return EventResult::Ignored;
         };
         if *modifiers != openapp_platform::Modifiers::NONE {

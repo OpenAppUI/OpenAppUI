@@ -178,12 +178,13 @@ fn card_overflow_mapping_reads_the_live_part_padding_for_both_dialog_kinds() {
                     plain.clip,
                     openapp_widget::box_overflow_clip(BOUNDS, insets)
                 );
+                // A modal's content is always clipped: to the content box when the part padding
+                // does not fit the card, to the card otherwise.
+                let card = modal.surface.expect("modal card surface");
                 assert_eq!(
                     modal.clip,
-                    openapp_widget::box_overflow_clip(
-                        modal.surface.expect("modal card surface"),
-                        insets
-                    )
+                    openapp_widget::box_overflow_clip(card, insets)
+                        .or(Some(openapp_widget::ChildClip::square(card)))
                 );
                 assert!(modal.visible && !modal.skip);
             }

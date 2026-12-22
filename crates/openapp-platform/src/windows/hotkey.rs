@@ -57,7 +57,7 @@ impl<B: Registrar> Registration<B> {
     fn dispatch(&self, id: u32) -> bool {
         if id == self.id as u32 {
             if let Some(hotkey) = self.owned.get() {
-                dispatch_hotkey_action(hotkey);
+                dispatch_hotkey_action(hotkey, crate::focused_window());
                 return true;
             }
         }

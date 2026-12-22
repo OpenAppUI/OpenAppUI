@@ -88,9 +88,8 @@ pub(crate) fn handle<W: ItemChoice>(
             }
             EventResult::Ignored
         }
-        UiEvent::KeyDown {
-            key, repeat: false, ..
-        } => {
+        UiEvent::KeyDown { key, repeat, .. } => {
+            // A held arrow keeps stepping; a held Space or Enter chooses once.
             if let Some(direction) =
                 RowStep::for_axis_key(&ctx.direction().horizontal_key(key), view.axis())
             {
@@ -100,7 +99,7 @@ pub(crate) fn handle<W: ItemChoice>(
                 step(view, direction);
                 return EventResult::Handled;
             }
-            if crate::control_activation::ActivationKeys::SpaceEnter.accepts(key) {
+            if !*repeat && crate::control_activation::ActivationKeys::SpaceEnter.accepts(key) {
                 view.choose(view.current());
                 return if view.count() == 0 && !view.accepts_empty_keys() {
                     EventResult::Ignored

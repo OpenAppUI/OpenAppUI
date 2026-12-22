@@ -157,8 +157,14 @@ fn choice_adapter_preserves_radio_checked_and_tab_selected_and_ax_click() {
                 0,
                 "missing selection confirms first choice"
             );
-            key(&mut runtime, Key::ArrowRight, true);
-            assert_eq!(selected.peek(), 0);
+            let next = if radio {
+                Key::ArrowDown
+            } else {
+                Key::ArrowRight
+            };
+            key(&mut runtime, next, true);
+            assert_eq!(selected.peek(), 1, "a held arrow keeps stepping");
+            key(&mut runtime, Key::Home, false);
             key(&mut runtime, Key::End, false);
             assert_eq!(selected.peek(), 1);
             let arena = runtime.arena();

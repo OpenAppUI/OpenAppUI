@@ -60,6 +60,7 @@
 //! theme (`defaults::scrim` and the dialog surface), so a dialog follows the
 //! light / dark cascade. Dialogs appear and disappear without an enter / exit
 //! animation.
+use crate::modal_card::{self, solved_size, ModalCard, TitleBand};
 use openapp_widget::{ChildList, ChildSlot};
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -70,7 +71,6 @@ use openapp_geo::Rect;
 use openapp_geo::{Insets, Size, WidgetId};
 use openapp_paint::{Color, Paint};
 use openapp_signals::ReadSignal;
-use openapp_signals::Signal;
 use openapp_style::palette;
 use openapp_widget::Styled;
 use openapp_widget::{MaybeSignal, PaintCtx, Renderable, Widget, WidgetArena}; // CARD A7 — Text/field style-PROPERTY builders come from this trait
@@ -125,7 +125,7 @@ fn stock_content_padding() -> Rc<Cell<f32>> {
 /// — plus a content-padding (`defaults::dialog_padding`) gap above it — as an action BAND below
 /// the snug content, so a fit panel with actions does not overlap them onto the
 /// content.
-const ACTION_ROW_HEIGHT: f32 = 32.0;
+pub(crate) const ACTION_ROW_HEIGHT: f32 = 32.0;
 
 /// The floor of an action button's slot width (the pre-measure fixed slot).
 pub(crate) const ACTION_MIN_WIDTH: f32 = 80.0;
@@ -501,7 +501,7 @@ impl Widget for Dialog {
             .clone()
             .unwrap_or_else(|| openapp_style::Border::NONE.into());
         let clip = openapp_widget::MappingValue::<openapp_style::Border>::from(border)
-            .zip::<Insets>(content_padding_source(
+            .zip::<Insets>(modal_card::padding_source(
                 &self.content_padding,
                 &self.card_style.style,
                 &self.length_context,
@@ -809,7 +809,8 @@ pub struct ModalDialog {
     title_gap: Cell<f32>,
     /// The accessibility declaration (`Accessible`), read once at insert.
     ax: openapp_widget::AxDecl,
-    sizing: openapp_widget::LayoutStyle,
+    /// Where this dialog's panel is, shared with the wrapper of a wrapped one.
+    card: ModalCard,
     /// Reactive title.
     title: MaybeSignal<String>,
     /// Child ownership and mounted references in declaration order.
@@ -839,17 +840,6 @@ pub struct ModalDialog {
     /// panel, so this dialog measures its content and writes the shared fit
     /// cache itself (an `AboutDialog`-wrapped dialog reads its wrapper's).
     fits_itself: bool,
-    /// Per-frame cache of the resolved fit-panel SIZE. Written by
-    /// [`Renderable::layout`]'s / [`Widget::structural_placement`]'s content
-    /// measure (the ONLY site with the content's `solved_children` intrinsic
-    /// size), read same-frame by [`Renderable::paint`] + the
-    /// [`Widget::as_modal_control`] `panel_sizing` feed. The tick order
-    /// (`anchor_modal_overlays` runs `structural_placement` BEFORE `feed` +
-    /// `paint`) guarantees a warm cache for both readers with zero frame-lag; a
-    /// cold cache (`None`, pre-first-solve) falls the readers back to
-    /// [`openapp_widget::dialog_panel_rect`]. Recomputed every frame from the
-    /// fresh detached-solve measure, so it never drifts.
-    fit_resolved: Signal<Option<Size>>,
     /// The declared DEFAULT action button ([`Self::default_action`]),
     /// held until the dialog registers its children, then appended LAST to
     /// the actions — so `set_actions(..)` before or after cannot drop it.
@@ -911,46 +901,27 @@ impl ModalDialog {
     /// (a)). The returned dialog no longer answers
     /// [`Widget::as_modal_control`]; the wrapper answers with the returned
     /// control instead (the same `visible` signal and dismiss policy), and
-    /// derives the outside-click panel from the returned panel `LayoutStyle` — the
-    /// one [`Widget::mapping`] would. So the runtime mounts, window-anchors
-    /// and overlay-paints the WRAPPER, the wrapper places this dialog over its
-    /// whole box, and exactly one modal is registered. The wrapped
-    /// dialog FITS like every panel; the fourth value is its fit cache, which
-    /// the wrapper's panel surface reads so painted panel and outside-click
-    /// boundary stay one rect.
-    pub(crate) fn into_wrapped(
-        mut self,
-    ) -> (
-        Self,
-        openapp_widget::ModalControl,
-        openapp_widget::LayoutStyle,
-        Signal<Option<Size>>,
-    ) {
+    /// its panel becomes this dialog's, so what this dialog paints is
+    /// the wrapper's outside-click boundary. The runtime mounts, window-anchors and
+    /// overlay-paints the WRAPPER, the wrapper places this dialog over its whole
+    /// box, and exactly one modal is registered.
+    pub(crate) fn into_wrapped(mut self, card: &ModalCard) -> (Self, openapp_widget::ModalControl) {
         let control = self.modal_control();
         self.wrapped = true;
-        let sizing = self.sizing;
-        // w5-62 — the wrapped dialog fits like every card; the wrapper reads
-        // the SAME fit cache for its card surface, so the painted card and the
-        // outside-click boundary stay one rect.
-        let fit = self.fit_resolved.clone();
-        (self, control, sizing, fit)
+        self.card = card.clone();
+        (self, control)
     }
 
     /// [`Self::into_wrapped`] for a wrapper that lays nothing
     /// over the panel (`alert` / `confirm`): the modal role moves to the
-    /// wrapper exactly as there, but this dialog keeps fitting its panel to
-    /// its own content and writes the returned fit cache, which the wrapper's
-    /// outside-click surface reads.
+    /// wrapper exactly as there, but this dialog keeps fitting the panel to
+    /// its own content.
     pub(crate) fn into_wrapped_fitting(
         mut self,
-    ) -> (
-        Self,
-        openapp_widget::ModalControl,
-        openapp_widget::LayoutStyle,
-        Signal<Option<Size>>,
-    ) {
+        card: &ModalCard,
+    ) -> (Self, openapp_widget::ModalControl) {
         self.fits_itself = true;
-        self.into_wrapped()
+        self.into_wrapped(card)
     }
 
     /// Override this widget's panel background, border, radius and shadow.
@@ -989,7 +960,7 @@ impl ModalDialog {
             geometry_bounds: Default::default(),
             length_context: Default::default(),
             ax: openapp_widget::AxDecl::default(),
-            sizing: openapp_widget::LayoutStyle::default(),
+            card: ModalCard::new(),
             card_style: openapp_widget::SurfaceChrome::default(),
             content_padding: stock_content_padding(),
             title_gap: Cell::new(openapp_style::defaults::dialog_title_gap(
@@ -1005,7 +976,6 @@ impl ModalDialog {
             dismiss_on_outside_click: true,
             wrapped: false,
             fits_itself: false,
-            fit_resolved: Signal::new(None),
             default_button: None,
             default_activation: None,
             initial_focus_override: None,
@@ -1269,26 +1239,6 @@ pub(crate) fn wrapped_fit_target(content: Size, padding: f32) -> Size {
     }
 }
 
-/// Center a `size` in `window` — the exact centering
-/// [`openapp_widget::dialog_panel_rect`] applies, so the fit READ sites land the
-/// cached panel on the identical rect the WRITE site
-/// ([`openapp_widget::dialog_fit_panel_rect`]) produced.
-///
-/// `pub(crate)` — shared with [`crate::FormDialog`]'s fit READ sites,
-/// so both dialog families center their cached fit panel identically.
-pub(crate) fn center_card_in<S>(
-    window: openapp_geo::space::Rect<S>,
-    size: Size,
-) -> openapp_geo::space::Rect<S> {
-    openapp_geo::space::Rect {
-        origin: openapp_geo::space::Point::new(
-            window.origin.x + (window.size.width - size.width) * 0.5,
-            window.origin.y + (window.size.height - size.height) * 0.5,
-        ),
-        size,
-    }
-}
-
 /// Replace the rendered title header through the dialog's one typed child slot.
 /// A displaced mounted header is queued for the arena's normal teardown; an
 /// empty title clears that same slot without reserving a header band.
@@ -1369,11 +1319,11 @@ impl Renderable for ModalDialog {
 
 impl openapp_widget::Sizable for ModalDialog {
     fn sizing(&self) -> &openapp_widget::LayoutStyle {
-        &self.sizing
+        &self.card.sizing
     }
 
     fn sizing_mut(&mut self) -> &mut openapp_widget::LayoutStyle {
-        &mut self.sizing
+        &mut self.card.sizing
     }
 }
 
@@ -1416,13 +1366,9 @@ impl Widget for ModalDialog {
         self.length_context.capture(ctx.theme);
         stamp_dialog_spacing(&self.content_padding, &self.title_gap, ctx.theme);
         if self.visible.get() {
-            let card = match self.fit_resolved.get() {
-                Some(size) => center_card_in(bounds, size),
-                None => openapp_widget::dialog_panel_rect(bounds, &self.sizing),
-            };
             self.card_style.prepare_box(
                 ctx,
-                card,
+                self.card.tracked_rect(bounds),
                 self.card_style.box_insets(
                     Insets::uniform(self.content_padding.get()),
                     openapp_style::Border::NONE,
@@ -1461,7 +1407,7 @@ impl Widget for ModalDialog {
     /// `Sizable::into_layout_style` — exporting the panel `width`/`height` to
     /// taffy would DOUBLE-APPLY it (shrinking the scrim box, which then
     /// re-centers a second time in `structural_placement`). The `Sizable`
-    /// builders still write `self.sizing`; only their taffy export is
+    /// builders still write the panel's sizing; only their taffy export is
     /// intercepted here.
     fn layout_style(&self) -> openapp_widget::LayoutStyle {
         openapp_widget::LayoutStyle::default()
@@ -1516,56 +1462,18 @@ impl Widget for ModalDialog {
         self.actions.forget(id);
     }
 
-    /// **The visibility gate for the arena-resident
-    /// body (the ModalDialog-specific nuance).** The body +
-    /// actions paint themselves down the runtime's `paint_subtree` walk
-    /// under their own arena ids — which recurses regardless of this
-    /// ModalDialog's own `!visible.peek()` paint early-return. So a HIDDEN
-    /// modal would leak its registered children onto the screen. This
-    /// clips the child subtree to an EMPTY band while hidden (the exact
-    /// `FormDialog::clip_children` mechanism, `form_dialog.rs`), so the
-    /// walk draws nothing for them; when visible it returns `None` and
-    /// they paint at their `structural_placement` rects.
-    ///
-    /// PAINT-ONLY by design. `children()` stays unconditional (the body
-    /// remains in the shadow/layout tree) so a visibility flip is a cheap
-    /// re-paint, not a subtree rebuild. The HIT-TEST counterpart is
-    /// [`Self::mapping`] (a closed modal must be pointer-transparent
-    /// too, or it swallows clicks meant for the content beneath).
+    /// The panel is what is painted and the outside-click boundary; the content
+    /// is clipped to it. A hidden dialog stays mounted, so a visibility flip is
+    /// a repaint, and `visible` keeps its registered children from painting or
+    /// taking clicks meant for the page beneath.
     fn mapping(&self) -> openapp_widget::Mapping {
-        let surface = openapp_widget::MappingValue::<Option<Size>>::from(self.fit_resolved.clone())
-            .zip::<openapp_widget::LayoutStyle>(self.sizing)
-            .with_bounds(|(fit, sizing), bounds| {
-                Some(match fit {
-                    Some(size) => center_card_in(bounds, size),
-                    None => openapp_widget::dialog_panel_rect(bounds, &sizing),
-                })
-            });
-        let border = self
-            .card_style
-            .style
-            .border
-            .clone()
-            .unwrap_or_else(|| openapp_style::Border::NONE.into());
-        let clip = surface
-            .clone()
-            .zip::<openapp_style::Border>(border)
-            .zip::<Insets>(content_padding_source(
+        openapp_widget::Mapping::new()
+            .surface(self.card.surface())
+            .clip(self.card.clip(
+                &self.card_style,
                 &self.content_padding,
-                &self.card_style.style,
                 &self.length_context,
             ))
-            .with_bounds(|((surface, border), padding), _| {
-                surface.and_then(|card| {
-                    openapp_widget::box_overflow_clip(
-                        card,
-                        openapp_geo::BoxInsets::new(border.insets(), padding),
-                    )
-                })
-            });
-        openapp_widget::Mapping::new()
-            .surface(surface)
-            .clip(clip)
             .visible(self.visible.read_only())
     }
 
@@ -1618,7 +1526,7 @@ impl Widget for ModalDialog {
     /// Declare ModalDialog as a structural
     /// container (the `FormDialog` template): its body/action children are
     /// placed at an IMPERATIVE modal-panel rect (a function of this
-    /// ModalDialog's own SOLVED box — the centered `dialog_content_rect`),
+    /// ModalDialog's own SOLVED box — the centered panel),
     /// so it returns an own-size-only `StructuralContainer` here (children
     /// EMPTY) and supplies the child placement POST-solve via
     /// [`Self::structural_placement`]. Pre-registration there is no child
@@ -1655,10 +1563,7 @@ impl Widget for ModalDialog {
     /// **Driver-independent child placement at the
     /// modal panel rect.** The connected solve assigns this ModalDialog its
     /// own box (`own_solved_size`, the overlay area); this hook derives the
-    /// body's inner rect + the action-row rects from it via the UNCHANGED
-    /// `dialog_content_rect` + `inner_content_rect` geometry the inline
-    /// paint used (behavior identical — only the INPUT moves from the
-    /// paint-time `bounds` to the solved box). The post-window-solve
+    /// body's inner rect + the action-row rects from it. The post-window-solve
     /// structural-placement pass re-stamps each child `Absolute` at these
     /// rects; the runtime paint-walk then paints each under its own id.
     /// Declaration order matches [`Self::children`] (body, then actions).
@@ -1669,8 +1574,8 @@ impl Widget for ModalDialog {
     /// is derived from that measured size via
     /// [`openapp_widget::dialog_fit_panel_rect`] (content + chrome, clamped by
     /// the declared `min_*`/`max_*` + window) instead of the declared/60%
-    /// `dialog_panel_rect`, and the resolved size is cached into
-    /// `Self::fit_resolved` for the same-frame paint + outside-click feed
+    /// `dialog_panel_rect`, and the resolved size is cached in the
+    /// dialog's `ModalCard` for the same-frame paint + outside-click feed
     /// readers. The content is then placed SNUG (its measured height, above the
     /// action band) so a fit panel with actions never overlaps them.
     fn structural_placement(
@@ -1696,41 +1601,21 @@ impl Widget for ModalDialog {
             origin: openapp_geo::space::Point::<openapp_geo::space::Local>::new(0.0, 0.0),
             size: own_solved_size,
         };
-        let solved = |id: WidgetId| {
-            solved_children
-                .iter()
-                .find(|child| child.id == id)
-                .map(|child| child.size)
-        };
-
-        // Title header — its measured line height (intrinsic, via the
-        // `structural_children_align` `Start` override) + a title gap is the
-        // BAND reserved at the top of the card, above the content. `0` untitled.
-        let title_h = self
-            .title_header
-            .child()
-            .and_then(|t| solved(t.id()))
-            .map(|s| s.height)
-            .unwrap_or(0.0);
-        let title_band = if self.title_header.child().is_some() {
-            title_h + title_gap
-        } else {
-            0.0
-        };
+        let title = TitleBand::measure(&self.title_header, solved_children, title_gap);
 
         // Fit-content: measure the content intrinsic from `solved_children`,
         // resolve the fit card (chrome INCLUDES the title band), and cache it for
         // the same-frame READ sites (paint + the outside-click feed). Falls back
         // to the declared/60% card when fit is off or the content is unmeasured.
-        let content_intrinsic = self.content.child().and_then(|c| solved(c.id()));
+        let content_intrinsic = self
+            .content
+            .child()
+            .and_then(|c| solved_size(solved_children, c.id()));
         // w5-62 — a WRAPPED dialog's card is its wrapper's (`AboutDialog`
         // lays its own rows over the card): the wrapper measures and writes the
         // shared fit cache, this dialog reads it.
         let content_rect = if self.wrapped && !self.fits_itself {
-            match self.fit_resolved.peek() {
-                Some(size) => center_card_in(bounds, size),
-                None => openapp_widget::dialog_panel_rect(bounds, &self.sizing),
-            }
+            self.card.rect(bounds)
         } else {
             match content_intrinsic {
                 Some(ci) => {
@@ -1745,72 +1630,53 @@ impl Widget for ModalDialog {
                         width: ci.width.max(row_w),
                         height: ci.height,
                     };
-                    let card = openapp_widget::dialog_fit_panel_rect(
+                    self.card.fit(
                         bounds,
-                        &self.sizing,
                         cap_greedy(
-                            self.fit_target(ci, title_band, padding, spacing),
+                            self.fit_target(ci, title.height, padding, spacing),
                             greedy,
                             bounds.size,
                         ),
-                    );
-                    self.fit_resolved.set_if_changed(Some(card.size));
-                    card
+                    )
                 }
                 // No content to measure — the declared/60% card (a cold frame).
-                None => openapp_widget::dialog_panel_rect(bounds, &self.sizing),
+                None => self.card.rect(bounds),
             }
         };
 
-        let inner = inner_content_rect(content_rect, &self.card_style, padding, spacing);
+        let inner = modal_card::content_rect(content_rect, &self.card_style, padding, spacing);
         let mut children = Vec::new();
-        // Title header at the top of the inner rect (its own measured height).
-        if let Some(child) = &self.title_header.child() {
-            children.push(openapp_widget::StructuralChildPlacement::new(
-                child.id(),
-                openapp_geo::space::Rect::<openapp_geo::space::Local> {
-                    origin: inner.origin,
-                    size: Size {
-                        width: inner.size.width,
-                        height: title_h,
-                    },
-                },
-            ));
-        }
+        let below_title = title.place(inner, &mut children);
         // Content below the title band. Fit mode ALSO reserves the action band
         // at the bottom so content + actions never overlap; an untitled non-fit
         // modal keeps the full inner rect (byte-identical to HEAD).
         if let Some(child) = &self.content.child() {
             let action_band = self.fit_action_band(padding);
-            let avail_h = (inner.size.height - title_band - action_band).max(0.0);
+            let avail_h = (below_title.size.height - action_band).max(0.0);
             children.push(openapp_widget::StructuralChildPlacement::new(
                 child.id(),
                 openapp_geo::space::Rect::<openapp_geo::space::Local> {
-                    origin: openapp_geo::space::Point::<openapp_geo::space::Local>::new(
-                        inner.origin.x,
-                        inner.origin.y + title_band,
-                    ),
+                    origin: below_title.origin,
                     size: Size {
-                        width: inner.size.width,
+                        width: below_title.size.width,
                         height: avail_h,
                     },
                 },
             ));
         }
         if !self.actions.ids().is_empty() {
-            let action_inner = inner_content_rect(content_rect, &self.card_style, padding, spacing);
             let action_h = ACTION_ROW_HEIGHT;
-            let action_y = action_inner.origin.y + action_inner.size.height - action_h;
+            let action_y = inner.origin.y + inner.size.height - action_h;
             let action_spacing = ACTION_SPACING;
             let widths = self.action_widths(solved_children);
             let total_w: f32 = widths.iter().sum::<f32>()
                 + ((self.actions.ids().len() - 1) as f32) * action_spacing;
-            let mut x = action_inner.origin.x + action_inner.size.width - total_w;
+            let mut x = inner.origin.x + inner.size.width - total_w;
             for (child, action_w) in self.actions.references().zip(widths) {
                 children.push(openapp_widget::StructuralChildPlacement::visual(
                     child.id(),
                     direction.visual(
-                        action_inner,
+                        inner,
                         openapp_geo::space::Rect::<openapp_geo::space::Local> {
                             origin: openapp_geo::space::Point::<openapp_geo::space::Local>::new(
                                 x, action_y,
@@ -1942,37 +1808,6 @@ impl ModalDialog {
 // Geometry helpers (v0.1 fixed layout — see paint() rustdoc)
 // ─────────────────────────────────────────────────────────────────────────
 
-/// Inner-content rect inset from the dialog content rect by the content
-/// `padding` on all sides.
-fn inner_content_rect<S>(
-    bounds: openapp_geo::space::Rect<S>,
-    style: &openapp_widget::SurfaceChrome,
-    padding: f32,
-    spacing: &openapp_style::SpacingScale,
-) -> openapp_geo::space::Rect<S> {
-    style
-        .box_insets(
-            Insets::uniform(padding),
-            openapp_style::Border::NONE,
-            spacing,
-        )
-        .content_rect(bounds)
-}
-
-/// The resolved part padding as a mapping input (read on every evaluation).
-fn content_padding_source(
-    cell: &Rc<Cell<f32>>,
-    style: &openapp_widget::SurfaceStyle,
-    context: &crate::typography::LengthContext,
-) -> MaybeSignal<Insets> {
-    let cell = Rc::clone(cell);
-    let style = style.clone();
-    let context = context.clone();
-    MaybeSignal::computed(move || {
-        style.resolve_padding(Insets::uniform(cell.get()), &context.cascade().spacing)
-    })
-}
-
 /// Stamp a dialog's content padding and title gap from the covering cascade's
 /// spacing ramp.
 fn stamp_dialog_spacing(
@@ -1982,20 +1817,6 @@ fn stamp_dialog_spacing(
 ) {
     padding.set(openapp_style::defaults::dialog_padding(&style.spacing));
     title_gap.set(openapp_style::defaults::dialog_title_gap(&style.spacing));
-}
-
-/// Dialog content rect for a `ModalDialog` at the DEFAULT (unsized) panel —
-/// centered + sized to 60% of the bounds.
-///
-/// This is the no-sizing case of the shared
-/// [`openapp_widget::dialog_panel_rect`] derivation (the SINGLE source of truth
-/// for the panel rect, honored by paint + child placement + the runtime
-/// outside-click feed). A `ModalDialog` / `FormDialog` that declares a `LayoutStyle`
-/// (`.width()/.height()/.min_*()/.max_*()`) routes through `dialog_panel_rect`
-/// with that sizing; this helper is the `LayoutStyle::default()` slice, kept
-/// for callers (e.g. `AboutDialog`) that mirror the default panel geometry.
-pub fn dialog_content_rect<S>(bounds: openapp_geo::space::Rect<S>) -> openapp_geo::space::Rect<S> {
-    openapp_widget::dialog_panel_rect(bounds, &openapp_widget::LayoutStyle::default())
 }
 
 // **Phase 3.5 P3.5.4 retirement note.** The historical
@@ -2114,7 +1935,7 @@ mod content_region_characterization {
     #[test]
     fn region_baseline_dialog_padding_is_symmetric() {
         assert_eq!(
-            inner_content_rect(
+            modal_card::content_rect(
                 Rect::new(10.0, 20.0, 100.0, 80.0),
                 &openapp_widget::SurfaceChrome::default(),
                 openapp_style::defaults::dialog_padding(&openapp_style::SpacingScale::baseline()),
@@ -2126,7 +1947,7 @@ mod content_region_characterization {
     #[test]
     fn region_baseline_dialog_empty_content_stays_in_bounds() {
         assert_eq!(
-            inner_content_rect(
+            modal_card::content_rect(
                 Rect::new(0.0, 0.0, 4.0, 4.0),
                 &openapp_widget::SurfaceChrome::default(),
                 openapp_style::defaults::dialog_padding(&openapp_style::SpacingScale::baseline()),

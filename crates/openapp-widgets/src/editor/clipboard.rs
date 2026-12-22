@@ -118,6 +118,9 @@ enum FieldState {
 }
 pub(crate) fn parse_tsv(text: &str) -> Result<Vec<Vec<String>>, &'static str> {
     let mut input = text.chars().peekable();
+    // The raw text of the current quoted field, for a field that turns out to
+    // break the quoting rules (`"Hi" she said`).
+    let mut raw = String::new();
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut field = String::new();
@@ -125,9 +128,11 @@ pub(crate) fn parse_tsv(text: &str) -> Result<Vec<Vec<String>>, &'static str> {
     while let Some(ch) = input.next() {
         match state {
             FieldState::Quoted => {
+                raw.push(ch);
                 if ch == '"' {
                     if input.peek() == Some(&'"') {
                         input.next();
+                        raw.push('"');
                         field.push('"');
                     } else {
                         state = FieldState::Closed;
@@ -151,10 +156,15 @@ pub(crate) fn parse_tsv(text: &str) -> Result<Vec<Vec<String>>, &'static str> {
                 }
                 '"' if matches!(state, FieldState::Plain) && field.is_empty() => {
                     state = FieldState::Quoted;
+                    raw.clear();
+                    raw.push(ch);
                 }
-                '"' => return Err("unescaped quote in TSV field"),
+                // Text after a closing quote: the field was never a quoted one,
+                // so its own characters are the content.
                 _ if matches!(state, FieldState::Closed) => {
-                    return Err("characters follow a closed TSV quote")
+                    field = std::mem::take(&mut raw);
+                    field.push(ch);
+                    state = FieldState::Plain;
                 }
                 _ => field.push(ch),
             },
@@ -163,10 +173,13 @@ pub(crate) fn parse_tsv(text: &str) -> Result<Vec<Vec<String>>, &'static str> {
     if matches!(state, FieldState::Quoted) {
         return Err("unterminated TSV field");
     }
-    // Preserve the existing sheet grammar's explicit empty final row and
-    // disjoint-piece blank separators. The writer emits no optional terminator.
-    row.push(field);
-    rows.push(row);
+    // One final line break terminates the last row (Excel, Sheets and Numbers
+    // write it), so it adds no empty row. The sheet's own writer doubles the
+    // break after a block whose last row is empty.
+    if rows.is_empty() || !row.is_empty() || !field.is_empty() || !text.ends_with(['\n', '\r']) {
+        row.push(field);
+        rows.push(row);
+    }
     Ok(rows)
 }
 

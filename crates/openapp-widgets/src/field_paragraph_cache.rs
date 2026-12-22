@@ -327,6 +327,9 @@ pub(crate) struct FieldParagraphCache {
     /// The fold, its display map and the paragraph shaped from it — ONE cell,
     /// so the three can only change together through the methods below.
     slot: RefCell<CacheState>,
+    /// Where the last Up/Down move landed (model byte) and the x it aimed at,
+    /// so a run of them keeps its column through shorter rows.
+    pub(crate) vertical_goal: std::cell::Cell<Option<(usize, f32)>>,
 }
 
 /// The state behind [`FieldParagraphCache`].

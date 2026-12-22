@@ -18,6 +18,9 @@ struct Drag {
     revision: u64,
     resize: bool,
     grab_seconds: i64,
+    /// How many days into an all-day event the grabbed tile lies: a move keeps
+    /// that day under the pointer.
+    grab_days: i64,
 }
 pub(super) struct Layout {
     pub size: Size,
@@ -306,7 +309,7 @@ impl State {
         }
         let event = doc.events.iter().find(|e| e.id == drag.id)?;
         let edit = match event.range {
-            ScheduleRange::AllDay(start, end) => {
+            ScheduleRange::AllDay(start, _) => {
                 if pos.y >= layout.top {
                     return None;
                 }
@@ -316,10 +319,9 @@ impl State {
                         ScheduleRange::AllDay(start, day.date().add_days(1)),
                     )
                 } else {
-                    let _ = end;
                     ScheduleEdit::Move(
                         drag.id,
-                        DateTime::new(day.date(), Time::default()),
+                        DateTime::new(day.date().add_days(-drag.grab_days), Time::default()),
                         ScheduleFold::RequireChoice,
                     )
                 }
@@ -332,7 +334,9 @@ impl State {
                     (pos.y - layout.top) * layout.seconds_per_pixel - drag.grab_seconds as f32;
                 let snap = self.snap.get();
                 let seconds = ((raw as f64 / snap as f64).round() as i64).checked_mul(snap)?;
-                if seconds < 0 || seconds >= day.duration_seconds() {
+                // An event can end at the day's last instant but not start there.
+                let last = day.duration_seconds() - i64::from(!drag.resize);
+                if seconds < 0 || seconds > last {
                     return None;
                 }
                 let target = day.start().checked_add(seconds)?;
@@ -532,13 +536,7 @@ impl Widget for ScheduleSurface {
         ))
     }
     fn handle(&self, ctx: &mut EventCtx<'_>, event: &UiEvent<Committed>) -> EventResult {
-        let UiEvent::KeyDown {
-            key,
-            modifiers,
-            repeat: false,
-            ..
-        } = event
-        else {
+        let UiEvent::KeyDown { key, modifiers, .. } = event else {
             return EventResult::Ignored;
         };
         let own = self
@@ -799,6 +797,11 @@ fn build_node(weak: &Weak<State>, node: Node) -> Box<dyn Widget> {
         }
     }
 }
+/// Whole days from `from` to `to`.
+fn days_between(from: CalendarDate, to: CalendarDate) -> i64 {
+    let midnight = |date| DateTime::new(date, Time::default()).to_unix_seconds();
+    (midnight(to) - midnight(from)) / 86_400
+}
 fn drag_grip(weak: &Weak<State>, id: ScheduleEventId, date: CalendarDate, resize: bool) -> Grip {
     let snapshot = weak.clone();
     let enabled = weak.clone();
@@ -832,6 +835,17 @@ fn drag_grip(weak: &Weak<State>, id: ScheduleEventId, date: CalendarDate, resize
                 Some(pointer_seconds - (target - day.start()))
             })
             .unwrap_or(0);
+        let grab_days = owner
+            .as_ref()
+            .and_then(|s| {
+                let doc = s.edit.source().ok()?;
+                let event = doc.events.iter().find(|e| e.id == id)?;
+                match event.range {
+                    ScheduleRange::AllDay(start, _) => Some(days_between(start, date)),
+                    ScheduleRange::Timed(..) => None,
+                }
+            })
+            .unwrap_or(0);
         Drag {
             owner: snapshot.clone(),
             id,
@@ -840,6 +854,7 @@ fn drag_grip(weak: &Weak<State>, id: ScheduleEventId, date: CalendarDate, resize
                 .map_or(0, |d| d.revision),
             resize,
             grab_seconds,
+            grab_days,
         }
     })
     .allowed(move || {

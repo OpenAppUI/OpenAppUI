@@ -291,6 +291,7 @@ impl RichDocArea {
     fn move_story(&self, motion: Motion, extend: bool) {
         self.history.borrow_mut().break_run();
         if let Motion::Logical(motion) = motion {
+            self.session.drop_vertical_goal();
             let before = self.session.edit_state().selection;
             let after = self
                 .model

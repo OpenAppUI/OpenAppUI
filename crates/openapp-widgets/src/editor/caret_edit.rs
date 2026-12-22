@@ -299,6 +299,7 @@ pub(crate) fn place_at<M: TextModel>(
     let Some((position, affinity)) = hit_at(target, point, bounds) else {
         return false;
     };
+    target.paragraph_cache.vertical_goal.set(None);
     target.caret.set_placement(position, affinity);
     true
 }
@@ -542,6 +543,9 @@ pub(crate) fn move_caret<M: TextModel>(
     let cur_byte = model.caret_pos_to_byte(CaretPos(cur.usv));
     let len = model.len();
 
+    if !matches!(dir, NavDir::Up | NavDir::Down) {
+        target.paragraph_cache.vertical_goal.set(None);
+    }
     // w5-141b1 — the affinity by rule: a FORWARD step stands after the
     // character it crossed (Upstream), a backward step before it
     // (Downstream); Home stands at the line's start (Downstream), End at its
@@ -813,9 +817,30 @@ fn vertical_visual<M: TextModel>(
         return None;
     }
     let map = target.paragraph_cache.display_map(target.model);
-    let (new_display, landed) =
-        visual_line_move(&para, map.display(), map.to_display(cur.0), affinity, up);
-    Some((BytePos(map.to_model(new_display)), landed))
+    let goal = &target.paragraph_cache.vertical_goal;
+    let kept = goal.get().filter(|(landed, _)| *landed == cur.0);
+    let moved = visual_line_move(
+        &para,
+        map.display(),
+        map.to_display(cur.0),
+        affinity,
+        up,
+        kept.map(|(_, x)| x),
+    );
+    let new = map.to_model(moved.pos);
+    goal.set(moved.goal_x.map(|x| (new, x)));
+    Some((BytePos(new), moved.affinity))
+}
+
+/// Where [`visual_line_move`] lands.
+pub(crate) struct VisualLineMove {
+    /// The byte offset in the text the paragraph was laid out over.
+    pub(crate) pos: usize,
+    /// The side of a soft wrap the caret stands on.
+    pub(crate) affinity: Affinity,
+    /// The x the move aimed at, for the next move of the run; `None` for a move
+    /// to the document's start or end.
+    goal_x: Option<f32>,
 }
 
 /// The pixel-accurate visual-row caret move over a laid-out paragraph, shared by
@@ -823,7 +848,8 @@ fn vertical_visual<M: TextModel>(
 /// with_layout` shim. `pos` and the return are byte offsets into
 /// `text` — the DISPLAY text the paragraph `para` was laid out over.
 ///
-/// Finds the visual row containing `pos`, takes the caret's pixel x
+/// Finds the visual row containing `pos`, takes the x the previous vertical move
+/// aimed at (`goal_x`), else the caret's own pixel x
 /// ([`LaidOutParagraph::caret_rect`]), and hit-tests that same x across the
 /// grapheme boundaries of the adjacent row (`up == false` is Down), landing on
 /// the nearest-x boundary — this preserves the caret's column across rows of
@@ -841,10 +867,16 @@ pub(crate) fn visual_line_move(
     pos: usize,
     affinity: Affinity,
     up: bool,
-) -> (usize, Affinity) {
+    goal_x: Option<f32>,
+) -> VisualLineMove {
+    let stay = |pos, affinity| VisualLineMove {
+        pos,
+        affinity,
+        goal_x: None,
+    };
     let line_count = para.line_count();
     if line_count == 0 {
-        return (pos, affinity);
+        return stay(pos, affinity);
     }
     let pos = snap_char_boundary_floor(text, pos);
     let upstream = para.placed_affinity(BytePos(pos), affinity) == Affinity::Upstream;
@@ -870,18 +902,18 @@ pub(crate) fn visual_line_move(
 
     let target_line = if up {
         if current_line == 0 {
-            return (0, Affinity::Downstream); // first visual row → document start
+            return stay(0, Affinity::Downstream); // first visual row → document start
         }
         current_line - 1
     } else {
         if current_line + 1 >= line_count {
-            return (text.len(), Affinity::Downstream); // last visual row → document end
+            return stay(text.len(), Affinity::Downstream); // last visual row → document end
         }
         current_line + 1
     };
 
-    let caret_x = para
-        .caret_rect_at(
+    let caret_x = goal_x.unwrap_or_else(|| {
+        para.caret_rect_at(
             BytePos(pos),
             if upstream {
                 Affinity::Upstream
@@ -890,7 +922,8 @@ pub(crate) fn visual_line_move(
             },
         )
         .origin
-        .x;
+        .x
+    });
     let line = para.line_range(target_line);
     let start = snap_char_boundary_floor(text, line.start);
     let end = snap_char_boundary_floor(text, line.end);
@@ -929,7 +962,11 @@ pub(crate) fn visual_line_move(
     } else {
         next_b
     };
-    (landed, on_row(landed))
+    VisualLineMove {
+        pos: landed,
+        affinity: on_row(landed),
+        goal_x: Some(caret_x),
+    }
 }
 
 /// Floor `byte` to the nearest UTF-8 char boundary at or below it (and clamp to

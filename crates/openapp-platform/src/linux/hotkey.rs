@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use x11rb::connection::Connection;
 use x11rb::protocol::xkb::{BoolCtrl, ConnectionExt as _, PerClientFlag, ID};
-use x11rb::protocol::xproto::{ConnectionExt, GrabMode, ModMask};
+use x11rb::protocol::xproto::{ConnectionExt, GrabMode, ModMask, Window};
 
 /// Owned X11 global DevTools shortcut service. Dropping it releases every grab.
 #[derive(Default)]
@@ -117,8 +117,9 @@ impl HotkeyService for LinuxHotkeyService {
             .map_err(|_| HotkeyError::BackendUnavailable)?;
         let stop = Arc::new(AtomicBool::new(false));
         *self.stop.borrow_mut() = Some(stop.clone());
-        let (sender, guard) = super::bus::main_thread_channel(move |()| {
-            crate::hotkey_service::dispatch_hotkey_action(hotkey)
+        let (sender, guard) = super::bus::main_thread_channel(move |focus: Option<Window>| {
+            let inspected = focus.and_then(|xid| super::dialog::window_for_x11(xid.into()));
+            crate::hotkey_service::dispatch_hotkey_action(hotkey, inspected)
         });
         // Keep the UI receiver with the service, never on the X11 thread.
         *self.guard.borrow_mut() = Some(guard);
@@ -130,7 +131,15 @@ impl HotkeyService for LinuxHotkeyService {
                         if event.detail == keycode =>
                     {
                         if !detectable || !pressed {
-                            sender.send(());
+                            // Activating the grab sent our window a FocusOut
+                            // (mode NotifyGrab), so `focused_window()` is usually
+                            // empty. The server's input focus does not move.
+                            let focus = connection
+                                .get_input_focus()
+                                .ok()
+                                .and_then(|cookie| cookie.reply().ok())
+                                .map(|reply| reply.focus);
+                            sender.send(focus);
                         }
                         pressed = true;
                     }

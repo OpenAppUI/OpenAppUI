@@ -32,7 +32,7 @@ use openapp_a11y::AxRole;
 use openapp_geo::space::{Committed, Rect};
 use openapp_geo::{Size, WidgetId};
 use openapp_signals::{
-    derived, guarded_effect, EffectHandle, Event, EventSubscription, MaybeSignal, Signal,
+    derived, guarded_effect, EffectHandle, Event, EventSubscription, MaybeSignal,
 };
 use openapp_widget::{
     Accessible, ChildSlot, PaintCtx, Renderable, TaffyStyleContribution, Widget, WidgetArena,
@@ -41,7 +41,8 @@ use openapp_widget::{
 use crate::bundled_i18n::tr;
 use crate::button::{button, Button, ButtonVariant};
 use crate::column::column;
-use crate::dialog::{center_card_in, ModalDialog};
+use crate::dialog::ModalDialog;
+use crate::modal_card::ModalCard;
 use crate::text::text;
 
 /// How a [`confirm`] ended — fired once per opening by [`Confirm::answered`].
@@ -78,13 +79,10 @@ struct Template {
     message: Option<MaybeSignal<String>>,
     /// The assembled `ModalDialog`; empty until [`Widget::register_children`].
     dialog: ChildSlot<ModalDialog>,
-    /// The inner dialog's modal control, its panel sizing and its fit cache,
-    /// handed over when it is assembled.
-    modal: Option<(
-        openapp_widget::ModalControl,
-        openapp_widget::LayoutStyle,
-        Signal<Option<Size>>,
-    )>,
+    /// The inner dialog's modal control, handed over when it is assembled.
+    modal: Option<openapp_widget::ModalControl>,
+    /// Where the inner dialog's panel is, shared with it when it is assembled.
+    card: ModalCard,
     /// The action buttons' `clicked()` subscriptions, owned for the dialog's lifetime.
     subscriptions: Vec<EventSubscription>,
 }
@@ -102,6 +100,7 @@ impl Template {
             message: None,
             dialog: ChildSlot::default(),
             modal: None,
+            card: ModalCard::new(),
             subscriptions: Vec::new(),
         }
     }
@@ -138,8 +137,8 @@ impl Template {
             }
             dialog.default_action(make(default))
         });
-        let (dialog, control, card_sizing, fit) = dialog.into_wrapped_fitting();
-        self.modal = Some((control, card_sizing, fit));
+        let (dialog, control) = dialog.into_wrapped_fitting(&self.card);
+        self.modal = Some(control);
         self.subscriptions = subscriptions;
         self.dialog = ChildSlot::deferred(dialog);
         let Some(dialog) = self.dialog.realize(arena) else {
@@ -166,23 +165,11 @@ impl Template {
         out.extend(self.dialog.id());
     }
 
-    /// The outside-click panel: the inner dialog's fitted panel over this box,
-    /// else — only on a cold, unmeasured frame — its declared panel; hidden
-    /// while `open` is false.
+    /// The outside-click boundary is the inner dialog's panel; hidden while
+    /// `open` is false.
     fn mapping(&self) -> openapp_widget::Mapping {
-        let Some((_, card_sizing, fit)) = &self.modal else {
-            return openapp_widget::Mapping::new();
-        };
-        let surface = openapp_widget::MappingValue::<Option<Size>>::from(fit.clone())
-            .zip::<openapp_widget::LayoutStyle>(*card_sizing)
-            .with_bounds(|(fit, sizing), bounds| {
-                Some(match fit {
-                    Some(size) => center_card_in(bounds, size),
-                    None => openapp_widget::dialog_panel_rect(bounds, &sizing),
-                })
-            });
         openapp_widget::Mapping::new()
-            .surface(surface)
+            .surface(self.card.surface())
             .visible(self.open.read_only())
     }
 
@@ -223,7 +210,6 @@ fn cancel_word() -> MaybeSignal<String> {
 /// OK, Escape or an outside click closes it by writing `open := false`.
 pub struct Alert {
     template: Template,
-    sizing: openapp_widget::LayoutStyle,
     ok_label: MaybeSignal<String>,
 }
 
@@ -233,7 +219,6 @@ pub struct Alert {
 #[must_use = "Dropping this owner cancels its owned work or subscriptions; retain it for their lifetime"]
 pub struct Confirm {
     template: Template,
-    sizing: openapp_widget::LayoutStyle,
     confirm_label: MaybeSignal<String>,
     cancel_label: MaybeSignal<String>,
     destructive: bool,
@@ -254,7 +239,6 @@ pub fn alert(
     let open = open.into();
     Alert {
         template: Template::new(open, title.into()),
-        sizing: openapp_widget::LayoutStyle::default(),
         ok_label: ok_word(),
     }
 }
@@ -287,7 +271,6 @@ pub fn confirm(
     };
     Confirm {
         template: Template::new(open, title.into()),
-        sizing: openapp_widget::LayoutStyle::default(),
         confirm_label: ok_word(),
         cancel_label: cancel_word(),
         destructive: false,
@@ -392,11 +375,11 @@ impl Renderable for Alert {
 
 impl openapp_widget::Sizable for Alert {
     fn sizing(&self) -> &openapp_widget::LayoutStyle {
-        &self.sizing
+        &self.template.card.sizing
     }
 
     fn sizing_mut(&mut self) -> &mut openapp_widget::LayoutStyle {
-        &mut self.sizing
+        &mut self.template.card.sizing
     }
 }
 
@@ -409,8 +392,9 @@ impl Widget for Alert {
         "Alert"
     }
 
+    /// The declared size is the panel's; the alert's own box is the window.
     fn layout_style(&self) -> openapp_widget::LayoutStyle {
-        openapp_widget::Sizable::into_layout_style(self)
+        openapp_widget::LayoutStyle::default()
     }
 
     fn children(&self, out: &mut Vec<WidgetId>) {
@@ -434,10 +418,7 @@ impl Widget for Alert {
     /// The template is the modal: the runtime mounts it (focus trap, dialog
     /// stack, Escape / outside click) off the inner dialog's control.
     fn as_modal_control(&self) -> Option<openapp_widget::ModalControl> {
-        self.template
-            .modal
-            .as_ref()
-            .map(|(control, _, _)| control.clone())
+        self.template.modal.clone()
     }
 
     fn mapping(&self) -> openapp_widget::Mapping {
@@ -472,11 +453,11 @@ impl Renderable for Confirm {
 
 impl openapp_widget::Sizable for Confirm {
     fn sizing(&self) -> &openapp_widget::LayoutStyle {
-        &self.sizing
+        &self.template.card.sizing
     }
 
     fn sizing_mut(&mut self) -> &mut openapp_widget::LayoutStyle {
-        &mut self.sizing
+        &mut self.template.card.sizing
     }
 }
 
@@ -489,8 +470,9 @@ impl Widget for Confirm {
         "Confirm"
     }
 
+    /// The declared size is the panel's; the confirm's own box is the window.
     fn layout_style(&self) -> openapp_widget::LayoutStyle {
-        openapp_widget::Sizable::into_layout_style(self)
+        openapp_widget::LayoutStyle::default()
     }
 
     fn children(&self, out: &mut Vec<WidgetId>) {
@@ -525,10 +507,7 @@ impl Widget for Confirm {
     /// The template is the modal: the runtime mounts it (focus trap, dialog
     /// stack, Escape / outside click) off the inner dialog's control.
     fn as_modal_control(&self) -> Option<openapp_widget::ModalControl> {
-        self.template
-            .modal
-            .as_ref()
-            .map(|(control, _, _)| control.clone())
+        self.template.modal.clone()
     }
 
     fn mapping(&self) -> openapp_widget::Mapping {

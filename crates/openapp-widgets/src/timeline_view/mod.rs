@@ -293,6 +293,14 @@ impl State {
         };
         let tick = self.tick(pos.x, &d.base)?;
         let delta = i128::from(tick) - i128::from(d.anchor);
+        // Only a moved pointer snaps: a click leaves the object where it is.
+        let snap = |v: i64, except: u64| {
+            if delta == 0 {
+                v
+            } else {
+                self.snap_tick(v, &d.base, except)
+            }
+        };
         let add = |v: i64| {
             i64::try_from(i128::from(v) + delta).map_err(|_| {
                 model::error(
@@ -316,7 +324,7 @@ impl State {
             return self.edit.preview(&d.base, |doc| {
                 TimelineEdit::MoveMarker {
                     id: TimelineMarkerId::new(d.id),
-                    tick: self.snap_tick(add(m.tick)?, &d.base, d.id),
+                    tick: snap(add(m.tick)?, d.id),
                 }
                 .apply(doc)
             });
@@ -350,22 +358,18 @@ impl State {
                 TimelineEdit::MoveClip {
                     id: c.id,
                     track,
-                    start: self.snap_tick(add(c.start)?, &d.base, c.id.get()),
+                    start: snap(add(c.start)?, c.id.get()),
                 }
             }
             TimelineDragMode::TrimStart => TimelineEdit::TrimClip {
                 id: c.id,
-                start: self
-                    .snap_tick(add(c.start)?, &d.base, c.id.get())
-                    .min(c.end.saturating_sub(1)),
+                start: snap(add(c.start)?, c.id.get()).min(c.end.saturating_sub(1)),
                 end: c.end,
             },
             TimelineDragMode::TrimEnd => TimelineEdit::TrimClip {
                 id: c.id,
                 start: c.start,
-                end: self
-                    .snap_tick(add(c.end)?, &d.base, c.id.get())
-                    .max(c.start.saturating_add(1)),
+                end: snap(add(c.end)?, c.id.get()).max(c.start.saturating_add(1)),
             },
         };
         self.edit.preview(&d.base, |doc| edit.apply(doc))
