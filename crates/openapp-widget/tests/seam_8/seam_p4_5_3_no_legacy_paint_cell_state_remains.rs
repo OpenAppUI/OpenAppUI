@@ -390,6 +390,10 @@ const MODULES: &[(&str, &str)] = &[
         include_str!("../../../openapp-widgets/src/form_dialog.rs"),
     ),
     (
+        "modal_card.rs",
+        include_str!("../../../openapp-widgets/src/modal_card.rs"),
+    ),
+    (
         "grid.rs",
         include_str!("../../../openapp-widgets/src/grid.rs"),
     ),
@@ -1512,7 +1516,8 @@ const MODULES: &[(&str, &str)] = &[
 // RichDocument's shared DocHistory is a Cell/RefCell field (classified TextModel).
 // PR #230: +3 (announcement, roving_focus, number/input_policy); only RovingFocus's
 // remembered member index is a Cell field (classified PairedOneState like toolbar's).
-const EXPECTED_MODULE_COUNT: usize = 315;
+// +1 `modal_card.rs` (the card layout the dialogs share; no fields).
+const EXPECTED_MODULE_COUNT: usize = 316;
 
 /// Benign classification of an enumerated `Cell`/`RefCell` field.
 ///
@@ -1591,6 +1596,9 @@ const ALLOWLIST: &[(&str, &str, Benign)] = &[
     ("sheet_view.rs", "cell_action_regions", Benign::Handle), // Owner-bound PopupRegion attachment registry. Geometry preparation refreshes each requested cell's projection from GeometryBounds; no entry is painted as UI state.
     ("sheet_view.rs", "editor_field", Benign::TextModel), // Canonical TextField/TextArea handle published during editor registration. The same write increments editor_field_version; editing and text remain in GridEditController and the existing native editor.
     ("sheet_view.rs", "field", Benign::TextModel), // SheetEditSession shares that same registered editor handle, not a second buffer. field_version and controller editing signals provide observation/lifetime; handle storage itself is not painted.
+    ("sheet_view.rs", "edit_seed", Benign::Cache), // The cell source an Enter/F2 edit started from, written when the edit begins and read only by the commit to skip an unchanged write. Never paint-read; the live text is the edit's buffer Signal.
+    ("sheet_view.rs", "source", Benign::Cache), // SheetEditSession's shared handle on that same edit_seed; same commit-only read.
+    ("grid_cell_editor.rs", "source", Benign::Cache), // The mounted cell editor's shared handle on the sheet's edit_seed; same commit-only read.
     ("sheet_view.rs", "header_measure_cache", Benign::Cache), // Native header metrics keyed by resolved typography, row extent and locale. Both sheet/chrome readers derive it from those existing inputs; events never use it as an appearance source.
     ("sheet_view.rs", "answered", Benign::Cache), // The host's presentation answers for the paint that is running: filled and read only inside that paint, emptied when it ends. No event writes it and no later paint reads it.
     ("sheet_view.rs", "painting", Benign::Cache), // Whether a paint is running, set and cleared by that paint's own guard: it only says whether `answered` may be used.
@@ -1665,6 +1673,9 @@ const ALLOWLIST: &[(&str, &str, Benign)] = &[
     // PopupWhen/Runtime own live popup state; owner presses write is_open Signal.
     ("owner_popup.rs", "host", Benign::Handle),
     ("code_area.rs", "pressed_caret", Benign::InitFlag), // same one-shot press suppression as the areas.
+    ("code_area.rs", "vertical_goal", Benign::Cache), // Where the last vertical caret move landed and the x it aimed at. Only the next vertical move reads it; the caret Signal carries the repaint.
+    ("field_paragraph_cache.rs", "vertical_goal", Benign::Cache), // The same column memory for the text and rich-text areas.
+    ("rich_doc_area/session.rs", "vertical_goal", Benign::Cache), // The same column memory for the document editor; its session carries the caret and the repaint.
     ("rich_doc_area.rs", "pressed_caret", Benign::InitFlag),
     ("text_field.rs", "pressed_caret", Benign::Handle),
     ("rich_text_field.rs", "pressed_caret", Benign::Handle),
@@ -1997,9 +2008,7 @@ const ALLOWLIST: &[(&str, &str, Benign)] = &[
     ("rich_doc_area.rs", "object_renderer", Benign::Handle), // second decl site — the widget struct's clone of the SAME shared slot (builder + widget hold the one Rc so a post-ctor builder call stays visible to the context menu); same classification.
     ("rich_doc_area.rs", "presentation", Benign::Handle), // Card K1: Rc<Cell<Presentation>> — the paged/continuous mode + page_gap + page_inset CONFIG, written ONLY by the `.paged` / `.page_gap` / `.page_inset` consuming builders (pre-mount, `self`-by-value), never on an event; read by paint + the paged queries. The A3 mode/config, lifted behind an Rc<Cell> in K1 so the widget and its handle observe the SAME mode (the number/mod.rs "locale" config precedent). Three decl sites (widget struct, handle struct, the borrowed DocQueryCore view) — the sweep keys on the field NAME, so one row covers all three; the repaint of a mode/gap change rides the model version Signal the paint subscribes to, not this cell. (The reactive view-scale that DOES change live is the sibling `zoom: Signal<f32>`, not here.)
     ("rich_doc_area.rs", "embeds", Benign::Handle), // Card K1: Rc<RefCell<EmbedRendererRegistry>> — the embed-renderer REGISTRY, populated ONLY by the `.embed_renderer` / `.embed_renderer_for` consuming builders (pre-mount, `self`-by-value borrow_mut), never mutated on an event; read at layout/paint/resolve to shape+draw embeds. A renderer registry handle, not paint-state — object_renderer's exact story; lifted behind an Rc<RefCell> in K1 so the handle's sync_layout measures embeds with the SAME registry. Three decl sites (widget struct, handle struct, borrowed DocQueryCore view) covered by the one NAME-keyed row.
-    ("dialog.rs", "fit_resolved", Benign::Cache), // ModalDialog::fit_content same-frame-warm measured-size cache: written by structural_placement BEFORE feed+paint each frame, recomputed from the fresh detached solve — never an event-time paint source. (Enrolled here post-land; the fit-content landing raced the a11y campaign's sweep run.)
-    ("form_dialog.rs", "fit_resolved", Benign::Cache), // G23 — FormDialog's twin of dialog.rs::fit_resolved: the always-on grow-to-fit card cache, written by structural_placement BEFORE feed+paint each frame from the fresh detached solve; never an event-time paint source.
-    ("code_area.rs", "model", Benign::TextModel),      // shared TextModel (widget + handle)
+    ("code_area.rs", "model", Benign::TextModel),   // shared TextModel (widget + handle)
     ("code_area.rs", "seen_max_w", Benign::Cache), // widest-seen-line h-scroll bound, re-learned from painted lines
     ("code_area.rs", "font_size", Benign::Handle), // builder config shared with the handle (grid pitch)
     ("code_area.rs", "doc", Benign::Cache), // the coherent (text, LineIndex) snapshot, re-derived from the model keyed on `version`
