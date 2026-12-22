@@ -106,6 +106,7 @@ use crate::checkbox::Checkbox;
 use crate::column::{column, Column};
 use crate::combobox::Combobox;
 use crate::dialog::ModalDialog;
+use crate::modal_card::{self, solved_size, ModalCard, TitleBand};
 use crate::number::{NumberBinding, NumberField};
 use crate::row::row;
 use crate::spacer::spacer;
@@ -125,7 +126,7 @@ use crate::text_field::TextFieldHandle;
 // draws the outer chrome; the wrapper paints inside) is
 // `defaults::form_dialog_inset`, stamped from the covering cascade into
 // `FormDialog::wrapper_inset`. Consumed by BOTH the wrapper placement
-// ([`FormDialog::inner_rect_of`]) and the G23 fit-height derivation (wrapper
+// (`modal_card::content_rect`) and the G23 fit-height derivation (wrapper
 // natural height + `2 × inset` + title band), so the grown card and the placed
 // wrapper stay one geometry.
 
@@ -911,7 +912,6 @@ pub struct FormDialog<F: FormFields> {
     field_band: Cell<f32>,
     /// The accessibility declaration (`Accessible`), read once at insert.
     ax: openapp_widget::AxDecl,
-    sizing: openapp_widget::LayoutStyle,
     /// The typed form data. Stored as `Rc<F>` so the Apply / Cancel
     /// buttons' `clicked()` subscribers (which must be `'static`) can
     /// capture a clone for `try_apply` / `trigger_cancel` dispatch
@@ -1030,13 +1030,7 @@ pub struct FormDialog<F: FormFields> {
     // once). The four own-action paths call `close_notice.mark_own_close()`
     // before their `visible.set(false)`; the runtime consumes the mark. Foreign
     // closes carry no mark.
-    /// **The resolved fit-panel size, cached same-frame for the READ
-    /// sites** (paint + the [`Widget::as_modal_control`] `panel_sizing` feed),
-    /// mirroring [`ModalDialog::fit_resolved`]. Written by
-    /// [`Widget::structural_placement`] (which runs BEFORE paint + the
-    /// outside-click feed each frame) whenever the wrapper's measured natural
-    /// size is available; `None` until the first solve (the READ sites then
-    /// fall back to the declared/60% [`openapp_widget::dialog_panel_rect`]).
+    /// Where this dialog's panel is.
     ///
     /// A `FormDialog` fits ALWAYS, on both axes (fit is the whole tier's
     /// default; the 60 % floor is a caller's explicit `min_*` Percent
@@ -1048,7 +1042,7 @@ pub struct FormDialog<F: FormFields> {
     /// be unreachable by mouse). A declared `.width()`/`.height()` still wins its
     /// axis; `min_*`/`max_*` clamp as ever; the panel never exceeds the window
     /// ([`openapp_widget::dialog_fit_panel_rect`] semantics).
-    fit_resolved: Signal<Option<Size>>,
+    card: ModalCard,
 }
 
 /// House free fn — equivalent to [`FormDialog::new`]. Shipped per the house
@@ -1131,25 +1125,6 @@ impl<F: FormFields> FormDialog<F> {
         }
     }
 
-    /// **Wrapper-placement geometry.** Given the resolved PANEL
-    /// rect, return the wrapper's inner content rect: the panel inset by
-    /// the wrapper `inset` on all sides (the dialog backdrop draws the outer
-    /// chrome; the wrapper paints inside).
-    fn inner_rect_of<S>(
-        card: openapp_geo::space::Rect<S>,
-        style: &openapp_widget::SurfaceChrome,
-        inset: f32,
-        spacing: &openapp_style::SpacingScale,
-    ) -> openapp_geo::space::Rect<S> {
-        style
-            .box_insets(
-                openapp_geo::Insets::uniform(inset),
-                openapp_style::Border::NONE,
-                spacing,
-            )
-            .content_rect(card)
-    }
-
     /// Stamp the panel→wrapper inset from the covering cascade's spacing ramp.
     fn stamp_wrapper_inset(&self, style: &openapp_style::ComputedStyle) {
         self.wrapper_inset
@@ -1160,24 +1135,6 @@ impl<F: FormFields> FormDialog<F> {
             .set(openapp_style::defaults::form_field_band_width(
                 &style.type_scale,
             ));
-    }
-
-    /// **The centered panel rect for the current frame, for the READ
-    /// sites** (paint + [`Self::mapping`]) — the exact
-    /// [`ModalDialog::resolved_card_rect`] shape: a warm
-    /// [`Self::fit_resolved`] cache (written by
-    /// [`Widget::structural_placement`], which runs BEFORE paint + the feed
-    /// each frame) centers via the shared [`crate::dialog::center_card_in`];
-    /// a cold cache (pre-first-solve) falls back to the declared/60%
-    /// [`openapp_widget::dialog_panel_rect`].
-    fn resolved_card_rect<S>(
-        &self,
-        window: openapp_geo::space::Rect<S>,
-    ) -> openapp_geo::space::Rect<S> {
-        if let Some(size) = self.fit_resolved.peek() {
-            return crate::dialog::center_card_in(window, size);
-        }
-        openapp_widget::dialog_panel_rect(window, &self.sizing)
     }
 
     /// Construct a `FormDialog<F>` with the given visibility signal +
@@ -1315,7 +1272,6 @@ impl<F: FormFields> FormDialog<F> {
         Self {
             length_context: Default::default(),
             ax: openapp_widget::AxDecl::default(),
-            sizing: openapp_widget::LayoutStyle::default(),
             card_style: openapp_widget::SurfaceChrome::default(),
             wrapper_inset: Rc::new(Cell::new(openapp_style::defaults::form_dialog_inset(
                 &openapp_style::SpacingScale::baseline(),
@@ -1357,7 +1313,7 @@ impl<F: FormFields> FormDialog<F> {
             dismiss_on_escape: true,
             dismiss_on_outside_click: true,
             // G23 — cold until the first structural-placement solve.
-            fit_resolved: Signal::new(None),
+            card: ModalCard::new(),
         }
     }
 
@@ -1862,7 +1818,7 @@ impl<F: FormFields> Renderable for FormDialog<F> {
         // Pre-P3.5.4 (main HEAD `82be6fa`) the body painted only a
         // flat opaque content-rect fill reading `ctx.theme.background`.
         // The chrome paints AROUND the existing `content_rect`, so
-        // `dialog_content_rect` stays byte-identical and the wrapper-
+        // the card rect stays byte-identical and the wrapper-
         // inset layout math at `__lay_out_children` is unchanged
         // (V-23 sample-point constants do NOT shift; see
         // `docs/build/phase3.5/p3-5-4-*.md` Pitfall 6).
@@ -1872,11 +1828,11 @@ impl<F: FormFields> Renderable for FormDialog<F> {
 
 impl<F: FormFields> openapp_widget::Sizable for FormDialog<F> {
     fn sizing(&self) -> &openapp_widget::LayoutStyle {
-        &self.sizing
+        &self.card.sizing
     }
 
     fn sizing_mut(&mut self) -> &mut openapp_widget::LayoutStyle {
-        &mut self.sizing
+        &mut self.card.sizing
     }
 }
 
@@ -1919,7 +1875,7 @@ impl<F: FormFields> Widget for FormDialog<F> {
         if self.visible.get() {
             self.card_style.prepare_box(
                 ctx,
-                self.resolved_card_rect(bounds),
+                self.card.tracked_rect(bounds),
                 self.card_style.box_insets(
                     openapp_geo::Insets::uniform(self.wrapper_inset.get()),
                     openapp_style::Border::NONE,
@@ -1997,68 +1953,18 @@ impl<F: FormFields> Widget for FormDialog<F> {
             out.push(id);
         }
     }
-    /// Suppress the CLOSED dialog's per-field paint (the field-leak fix).
-    ///
-    /// `paint` already guards the dialog's own scrim/panel behind `!visible`
-    /// (:1176), but the per-field widgets (Title `TextField`, `Checkbox`,
-    /// Apply/Cancel `Button`s) paint THEMSELVES down the runtime's
-    /// `paint_subtree` walk — so a closed dialog's fields rendered at rest
-    /// (frame-dump-proven in the todo example). This clips the child
-    /// subtree to an EMPTY band while hidden, so that walk draws nothing
-    /// for them; when visible it returns `None` and they paint normally.
-    ///
-    /// PAINT-ONLY by design. `children()` stays unconditional (the fields
-    /// remain in the shadow/layout tree) so a visibility flip is a cheap
-    /// re-paint, not a subtree rebuild — critical because the dialog starts
-    /// closed and the reconcile does not add a subtree that appears on a
-    /// later `children()` growth. The HIT-TEST counterpart is
-    /// [`Self::mapping`]: a closed dialog fills the window in the
-    /// layout tree (`layout` returns `c.constrain(c.max)` regardless of
-    /// visibility), so without that hook it would swallow every click meant
-    /// for the content beneath it. `clip_children` suppresses PAINT;
-    /// `hit_test_skip` suppresses hit-testing; together they make a closed
-    /// dialog fully transparent so an app can leave it mounted and just toggle
-    /// `visible`.
+    /// The panel is what is painted and the outside-click boundary; the form is
+    /// clipped to it. A closed dialog stays mounted, so a visibility flip is a
+    /// repaint, and `visible` keeps its fields from painting or taking clicks
+    /// meant for the page beneath.
     fn mapping(&self) -> openapp_widget::Mapping {
-        let surface = openapp_widget::MappingValue::<Option<Size>>::from(self.fit_resolved.clone())
-            .zip::<openapp_widget::LayoutStyle>(self.sizing)
-            .zip::<bool>(true)
-            .with_bounds(|((fit, sizing), enabled), bounds| {
-                Some(match fit.filter(|_| enabled) {
-                    Some(size) => crate::dialog::center_card_in(bounds, size),
-                    None => openapp_widget::dialog_panel_rect(bounds, &sizing),
-                })
-            });
-        let border = self
-            .card_style
-            .style
-            .border
-            .clone()
-            .unwrap_or_else(|| openapp_style::Border::NONE.into());
-        let inset = {
-            let cell = Rc::clone(&self.wrapper_inset);
-            MaybeSignal::computed(move || cell.get())
-        };
-        let clip = surface
-            .clone()
-            .zip::<openapp_style::Border>(border)
-            .zip::<f32>(inset)
-            .with_bounds(|((surface, border), inset), _| {
-                surface.map(|card| {
-                    openapp_widget::box_overflow_clip(
-                        card,
-                        openapp_geo::BoxInsets::new(
-                            border.insets(),
-                            openapp_geo::Insets::uniform(inset),
-                        ),
-                    )
-                    .unwrap_or_else(|| openapp_widget::ChildClip::square(card))
-                })
-            });
         openapp_widget::Mapping::new()
-            .surface(surface)
+            .surface(self.card.surface())
             .visible(self.visible.read_only())
-            .clip(clip)
+            .clip(
+                self.card
+                    .clip(&self.card_style, &self.wrapper_inset, &self.length_context),
+            )
     }
 
     /// **Pointer-transparency when closed (the closed-dialog click-swallow
@@ -2163,7 +2069,7 @@ impl<F: FormFields> Widget for FormDialog<F> {
     /// **Driver-independent wrapper placement.**
     /// The connected solve assigns FormDialog its own box (`own_solved_size`,
     /// the overlay area); this hook derives the wrapper's inner rect from it
-    /// via the UNCHANGED `dialog_content_rect` + 8px-inset geometry the old
+    /// via the panel rect + inset geometry the old
     /// `__lay_out_children` body used. The post-window-solve structural-placement
     /// pass re-stamps the wrapper `Absolute` at this rect.
     ///
@@ -2191,24 +2097,7 @@ impl<F: FormFields> Widget for FormDialog<F> {
             origin: openapp_geo::space::Point::<openapp_geo::space::Local>::new(0.0, 0.0),
             size: own_solved_size,
         };
-        let solved = |id: WidgetId| {
-            solved_children
-                .iter()
-                .find(|child| child.id == id)
-                .map(|child| child.size)
-        };
-        let title_h = self
-            .title_header
-            .child()
-            .as_ref()
-            .and_then(|t| solved(t.id()))
-            .map(|s| s.height)
-            .unwrap_or(0.0);
-        let title_band = if self.title_header.child().is_some() {
-            title_h + title_gap
-        } else {
-            0.0
-        };
+        let title = TitleBand::measure(&self.title_header, solved_children, title_gap);
 
         // ── G23 — grow the card to FIT the measured form (height axis). ──
         // The wrapper's in-flow solved size (genuine intrinsic via the
@@ -2220,13 +2109,13 @@ impl<F: FormFields> Widget for FormDialog<F> {
         // outside-click arm made it unclickable; w5-62 R2: an axis the form
         // solved GREEDY keeps the 60 % card, `crate::dialog::greedy_axes`). A declared
         // `.width()`/`.height()` wins its axis; `min_*`/`max_*` clamp; the
-        // card never exceeds the window. The resolved size is cached into
-        // `fit_resolved` for the same-frame READ sites (paint +
+        // card never exceeds the window. The resolved size is kept in
+        // `self.card` for the same-frame READ sites (paint +
         // `panel_sizing`, so the painted card == the dismiss boundary). An
         // unmeasured wrapper (e.g. the persistent-tree pass while the
         // mounted modal's descendants are detach-pruned) does NOT clobber a
         // warm cache — the anchor pass's ephemeral solve is the writer.
-        let card = match solved(wrapper_id) {
+        let card = match solved_size(solved_children, wrapper_id) {
             Some(natural) => {
                 // w5-62 (R1) — FIT is the tier's default on BOTH axes: the card
                 // is the measured form + chrome, never a 60 % card with an empty
@@ -2245,49 +2134,22 @@ impl<F: FormFields> Widget for FormDialog<F> {
                         // its preferred field width, so a fitted form is never a
                         // card of minimum-width fields.
                         width: natural.width.max(field_band),
-                        height: natural.height + title_band,
+                        height: natural.height + title.height,
                     });
                 let greedy = crate::dialog::greedy_axes(natural, solved_children, own_solved_size);
-                let card = openapp_widget::dialog_fit_panel_rect(
-                    bounds,
-                    &self.sizing,
-                    crate::dialog::cap_greedy(fit, greedy, bounds.size),
-                );
-                self.fit_resolved.set_if_changed(Some(card.size));
-                card
+                self.card
+                    .fit(bounds, crate::dialog::cap_greedy(fit, greedy, bounds.size))
             }
-            None => self.resolved_card_rect(bounds),
+            None => self.card.rect(bounds),
         };
-        let inner = Self::inner_rect_of(card, &self.card_style, inset, spacing);
+        let inner = modal_card::content_rect(card, &self.card_style, inset, spacing);
         let mut children = Vec::new();
 
-        // Title header at the top of the inner rect (its own measured height).
-        if let Some(t) = &self.title_header.child() {
-            children.push(openapp_widget::StructuralChildPlacement::new(
-                t.id(),
-                openapp_geo::space::Rect::<openapp_geo::space::Local> {
-                    origin: inner.origin,
-                    size: Size {
-                        width: inner.size.width,
-                        height: title_h,
-                    },
-                },
-            ));
-        }
-
-        // Wrapper below the title band.
+        // The title at the top of the content box, the form below it.
+        let below_title = title.place(inner, &mut children);
         children.push(openapp_widget::StructuralChildPlacement::new(
             wrapper_id,
-            openapp_geo::space::Rect::<openapp_geo::space::Local> {
-                origin: openapp_geo::space::Point::<openapp_geo::space::Local>::new(
-                    inner.origin.x,
-                    inner.origin.y + title_band,
-                ),
-                size: Size {
-                    width: inner.size.width,
-                    height: (inner.size.height - title_band).max(0.0),
-                },
-            },
+            below_title,
         ));
         Some(openapp_widget::StructuralPlacement::new(children))
     }
@@ -2696,17 +2558,6 @@ fn _modal_dialog_doc_anchor(m: ModalDialog) -> ModalDialog {
 #[cfg(test)]
 mod direct_region_contract {
     use super::*;
-    struct Empty;
-    impl FormFields for Empty {
-        type Values = ();
-        fn fields(&self) -> Vec<FormField> {
-            vec![]
-        }
-        fn values(&self) {}
-        fn validate(&self) -> Result<(), FormError> {
-            Ok(())
-        }
-    }
     fn bounds(w: f32, h: f32) -> Rect {
         Rect {
             origin: Point::new(17.0, 23.0),
@@ -2726,7 +2577,7 @@ mod direct_region_contract {
     #[test]
     fn direct_region_form_default() {
         let b = bounds(200.0, 100.0);
-        let c = FormDialog::<Empty>::inner_rect_of(
+        let c = modal_card::content_rect(
             b,
             &openapp_widget::SurfaceChrome::default(),
             openapp_style::defaults::form_dialog_inset(&openapp_style::SpacingScale::baseline()),
@@ -2748,7 +2599,7 @@ mod direct_region_contract {
             let b = bounds(n, n);
             inside(
                 b,
-                FormDialog::<Empty>::inner_rect_of(
+                modal_card::content_rect(
                     b,
                     &openapp_widget::SurfaceChrome::default(),
                     openapp_style::defaults::form_dialog_inset(

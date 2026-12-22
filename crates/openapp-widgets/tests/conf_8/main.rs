@@ -80,3 +80,6 @@ mod conf_chart_b_radial_and_scatter;
 mod conf_launch_b_alert_confirm;
 
 // The crate's docs describe the code as it is now (source arms).
+
+// One modal card layout for the five modal dialogs.
+mod conf_modal_card_layout;

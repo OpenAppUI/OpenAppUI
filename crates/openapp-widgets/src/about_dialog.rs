@@ -59,7 +59,7 @@
 //! same `MaybeSignal`s on every [`Widget::accessibility`] call.
 
 use openapp_geo::{Size, WidgetId};
-use openapp_signals::{derived, EventSubscription, ReadSignal, Signal};
+use openapp_signals::{derived, EventSubscription, ReadSignal};
 use openapp_widget::{
     AccessibilityNode, AxState, EventCtx, EventResult, MaybeSignal, PaintCtx, Renderable,
     StructuralChildPlacement, StructuralPlacement, TaffyStyleContribution, UiEvent, Widget,
@@ -68,7 +68,8 @@ use openapp_widget::{
 
 use crate::bundled_i18n::tr;
 use crate::button::button;
-use crate::dialog::{center_card_in, dialog_content_rect, wrapped_fit_target, ModalDialog};
+use crate::dialog::{wrapped_fit_target, ModalDialog, ACTION_ROW_HEIGHT};
+use crate::modal_card::{solved_size, ModalCard};
 use crate::spacer::Spacer;
 use crate::text::Text;
 
@@ -81,11 +82,6 @@ use crate::text::Text;
 /// out at `inner.y + i * ROW_ADVANCE`, so consecutive rows paint at DISTINCT
 /// y-origins (the band the behavioral witness pins).
 const ROW_ADVANCE: f32 = 28.0;
-
-/// Height of the held `ModalDialog`'s OK action row, mirrored from
-/// `dialog.rs`'s private `action_h`. Used to locate the action band so the
-/// template-row clip stays ABOVE it (bug #20 fix — inline fallback path).
-const ACTION_ROW_HEIGHT: f32 = 32.0;
 
 /// A templated "About this app" dialog over the shipped [`ModalDialog`].
 ///
@@ -102,7 +98,6 @@ pub struct AboutDialog {
     /// by `layout_style_resolved`, layout and paint so the cascade-less
     /// `structural_placement` places the rows inside the same inset.
     content_padding: std::cell::Cell<f32>,
-    sizing: openapp_widget::LayoutStyle,
     /// Caller-owned visibility signal. Drives the held `ModalDialog` and gates
     /// [`Widget::children`] (self-managing visibility).
     visible: openapp_signals::SignalBinding<bool>,
@@ -112,11 +107,9 @@ pub struct AboutDialog {
     /// The OK button's activation: the about box's DEFAULT action,
     /// run by an unconsumed Return ([`Widget::handle`]).
     ok_activation: crate::button::ButtonActivation,
-    /// The panel's fit cache, SHARED with the wrapped inner dialog
-    /// ([`ModalDialog::into_wrapped`]): written here from the measured rows
-    /// ([`Self::structural_placement`]), read by the inner dialog's panel, by
-    /// this box's outside-click surface and by the row placement — one rect.
-    fit: Signal<Option<Size>>,
+    /// Where the panel is, shared with the wrapped inner dialog that paints it:
+    /// fitted here to the measured rows ([`Self::structural_placement`]).
+    card: ModalCard,
     /// Application name row (always painted).
     app_name: MaybeSignal<String>,
     /// Version row (always painted).
@@ -149,10 +142,6 @@ pub struct AboutDialog {
     /// inner `ModalDialog` handed over ([`ModalDialog::into_wrapped`]), and
     /// the inner dialog no longer answers as one.
     modal: openapp_widget::ModalControl,
-    /// The inner dialog's panel sizing, for the outside-click panel rect
-    /// ([`Widget::mapping`]'s `surface`) — the one the inner dialog places
-    /// and paints its panel at.
-    card_sizing: openapp_widget::LayoutStyle,
 }
 
 impl AboutDialog {
@@ -185,8 +174,8 @@ impl AboutDialog {
         // node (with the combined content `value`) is owned by `AboutDialog`
         // itself (single Dialog node, matching the pre-migration shape) — see
         // `Widget::accessibility`.
-        let (inner, modal, card_sizing, fit) =
-            ModalDialog::new(visible.clone(), Spacer::new()).into_wrapped();
+        let card = ModalCard::new();
+        let (inner, modal) = ModalDialog::new(visible.clone(), Spacer::new()).into_wrapped(&card);
         // w5-62 — OK, the default action, takes the focus when the box opens.
         let modal = modal.initial_focus({
             let ok = ok_activation.clone();
@@ -198,11 +187,10 @@ impl AboutDialog {
             content_padding: std::cell::Cell::new(openapp_style::defaults::dialog_padding(
                 &openapp_style::SpacingScale::baseline(),
             )),
-            sizing: openapp_widget::LayoutStyle::default(),
             visible,
             _ok_sub: ok_sub,
             ok_activation,
-            fit,
+            card,
             app_name: MaybeSignal::value(String::new()),
             version: MaybeSignal::value(String::new()),
             copyright: None,
@@ -211,7 +199,6 @@ impl AboutDialog {
             ok: openapp_widget::ChildSlot::deferred(ok),
             row_children: openapp_widget::ChildSlot::default(),
             modal,
-            card_sizing,
         }
     }
 
@@ -310,11 +297,11 @@ impl Renderable for AboutDialog {
 
 impl openapp_widget::Sizable for AboutDialog {
     fn sizing(&self) -> &openapp_widget::LayoutStyle {
-        &self.sizing
+        &self.card.sizing
     }
 
     fn sizing_mut(&mut self) -> &mut openapp_widget::LayoutStyle {
-        &mut self.sizing
+        &mut self.card.sizing
     }
 }
 
@@ -363,8 +350,9 @@ impl Widget for AboutDialog {
         }
     }
 
+    /// The declared size is the panel's; the about box's own box is the window.
     fn layout_style(&self) -> openapp_widget::LayoutStyle {
-        openapp_widget::Sizable::into_layout_style(self)
+        openapp_widget::LayoutStyle::default()
     }
 
     fn layout_style_resolved(
@@ -427,7 +415,12 @@ impl Widget for AboutDialog {
                             .min_height(openapp_style::Dimension::Px(ROW_ADVANCE)),
                     );
                 }
-                crate::container::container().clip_content().body(column)
+                // Hugged: the measure reads the rows' own width, not the width a
+                // container fills by default.
+                crate::container::container()
+                    .hug()
+                    .clip_content()
+                    .body(column)
             });
             self.row_children = openapp_widget::ChildSlot::deferred(group);
             self.row_children.realize(arena);
@@ -455,18 +448,8 @@ impl Widget for AboutDialog {
     /// box (the inner dialog is placed over the whole box, see
     /// [`Self::structural_placement`]); hidden while `visible` is false.
     fn mapping(&self) -> openapp_widget::Mapping {
-        // w5-62 — the fitted card (the shared fit cache), else — only on a
-        // cold, unmeasured frame — the declared/60% card.
-        let surface = openapp_widget::MappingValue::<Option<Size>>::from(self.fit.clone())
-            .zip::<openapp_widget::LayoutStyle>(self.card_sizing)
-            .with_bounds(|(fit, sizing), bounds| {
-                Some(match fit {
-                    Some(size) => center_card_in(bounds, size),
-                    None => openapp_widget::dialog_panel_rect(bounds, &sizing),
-                })
-            });
         openapp_widget::Mapping::new()
-            .surface(surface)
+            .surface(self.card.surface())
             .visible(self.visible.read_only())
     }
 
@@ -515,7 +498,7 @@ impl Widget for AboutDialog {
     /// content band above the action row, and the OK button at the panel's
     /// bottom-trailing corner (mirrored under RTL) — a post-solve absolute
     /// placement. The panel fits the rows (their widest intrinsic width by
-    /// their stacked `ROW_ADVANCE`), written into the shared fit cache.
+    /// their stacked `ROW_ADVANCE`).
     /// [`Self::children`] reports the same three children.
     fn structural_placement(
         &self,
@@ -537,7 +520,7 @@ impl Widget for AboutDialog {
         // w5-62 (R1) — the card FITS the rows: their widest intrinsic width by
         // their stacked advance, grown by the chrome a ModalDialog with an
         // action reserves (`wrapped_fit_target`), clamped like every card
-        // (`dialog_fit_panel_rect`). Written into the SHARED fit cache, so the
+        // (`ModalCard::fit`). The card is SHARED with the inner dialog, so the
         // inner dialog's card and this box's outside-click surface are this
         // rect. An unmeasured frame keeps a warm cache (or the 60% card cold).
         let rows: Vec<WidgetId> = self.row_children.id().into_iter().collect();
@@ -554,8 +537,8 @@ impl Widget for AboutDialog {
         let ok_w = self
             .ok
             .child()
-            .and_then(|ok| solved_children.iter().find(|c| c.id == ok.id()))
-            .map(|c| c.size.width)
+            .and_then(|ok| solved_size(solved_children, ok.id()))
+            .map(|size| size.width)
             .filter(|w| w.is_finite() && *w > 0.0)
             .unwrap_or(crate::dialog::ACTION_MIN_WIDTH)
             .max(crate::dialog::ACTION_MIN_WIDTH);
@@ -568,14 +551,9 @@ impl Widget for AboutDialog {
                     },
                     self.content_padding.get(),
                 );
-                let card = openapp_widget::dialog_fit_panel_rect(bounds, &self.card_sizing, target);
-                self.fit.set_if_changed(Some(card.size));
-                card
+                self.card.fit(bounds, target)
             }
-            None => match self.fit.peek() {
-                Some(size) => center_card_in(bounds, size),
-                None => dialog_content_rect(bounds),
-            },
+            None => self.card.rect(bounds),
         };
         let inner = openapp_geo::ContentInsets::new(openapp_geo::Insets::uniform(
             self.content_padding.get(),

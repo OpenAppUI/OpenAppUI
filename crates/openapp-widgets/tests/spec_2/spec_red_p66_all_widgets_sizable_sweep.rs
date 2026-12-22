@@ -824,7 +824,7 @@ fn every_sizable_impl_is_read_by_its_own_type() {
     let dead: Vec<&String> = census
         .sizable
         .iter()
-        .filter(|t| !census.delegating.contains(t))
+        .filter(|t| !reads_sizing(&census, t, &mut Vec::new()))
         .collect();
     assert!(dead.is_empty(),
         "[U6-15] {} `impl Sizable for <T>` whose own code never reads the sizing (no \
@@ -832,6 +832,44 @@ fn every_sizable_impl_is_read_by_its_own_type() {
          change nothing (a dead public door; delete it, or list a self-placing type in \
          SELF_PLACING_OVERLAY_CHROME):\n  {}",
         dead.len(), dead.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n  "));
+}
+
+/// Whether `ty`'s sizing is read: by its own code, or by the code of an embedded struct that
+/// holds the sizing for it (the modal dialogs' `ModalCard`). A child widget's own sizing does not
+/// count, so an embedded `Sizable` is not followed.
+fn reads_sizing(census: &SizableCensus, ty: &str, visited: &mut Vec<String>) -> bool {
+    if census.delegating.iter().any(|t| t == ty) {
+        return true;
+    }
+    if visited.iter().any(|t| t == ty) {
+        return false;
+    }
+    visited.push(ty.to_owned());
+    census
+        .embedded
+        .iter()
+        .filter(|(owner, child)| owner == ty && !census.sizable.contains(child))
+        .any(|(_, child)| reads_sizing(census, child, visited))
+}
+
+#[test]
+fn sizing_is_read_through_its_embedded_holder_but_not_through_a_child_widget() {
+    let census = sizable_census(
+        r##"
+        struct Holder { sizing: LayoutStyle }
+        impl Holder { fn rect(&self) -> Rect { panel_rect(&self.sizing) } }
+        struct Inner { holder: Holder }
+        struct Dialog { inner: Inner }
+        impl Sizable for Dialog { fn sizing(&self) -> &LayoutStyle { &self.inner.holder.sizing } }
+        struct Child { sizing: LayoutStyle }
+        impl Sizable for Child {}
+        impl Child { fn size(&self) -> Size { measure(&self.sizing) } }
+        struct Dead { child: Child }
+        impl Sizable for Dead {}
+        "##,
+    );
+    assert!(reads_sizing(&census, "Dialog", &mut Vec::new()));
+    assert!(!reads_sizing(&census, "Dead", &mut Vec::new()));
 }
 
 fn owns_sizing(census: &SizableCensus, ty: &str, visited: &mut Vec<String>) -> bool {

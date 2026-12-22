@@ -180,6 +180,8 @@ mod custom_paint;
 mod dial;
 
 mod dialog;
+// Where a modal dialog's card is, for all five modal dialogs. Internal.
+mod modal_card;
 
 // Phase 6.4 (p64-11) — AboutDialog, a templated OS-convention "About this app"
 // box over the shipped `ModalDialog` substrate.
