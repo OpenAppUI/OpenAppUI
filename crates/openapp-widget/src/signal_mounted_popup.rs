@@ -132,7 +132,7 @@ struct BindingSlot {
     canonical_target: RefCell<Option<MaybeSignal<Option<WidgetId>>>>,
     within_source: Attached<Option<MaybeSignal<bool>>>,
     // Pending input metadata, consumed once by the canonical popup owner.
-    dispatch_prior_focus: Cell<Option<Option<WidgetId>>>,
+    dispatch_prior_focus: Cell<Option<WidgetId>>,
 }
 impl BindingSlot {
     fn enqueue(self: &Rc<Self>) {
@@ -228,7 +228,9 @@ impl SignalMountedPopup {
             if !slot.open.peek() {
                 slot.dispatch_prior_focus.set(None);
             } else if closed.contains(&slot.key) {
-                slot.dispatch_prior_focus.set(Some(prior));
+                // Input that found nothing focused leaves no holder to go back
+                // to: the trigger the press focused then takes focus again.
+                slot.dispatch_prior_focus.set(prior);
             }
         }
     }

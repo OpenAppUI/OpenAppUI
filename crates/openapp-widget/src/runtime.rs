@@ -4997,13 +4997,11 @@ impl Runtime {
     pub(crate) fn restore_signal_popup_prior_focus(
         &mut self,
         popup: crate::PopupId,
-        prior: Option<WidgetId>,
+        prior: WidgetId,
     ) {
         // A menu takeover can retire the previously focused popup first. In
         // that case retain the canonical post-takeover snapshot instead.
-        if prior.is_some_and(|id| {
-            self.arena.borrow().get(id).is_none() || self.id_in_pending_drop_subtree(id)
-        }) {
+        if self.arena.borrow().get(prior).is_none() || self.id_in_pending_drop_subtree(prior) {
             return;
         }
         if let Some(entry) = self
@@ -5014,7 +5012,7 @@ impl Runtime {
         {
             // Accessory surfaces never take/restore focus.
             if entry.focus_scope_id.is_some() {
-                entry.prior_focus = prior;
+                entry.prior_focus = Some(prior);
             }
         }
     }
