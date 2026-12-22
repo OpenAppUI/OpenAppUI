@@ -68,3 +68,6 @@ mod behav_document_workspace_buttons;
 mod behav_document_workspace_doors;
 // The scene and widget catalog tables list the same locales in the same order.
 mod spec_bundled_catalog_tables_agree;
+// Everyday keyboard and pointer use: untouched values survive, entries are not
+// lost, app writes show, and extreme positions and numbers do not stop the app.
+mod behav_everyday_widget_input;

@@ -639,11 +639,9 @@ fn textarea_arrow_up_down_move_by_visual_line() {
 
 #[test]
 fn alt_word_and_cmd_line_navigation() {
-    // "hello world brave" — Unicode word boundaries (split_word_bound_indices,
-    // the SAME walker openapp-text's `Caret::move_word_*` uses) sit at
-    // {0,5,6,11,12,17} (word starts AND the space runs between them). From end
-    // (17): Alt+Left → 12 (start of "brave"); a second Alt+Left → 11 (the space
-    // boundary before "brave"). Cmd+Left → 0 (line start == doc start for a
+    // "hello world brave" — word starts {0,6,12}, ends {5,11,17}. From end
+    // (17): Alt+Left → 12 (start of "brave"); a second Alt+Left passes the
+    // space → 6 (start of "world"). Cmd+Left → 0 (line start == doc start for a
     // single-line field); Cmd+Right → 17 (doc end).
     let (alt1, alt2, cmd_left, cmd_right) = on_main(|| {
         openapp_text::install_default_text_model_registry_factory();
@@ -743,10 +741,9 @@ fn alt_word_and_cmd_line_navigation() {
     );
     assert_eq!(
         alt2,
-        CaretPos(11),
-        "C5: a second Alt+Left lands at the next Unicode word boundary before 12 \
-         (the space at byte 11), matching openapp-text's `prev_word_boundary` \
-         walker. Got {alt2:?}."
+        CaretPos(6),
+        "C5: a second Alt+Left passes the space and lands at the start of \"world\" \
+         (byte 6), matching openapp-text's `prev_word_boundary` walker. Got {alt2:?}."
     );
     assert_eq!(
         cmd_left,

@@ -59,7 +59,13 @@ impl Scale {
 /// `v` in `min..=max` onto `from..=to`; a degenerate domain maps to the middle.
 fn lerp(v: f64, min: f64, max: f64, from: f32, to: f32) -> f32 {
     let t = if max > min {
-        ((v - min) / (max - min)) as f32
+        let span = max - min;
+        if span.is_finite() {
+            ((v - min) / span) as f32
+        } else {
+            // The ends of the f64 range are farther apart than it reaches.
+            ((v / 2.0 - min / 2.0) / (max / 2.0 - min / 2.0)) as f32
+        }
     } else {
         0.5
     };

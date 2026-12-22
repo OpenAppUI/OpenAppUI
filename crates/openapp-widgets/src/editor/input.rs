@@ -196,6 +196,31 @@ impl<M: openapp_text::TextModel + 'static> Drop for TypingRun<M> {
         self.model.borrow_mut().set_typing_edit(self.previous);
     }
 }
+/// Whether Backspace / Delete under `modifiers` takes a word (the platform's
+/// word-navigation chord, without Shift).
+fn word_delete(modifiers: openapp_platform::Modifiers) -> bool {
+    !modifiers.shift
+        && super::caret_edit::word_nav_chord(modifiers, super::caret_edit::nav_platform())
+}
+/// Select from a word step away up to the caret, which stays the selection's
+/// moving end: undoing the deletion puts the caret back where it was.
+fn select_word_step<M: openapp_text::TextModel + 'static, H: ModelInput<M>>(
+    host: &H,
+    backward: bool,
+    modifiers: openapp_platform::Modifiers,
+) {
+    let direction = if backward {
+        super::caret_edit::NavDir::Left
+    } else {
+        super::caret_edit::NavDir::Right
+    };
+    let caret = host.editor_caret().peek().clone();
+    let Some(caret) = caret else { return };
+    let from = caret.peek_position();
+    if host.nav_caret(direction, modifiers) {
+        caret.extend_selection(from);
+    }
+}
 /// Event recognition, typing scope and selection/caret damage have one owner.
 pub(crate) fn dispatch<M: openapp_text::TextModel + 'static, H: ModelInput<M>>(
     host: &H,
@@ -228,10 +253,28 @@ pub(crate) fn dispatch<M: openapp_text::TextModel + 'static, H: ModelInput<M>>(
             key: key @ (Key::Backspace | Key::Delete),
             modifiers,
             ..
-        } if !Shortcut::accelerator_class(*modifiers, super::caret_edit::nav_platform()) => {
+        } if !word_delete(*modifiers)
+            && !Shortcut::accelerator_class(*modifiers, super::caret_edit::nav_platform()) =>
+        {
             if host.input_delete(*key == Key::Backspace) {
                 ctx.damage_caret();
                 if selected {
+                    ctx.damage_selection();
+                }
+            }
+        }
+        // The word chord deletes what a word step from here would pass.
+        UiEvent::KeyDown {
+            key: key @ (Key::Backspace | Key::Delete),
+            modifiers,
+            ..
+        } if word_delete(*modifiers) => {
+            if host.editor_gate().permits_edit() {
+                if !selected {
+                    select_word_step(host, *key == Key::Backspace, *modifiers);
+                }
+                if host.input_delete(*key == Key::Backspace) {
+                    ctx.damage_caret();
                     ctx.damage_selection();
                 }
             }

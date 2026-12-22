@@ -1197,7 +1197,7 @@ impl Widget for Slider {
             // Keyboard adjustment on the focused slider — Arrow keys step by
             // `.step` (horizontal arrows follow visual direction; Up increases); Home/End jump
             // to min/max. Writes the same bound signal as a drag.
-            UiEvent::KeyDown { key, repeat, .. } if !*repeat => {
+            UiEvent::KeyDown { key, .. } => {
                 match (if matches!(self.orientation, Orientation::Horizontal) {
                     ctx.direction()
                 } else {

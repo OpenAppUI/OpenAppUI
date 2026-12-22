@@ -1083,7 +1083,15 @@ fn render_rule(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
                     let session = p.clone();
                     let cancel = p.clone();
                     let operation = Rc::new(FilterEditor {
-                        apply: Rc::new(move || session.apply().map(|_| ())),
+                        // The operand is the value its editor shows, a starting
+                        // 0 or an unticked box included. An empty text shows none.
+                        apply: Rc::new(move || {
+                            if session.draft_cell().peek() == CellValue::Text(String::new()) {
+                                session.apply().map(|_| ())
+                            } else {
+                                session.accept_value()
+                            }
+                        }),
                         cancel: Rc::new(move || cancel.cancel()),
                     });
                     h.0.preparations

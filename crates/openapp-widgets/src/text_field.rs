@@ -3541,8 +3541,8 @@ impl<M: TextModel + 'static> Widget for TextField<M> {
 
             // C6 — caret-anchored Backspace / forward-Delete. Intercepted HERE so
             // the edit can `ctx.damage_caret()`; `handle_key_down` (no `ctx`) keeps
-            // the Enter/shortcut/Cmd arms. Cmd/Ctrl+Backspace fall through to
-            // `handle_key_down` (which ignores it) — line/word delete is v0.2.
+            // the Enter/shortcut/Cmd arms. The word chord deletes a word;
+            // Cmd+Backspace falls through to `handle_key_down` (which ignores it).
 
             // C5 — keyboard caret navigation (single-line field). Intercept the
             // navigation keys HERE (where `ctx` is in scope) so the move can call

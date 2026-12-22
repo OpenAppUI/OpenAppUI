@@ -538,7 +538,13 @@ impl<T: Clone + Send + 'static> ComboboxBody<T> {
         }
         self.fire_on_select(&option);
         if self.choice_commit.is_none() {
-            self.text.set_if_changed((self.option_label)(&option));
+            let label = (self.option_label)(&option);
+            // The field takes the label now, so its caret can go behind it.
+            if let Some(input) = self.input.borrow().as_ref() {
+                input.set_text(&label);
+                input.caret_to_end();
+            }
+            self.text.set_if_changed(label);
         }
         self.is_open.set(false);
         self.highlighted_index.set_if_changed(None);

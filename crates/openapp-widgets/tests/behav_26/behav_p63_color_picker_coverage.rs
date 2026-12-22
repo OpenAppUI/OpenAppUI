@@ -19,8 +19,8 @@
 //!     (one strip budget) and ON (two strip budgets), constrained loose + tight.
 //!   - **The `ArrowDown` key arm** (the one arrow the keyboard witness omits).
 //!   - **The `EventResult::Ignored` arms**: a `MouseDown` that misses every
-//!     sub-rect, a `MouseUp` with no active drag, an unhandled key, a repeat
-//!     key (the `if !*repeat` guard), and a non-mouse/non-key event.
+//!     sub-rect, a `MouseUp` with no active drag, an unhandled key and a
+//!     non-mouse/non-key event (a repeated arrow steps like a press).
 //!   - **The `*_for_test` drag helpers** (`drag_sv_to_for_test`).
 //!
 //! Run (single named target only):
@@ -460,8 +460,7 @@ fn handle_ignores_missed_mousedown_orphan_mouseup_and_non_actionable_events() {
                 "p63-07: an unhandled key (a character) must be Ignored by the KeyDown inner match."
             );
 
-            // (4) A REPEAT arrow → the `if !*repeat` guard fails, falling to the
-            //     outer `_` arm → Ignored, AND the color must NOT change.
+            // (4) A REPEAT arrow (a held key) → one more saturation step.
             let before = color.peek();
             let repeat_arrow = openapp_platform::input_recipe::KeyDown {
                 key: Key::ArrowRight,
@@ -470,13 +469,12 @@ fn handle_ignores_missed_mousedown_orphan_mouseup_and_non_actionable_events() {
             }.build();
             assert_eq!(
                 picker.handle(&mut ctx, &repeat_arrow),
-                EventResult::Ignored,
-                "p63-07: an OS auto-repeat KeyDown must be Ignored (the `if !*repeat` guard)."
+                EventResult::Handled,
+                "p63-07: an OS auto-repeat KeyDown steps like a press."
             );
-            assert_eq!(
-                color.peek(),
-                before,
-                "p63-07: a repeat KeyDown must NOT edit any channel (the guard ignores it)."
+            assert!(
+                color.peek().saturation() > before.saturation(),
+                "p63-07: a repeat ArrowRight raises the saturation."
             );
 
             // (5) A non-mouse/non-key event → the outer `_` arm → Ignored.

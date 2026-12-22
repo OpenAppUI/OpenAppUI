@@ -130,6 +130,22 @@ pub trait Number: sealed::Sealed + Copy + PartialOrd + 'static {
 // Float impls — f32, f64
 // ─────────────────────────────────────────────────────────────────────
 
+/// The most decimals a step result is rounded to: a float holds no more.
+const STEP_DECIMALS: usize = 17;
+
+/// `raw`, the sum or difference of `operands`, at the most decimals either
+/// operand is written with: 0.1 + 0.2 steps to 0.3, not 0.30000000000000004.
+fn decimal_step<F: std::str::FromStr + std::fmt::Display>(raw: F, operands: [&F; 2]) -> F {
+    let decimals = operands
+        .map(|v| v.to_string().split_once('.').map_or(0, |(_, d)| d.len()))
+        .into_iter()
+        .fold(0, usize::max);
+    if decimals > STEP_DECIMALS {
+        return raw;
+    }
+    format!("{raw:.decimals$}").parse().unwrap_or(raw)
+}
+
 /// Fold a locale-typed numeric string back to the ASCII form
 /// [`std::str::FromStr`] accepts, reading the locale's OWN
 /// symbols (`openapp_i18n::format::number::symbols`): its digits → ASCII, its
@@ -140,6 +156,7 @@ pub trait Number: sealed::Sealed + Copy + PartialOrd + 'static {
 /// the grouping mark, so `1.234` is 1234. Any other character is kept and
 /// fails the parse.
 fn normalize_for_parse(s: &str, locale: &Locale) -> String {
+    let s = s.trim();
     let sym = openapp_i18n::format::number::symbols(locale);
     let spacey = |c: char| matches!(c, ' ' | '\u{00A0}' | '\u{202F}' | '\u{2009}');
     let apostrophe = |c: char| matches!(c, '\'' | '\u{2019}');
@@ -212,15 +229,15 @@ impl Number for f32 {
     }
 
     fn step_by(&self, step: Self) -> Self {
-        // f32 step — IEEE-754 default semantics; overflow → ±∞.
+        // f32 step — IEEE-754 overflow → ±∞.
         // The widget clamps post-step; the saturating-to-finite
         // behavior is the consumer's clamp_to call site.
-        self + step
+        decimal_step(self + step, [self, &step])
     }
 
     fn step_down_by(&self, step: Self) -> Self {
-        // IEEE-754 subtraction; underflow → -∞ (clamped post-step).
-        self - step
+        // IEEE-754 underflow → -∞ (clamped post-step).
+        decimal_step(self - step, [self, &step])
     }
 
     fn clamp_to(&self, min: Self, max: Self) -> Self {
@@ -260,11 +277,11 @@ impl Number for f64 {
     }
 
     fn step_by(&self, step: Self) -> Self {
-        self + step
+        decimal_step(self + step, [self, &step])
     }
 
     fn step_down_by(&self, step: Self) -> Self {
-        self - step
+        decimal_step(self - step, [self, &step])
     }
 
     fn clamp_to(&self, min: Self, max: Self) -> Self {

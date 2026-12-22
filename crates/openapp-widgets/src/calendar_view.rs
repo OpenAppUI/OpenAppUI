@@ -112,6 +112,7 @@ struct CalendarGeometry {
 ///
 /// Construct via [`calendar_view`] (free-fn shorthand) or
 /// [`CalendarView::new`].
+#[must_use = "Dropping this owner cancels its owned work or subscriptions; retain it for their lifetime"]
 pub struct CalendarView {
     length_context: crate::typography::LengthContext,
     panel_style: Rc<openapp_widget::SurfaceChrome>,
@@ -129,6 +130,8 @@ pub struct CalendarView {
     /// `selected`'s year/month (`.peek()` at construction) and reads it in
     /// `paint`; the header prev/next nav writes it.
     visible_month: Signal<CalendarDate>,
+    /// Turns `visible_month` to the selected day's month when that day changes.
+    _follow: openapp_signals::EffectHandle,
 
     geometry_bounds: openapp_widget::GeometryBounds,
     month_geometry: Rc<openapp_widget::PreparedGeometry<Rc<CalendarGeometry>>>,
@@ -289,16 +292,22 @@ impl CalendarView {
     ///
     /// The supplied signal IS the source of truth: `paint()` reads it (which
     /// cell is marked) and `handle()` writes the clicked day back to it. The
-    /// widget-local `visible_month` is seeded to the selected day's month
-    /// (a non-subscribing `peek` at construction). Mirrors `RadioGroup::new`.
+    /// widget-local `visible_month` starts at the selected day's month and
+    /// turns to it again whenever that day changes, the app's writes included.
     pub fn new(selected: impl Into<openapp_signals::SignalBinding<CalendarDate>>) -> Self {
         let selected = selected.into();
-        let seed = selected.peek();
-        let visible_month = Signal::new(CalendarDate {
-            year: seed.year,
-            month: seed.month,
-            day: 1,
-        });
+        let month_of = |day: CalendarDate| CalendarDate { day: 1, ..day };
+        let shown = Cell::new(selected.peek());
+        let visible_month = Signal::new(month_of(shown.get()));
+        let follow = {
+            let (day, page) = (selected.read_only(), visible_month.clone());
+            openapp_signals::guarded_root_effect(move || {
+                let day = day.get();
+                if shown.replace(day) != day {
+                    page.set_if_changed(month_of(day));
+                }
+            })
+        };
         Self {
             length_context: Default::default(),
             sizing: openapp_widget::LayoutStyle::default(),
@@ -307,6 +316,7 @@ impl CalendarView {
             selected_day_style: openapp_widget::InkSurfaceStyle::new(),
             selected,
             visible_month,
+            _follow: follow,
             month_geometry: Rc::new(Default::default()),
             #[cfg(any(test, feature = "__test-support"))]
             geometry_evaluations: Rc::new(Cell::new(0)),
@@ -1160,9 +1170,10 @@ impl Widget for CalendarView {
                 repeat,
                 modifiers,
                 ..
-            } if !*repeat => match key {
+            } => match key {
                 Key::Enter | Key::Space
-                    if self.keyboard_confirmation
+                    if !*repeat
+                        && self.keyboard_confirmation
                         && *modifiers == openapp_platform::Modifiers::NONE =>
                 {
                     self.select(self.selected.peek(), true);
