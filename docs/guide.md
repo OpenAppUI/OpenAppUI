@@ -15792,8 +15792,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{line}");
     }
     // An unknown unit: `value` prints the number and the raw identifier, `try_value` answers `None`.
-    let furlongs = Value::unit(12.0, "furlong", UnitOptions::defaults());
-    assert_eq!(format::try_value(&furlongs, &Locale::EN_US), None);
+    let points = Value::unit(12.0, "story-point", UnitOptions::defaults());
+    assert_eq!(format::try_value(&points, &Locale::EN_US), None);
 
     let app = WidgetApp::new(|| {
         // The label reads the format locale, so it formats again after a locale switch.
