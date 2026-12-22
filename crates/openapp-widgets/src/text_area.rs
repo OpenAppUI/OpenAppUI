@@ -2356,8 +2356,9 @@ impl<M: TextModel + 'static> crate::editor::probe::EditorProbeTarget for TextAre
             pos,
             openapp_text::Affinity::Downstream,
             false,
+            None,
         )
-        .0
+        .pos
     }
 }
 

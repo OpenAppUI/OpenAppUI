@@ -5,6 +5,9 @@
 
 mod ax_occluded;
 mod menu_input_ordering;
+// Sheets, editors and planners: copies and pastes keep every value, edits land in
+// their own cell, carets keep their column, clicks move nothing.
+mod behav_sheets_editors_and_planners;
 // Single instance, OS notifications, power and the main-thread proxy reach the
 // umbrella, each with a door to the installed service.
 mod apih_services_reach_the_umbrella;

@@ -110,6 +110,28 @@ pub(crate) fn infer_committed_content(raw: &str) -> CellContent {
     CellContent::Value(CellValue::Text(raw.to_string()))
 }
 
+/// The source text an Enter/F2 edit started from, or `None` when typing began
+/// the edit. Shared by the sheet, its edit session and the mounted editor.
+pub(crate) type EditSource = Rc<RefCell<Option<String>>>;
+
+/// Write the live buffer to the editing cell and end the edit. A buffer that
+/// still equals the cell's own source writes nothing: a cell opened and closed
+/// without a change keeps its stored type (the text `007` stays text).
+pub(crate) fn commit_buffer(
+    controller: &GridEditController,
+    model: &dyn CellWriter,
+    buffer: &Signal<String>,
+    source: &EditSource,
+    dir: CellDirection,
+) {
+    let raw = buffer.peek();
+    let unchanged = source.borrow().as_ref() == Some(&raw);
+    if !unchanged {
+        controller.commit_input(model, &raw, infer_committed_content(&raw), dir);
+    }
+    controller.cancel_edit();
+}
+
 /// **Commit the live buffer to the editing cell, then advance the cursor + END
 /// the edit.** The spreadsheet commit shared by the child's `submitted()`
 /// subscriber (Enter → DOWN)
@@ -129,6 +151,7 @@ pub(crate) type EditorField =
     Rc<RefCell<Option<PlainTextEditorHandle<EditHistory<openapp_text::GapBuffer>>>>>;
 #[derive(Clone)]
 pub(crate) struct CellEditorOptions {
+    pub source: EditSource,
     pub bounds: NavigationBounds,
     pub spellcheck: bool,
     pub multiline: bool,
@@ -154,18 +177,15 @@ fn commit_cell(
     model: &Rc<dyn CellWriter>,
     selection: &openapp_signals::SignalBinding<Selection2D>,
     buffer: &Signal<String>,
+    source: &EditSource,
     dir: CellDirection,
     bounds: &NavigationBounds,
 ) {
-    let raw = buffer.peek();
-    let content = infer_committed_content(&raw);
-    // 1. Durable write FIRST, THEN `editing_cell` advance — inside `commit_edit`.
-    let writer: &dyn CellWriter = &**model;
-    controller.commit_input(writer, &raw, content, dir);
-    // 2. END the edit (Excel: Enter/Tab exit edit mode) — the runtime seam
-    //    unmounts the editor + restores focus to the host on the `None` transition.
-    controller.cancel_edit();
-    // 3. Advance the VISIBLE grid cursor one step in the same direction, so the
+    // 1. Durable write FIRST, then END the edit (Excel: Enter/Tab exit edit mode)
+    //    — the runtime seam unmounts the editor + restores focus to the host on
+    //    the `None` transition.
+    commit_buffer(controller, &**model, buffer, source, dir);
+    // 2. Advance the VISIBLE grid cursor one step in the same direction, so the
     //    active-cell outline follows the commit.
     selection.update_if_changed(|selection| {
         let (target, retain) = bounds(selection, dir);
@@ -214,6 +234,7 @@ fn build_cell_field(
     options: &CellEditorOptions,
 ) -> BuiltCellField {
     let bounds = Rc::clone(&options.bounds);
+    let source = Rc::clone(&options.source);
     let spellcheck = options.spellcheck;
     let keys = options.keys.clone();
     if options.multiline {
@@ -269,7 +290,15 @@ fn build_cell_field(
             } else {
                 CellDirection::Down
             };
-            commit_cell(&controller, &model, &selection, &buffer, dir, &bounds);
+            commit_cell(
+                &controller,
+                &model,
+                &selection,
+                &buffer,
+                &source,
+                dir,
+                &bounds,
+            );
         });
         let events = builder.key_claimed();
         return (Box::new(builder.build()), handle.into(), submit, events);
@@ -331,6 +360,7 @@ fn build_cell_field(
             &model,
             &selection,
             &buffer,
+            &source,
             CellDirection::Down,
             &bounds,
         );
@@ -363,6 +393,7 @@ pub(crate) struct GridCellEditor {
     /// The shared live edit buffer the child [`TextField`] is bound to; a commit
     /// reads the current text off it.
     buffer: Signal<String>,
+    source: EditSource,
     bounds: NavigationBounds,
     /// The child field's `submitted()` subscription — the
     /// Enter → commit-DOWN grammar, owned for exactly this host's lifetime.
@@ -412,6 +443,7 @@ impl GridCellEditor {
             model,
             selection,
             buffer,
+            source: options.source,
             bounds: options.bounds,
             _submit_sub: submit_sub,
             _key_sub: key_sub,
@@ -510,6 +542,7 @@ impl Widget for GridCellEditor {
                     &self.model,
                     &self.selection,
                     &self.buffer,
+                    &self.source,
                     dir,
                     &self.bounds,
                 );

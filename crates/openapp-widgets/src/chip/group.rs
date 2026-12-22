@@ -294,13 +294,7 @@ impl<T: Clone + Eq + 'static> Widget for ChipGroup<T> {
     }
     fn handle(&self, ctx: &mut EventCtx<'_>, event: &UiEvent<Committed>) -> EventResult {
         if self.keyboard_navigation {
-            if let UiEvent::KeyDown {
-                key,
-                modifiers,
-                repeat: false,
-                ..
-            } = event
-            {
+            if let UiEvent::KeyDown { key, modifiers, .. } = event {
                 if *modifiers == openapp_platform::Modifiers::NONE {
                     if let Some(step) = crate::row_cursor::RowStep::for_axis_key(
                         &ctx.direction().horizontal_key(key),

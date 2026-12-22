@@ -210,6 +210,9 @@ pub struct CodeArea<M: TextModel + 'static> {
     /// reveals a CHANGED rect in the same commit and chains the enclosing
     /// viewports.
     caret_follow: Signal<Option<SpaceRect<openapp_geo::space::Content>>>,
+    /// Where the last Up/Down/Page move landed and the x it aimed at, so a run
+    /// of them keeps its column through shorter lines.
+    vertical_goal: Cell<Option<(usize, f32)>>,
     // Pointer placement suppresses the next preparation reveal; never paint-read.
     pressed_caret: Cell<Option<usize>>,
     /// **This node's mount**, shared with [`CodeAreaHandle`]: the
@@ -451,6 +454,7 @@ pub fn code_area_shared<M: TextModel + 'static>(
         handle: None,
         line_projection: openapp_text::LineProjection::identity().into(),
         caret_follow: Signal::new(None),
+        vertical_goal: Cell::new(None),
         pressed_caret: Cell::new(None),
         mounted: Rc::new(Cell::new(None)),
         seen_max_w: Cell::new(0.0),
@@ -1968,6 +1972,7 @@ impl<M: TextModel + 'static> CodeArea<M> {
     fn press_caret_to_line_x(&self, line: usize, target_x: f32) {
         self.place_caret_on_line_x(line, target_x);
         self.pressed_caret.set(Some(self.caret.peek().at));
+        self.vertical_goal.set(None);
         self.caret_follow.set_if_changed(None);
     }
 
@@ -2052,8 +2057,24 @@ impl<M: TextModel + 'static> CodeArea<M> {
         }
     }
 
-    /// The caret's line-local x (px) on its current line — the column
-    /// memory for Up/Down motion.
+    /// The line of the caret and the x an Up/Down/Page move aims at: the x the
+    /// previous such move aimed at while the caret still stands where it landed,
+    /// else the caret's own.
+    fn vertical_aim(&self) -> (usize, f32) {
+        let (line, x) = self.caret_x();
+        let at = self.caret.peek().at;
+        let kept = self.vertical_goal.get().filter(|(landed, _)| *landed == at);
+        (line, kept.map_or(x, |(_, goal)| goal))
+    }
+
+    /// Move the caret to `line`, aiming at `x`, and keep the aim for the next
+    /// vertical move.
+    fn vertical_move(&self, line: usize, x: f32) {
+        self.caret_to_line_x(line, x);
+        self.vertical_goal.set(Some((self.caret.peek().at, x)));
+    }
+
+    /// The caret's line-local x (px) on its current line.
     fn caret_x(&self) -> (usize, f32) {
         let doc = self.doc.borrow();
         let line = doc.index.line_of_byte(self.caret.peek().at);
@@ -3378,6 +3399,7 @@ impl<M: TextModel + 'static> CodeArea<M> {
                     self.publish_caret_band();
                     EventResult::Handled
                 };
+                self.vertical_goal.set(None);
                 match key {
                     Key::ArrowLeft => {
                         let target = { prev_word_boundary(&self.doc.borrow().text, at) };
@@ -3434,6 +3456,12 @@ impl<M: TextModel + 'static> CodeArea<M> {
                         this.anchor.set(None);
                     }
                 };
+                if !matches!(
+                    key,
+                    Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown
+                ) {
+                    self.vertical_goal.set(None);
+                }
                 // SCOPED doc borrows (no whole-buffer clone — audit target:
                 // this arm cloned the ENTIRE text every plain keystroke):
                 // each boundary walk borrows the snapshot only to compute a
@@ -3539,16 +3567,16 @@ impl<M: TextModel + 'static> CodeArea<M> {
                     }
                     Key::ArrowUp => {
                         arm_motion(self);
-                        let (line, x) = self.caret_x();
+                        let (line, x) = self.vertical_aim();
                         if line > 0 {
-                            self.caret_to_line_x(line - 1, x);
+                            self.vertical_move(line - 1, x);
                         }
                         EventResult::Handled
                     }
                     Key::ArrowDown => {
                         arm_motion(self);
-                        let (line, x) = self.caret_x();
-                        self.caret_to_line_x(line + 1, x);
+                        let (line, x) = self.vertical_aim();
+                        self.vertical_move(line + 1, x);
                         EventResult::Handled
                     }
                     Key::Home => {
@@ -3575,14 +3603,14 @@ impl<M: TextModel + 'static> CodeArea<M> {
                     }
                     Key::PageUp => {
                         arm_motion(self);
-                        let (line, x) = self.caret_x();
-                        self.caret_to_line_x(line.saturating_sub(self.page_lines()), x);
+                        let (line, x) = self.vertical_aim();
+                        self.vertical_move(line.saturating_sub(self.page_lines()), x);
                         EventResult::Handled
                     }
                     Key::PageDown => {
                         arm_motion(self);
-                        let (line, x) = self.caret_x();
-                        self.caret_to_line_x(line + self.page_lines(), x);
+                        let (line, x) = self.vertical_aim();
+                        self.vertical_move(line + self.page_lines(), x);
                         EventResult::Handled
                     }
                     _ => EventResult::Ignored,

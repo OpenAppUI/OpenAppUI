@@ -401,22 +401,28 @@ impl RichDocArea {
                 return;
             };
             let (_, old_entry, old_shape, _) = lines[at];
-            let x = old_shape
-                .caret_rect_at(current.at.pos, current.affinity)
-                .origin
-                .x
-                + old_entry.indent
-                - entry.indent;
+            let aim = self.session.vertical_aim(
+                old_shape
+                    .caret_rect_at(current.at.pos, current.affinity)
+                    .origin
+                    .x
+                    + old_entry.indent,
+            );
             let (top, height) = shape.line_box(*line);
-            let (byte, affinity) =
-                openapp_text::hit_test_paragraph_placed(shape, Point::new(x, top + height * 0.5));
-            self.session.set_body_caret(Placed::new(
-                DocCaret {
-                    block: slice.block_index,
-                    pos: BytePos(byte),
-                },
-                affinity,
-            ));
+            let (byte, affinity) = openapp_text::hit_test_paragraph_placed(
+                shape,
+                Point::new(aim - entry.indent, top + height * 0.5),
+            );
+            self.session.set_body_caret_aiming(
+                Placed::new(
+                    DocCaret {
+                        block: slice.block_index,
+                        pos: BytePos(byte),
+                    },
+                    affinity,
+                ),
+                aim,
+            );
             return;
         }
         let Some(rect) = self.caret_doc_rect() else {
@@ -428,10 +434,9 @@ impl RichDocArea {
         } else {
             rect.origin.y - step * 0.5
         };
-        if let Some(caret) =
-            self.caret_at_doc_y(rect.origin.x, target_y, down, CaretEdgePolicy::Keep)
-        {
-            self.session.set_body_caret(caret);
+        let aim = self.session.vertical_aim(rect.origin.x);
+        if let Some(caret) = self.caret_at_doc_y(aim, target_y, down, CaretEdgePolicy::Keep) {
+            self.session.set_body_caret_aiming(caret, aim);
         }
     }
 
@@ -457,11 +462,11 @@ impl RichDocArea {
         } else {
             rect.origin.y - step
         };
-        if let Some(caret) =
-            self.caret_at_doc_y(rect.origin.x, target_y, down, CaretEdgePolicy::DocumentEdge)
+        let aim = self.session.vertical_aim(rect.origin.x);
+        if let Some(caret) = self.caret_at_doc_y(aim, target_y, down, CaretEdgePolicy::DocumentEdge)
         {
             if caret != self.session.body_caret() {
-                self.session.set_body_caret(caret);
+                self.session.set_body_caret_aiming(caret, aim);
             }
         }
     }

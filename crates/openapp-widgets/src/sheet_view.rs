@@ -260,7 +260,8 @@ use openapp_widget::{
 };
 
 use crate::grid_cell_editor::{
-    infer_committed_content, CellEditorOptions, EditorField, GridCellEditor,
+    commit_buffer, infer_committed_content, CellEditorOptions, EditSource, EditorField,
+    GridCellEditor,
 };
 use crate::scroll::ScrollController;
 
@@ -1173,6 +1174,7 @@ pub struct SheetEditSession {
     controller: Rc<GridEditController>,
     model: Rc<dyn CellWriter>,
     buffer: Signal<String>,
+    source: EditSource,
     field: EditorField,
     field_version: Signal<u64>,
     measure_text: Rc<CellTextMeasure>,
@@ -1248,20 +1250,20 @@ impl SheetEditSession {
             .then(|| self.field.borrow().clone())
             .flatten()
     }
-    /// Commit and end the pending edit, retaining the current selection.
+    /// Commit and end the pending edit, retaining the current selection. Text
+    /// that still equals the cell's own source ends the edit without a write.
     /// Returns false when there was no pending edit.
     pub fn commit(&self) -> bool {
         if !self.is_editing() {
             return false;
         }
-        let raw = self.buffer.peek();
-        self.controller.commit_input(
+        commit_buffer(
+            &self.controller,
             &*self.model,
-            &raw,
-            infer_committed_content(&raw),
+            &self.buffer,
+            &self.source,
             CellDirection::Down,
         );
-        self.controller.cancel_edit();
         true
     }
     /// Discard the pending edit without writing to the model.
@@ -1387,6 +1389,27 @@ pub struct SheetCellPresentation {
 /// The predicate measures native text in the cell's actual font and content box.
 /// Candidate generation and numeric-format policy remain with the application.
 pub type SheetTextFit = dyn Fn(&mut dyn FnMut(&str) -> bool) -> Option<String>;
+
+/// Keep the live edit on its cell when the application inserts, removes or moves
+/// rows or columns under it. Removing the edited cell discards the edit.
+fn follow_structure(
+    model: &SparseGridModel<CellContent>,
+    controller: &GridEditController,
+) -> Rc<dyn Fn(&openapp_model::GridStructure)> {
+    let controller = controller.clone();
+    let listener: Rc<dyn Fn(&openapp_model::GridStructure)> = Rc::new(move |change| {
+        let Some(from) = controller.editing_cell().peek() else {
+            return;
+        };
+        match change.address(from) {
+            Some(to) if to == from => {}
+            Some(to) => controller.begin_edit(to),
+            None => controller.cancel_edit(),
+        }
+    });
+    model.__subscribe_structure(Rc::clone(&listener));
+    listener
+}
 
 type ClearContent = Rc<dyn Fn(&Selection2D) -> Vec<CellAddr>>;
 type ResizeBases = (
@@ -2023,6 +2046,12 @@ pub struct SheetView {
     /// current text off it for typed re-inference. `Signal` (Copy) so both the
     /// sheet's begin path and the mounted editor share the ONE buffer.
     edit_buffer: Signal<String>,
+    /// The cell source an Enter/F2 edit was seeded with; `None` for an edit that
+    /// typing began. A commit of the unchanged source writes nothing.
+    edit_seed: EditSource,
+    /// Keeps the live edit on its cell while rows and columns move under it.
+    /// The model holds this listener weakly, so the sheet owns it.
+    _edit_structure: Rc<dyn Fn(&openapp_model::GridStructure)>,
     /// The last-painted editing-cell screen rect (`V02-B2`), or `None` when no
     /// edit is live. Written each paint (frozen-aware, force-pinned so a
     /// scroll-out mid-edit still yields a rect); the
@@ -2515,6 +2544,7 @@ impl SheetView {
         // packs the live `editing_cell` `(row, col)` into an opaque `u64` (the
         // GridEditControl carries `u64`, not the foreign `CellAddr` — AP#2).
         let cell_edit = Rc::new(GridEditController::default());
+        let edit_structure = follow_structure(&model, &cell_edit);
         let editing_cell = cell_edit.editing_cell();
         let edit_token = derived(move || editing_cell.get().map(pack_edit_token));
         // Home the scope-swept auto-scroll timer canceller in the reactive scope
@@ -2626,6 +2656,8 @@ impl SheetView {
             fill_content: None,
             cell_edit,
             edit_buffer: Signal::new(String::new()),
+            edit_seed: EditSource::default(),
+            _edit_structure: edit_structure,
             edit_anchor: Rc::new(Cell::new(None)),
             edit_token,
             last_pointer: Rc::new(Cell::new(SpacePoint::new(0.0, 0.0))),
@@ -2957,7 +2989,8 @@ impl SheetView {
 
     /// Set a live cell eligibility predicate over the cell ([`CellRef`]):
     /// a disabled cell takes no press and the arrow keys step over
-    /// it. A header selection spans the whole row or column as before.
+    /// it. A paste and a drag-fill leave its content alone. A header selection
+    /// spans the whole row or column as before.
     pub fn cell_enabled(mut self, predicate: impl Fn(&CellRef<'_>) -> bool + 'static) -> Self {
         self.cell_enabled = Some(Rc::new(predicate));
         self
@@ -3333,9 +3366,9 @@ impl SheetView {
     /// selections"). A whole-axis PIECE in the mix (a `select_col` / `select_row`
     /// / `select_all` alongside other rects) is CLAMPED to the model's
     /// [`occupied_bounds`](SparseGridModel::occupied_bounds) — the export
-    /// iterates the occupied region, never the 1M×1M address space (a LONE
-    /// whole-axis selection is single-rect and stays v1 — an empty string). An
-    /// empty model yields an empty block for such a piece.
+    /// iterates the occupied region, never the 1M×1M address space. A
+    /// LONE whole-axis selection (a header click, Accelerator+A) is clamped the
+    /// same way. An empty model yields an empty block for such a piece.
     ///
     /// ## Copy / paste round-trip semantic (Accelerator+C / Accelerator+V)
     ///
@@ -3347,9 +3380,10 @@ impl SheetView {
     ///
     /// # Returns
     ///
-    /// The number of cells copied, `0` when there is nothing to copy. A
-    /// [`copy_content`](Self::copy_content) projection that returns `None`
-    /// copies nothing and leaves the clipboard untouched. `Err` is the
+    /// The number of cells copied. `0` when there is nothing to copy (a
+    /// whole-axis selection of an empty model): the clipboard keeps its
+    /// contents. A [`copy_content`](Self::copy_content) projection that returns
+    /// `None` copies nothing and leaves the clipboard untouched too. `Err` is the
     /// platform refusing the clipboard write.
     ///
     /// [`ContentId`]: openapp_model::ContentId
@@ -3363,7 +3397,11 @@ impl SheetView {
                 .unwrap_or(0);
             (text, cells)
         } else {
-            self.selection_to_tsv()
+            let (text, cells) = self.selection_to_tsv();
+            if cells == 0 {
+                return Ok(0);
+            }
+            (text, cells)
         };
         Clipboard::set_text(&tsv)?;
         Ok(cells)
@@ -3378,11 +3416,11 @@ impl SheetView {
     /// Two shapes:
     ///
     /// - **Single rect** (a contiguous drag / arrow selection, or a lone
-    ///   whole-axis `select_all` / `select_col` / `select_row`) — UNCHANGED v1
-    ///   output: the covering [`Selection2D::bounding`] rect materialized
-    ///   row-major (a whole-axis lone rect cannot be materialized without the
-    ///   model's track count, so it serializes to the empty string, exactly as
-    ///   before).
+    ///   whole-axis `select_all` / `select_col` / `select_row`) — the covering
+    ///   [`Selection2D::bounding`] rect materialized row-major, a whole-axis
+    ///   rect clamped to the occupied extent like a whole-axis piece below. A
+    ///   block whose last row is one empty field ends with an extra line break,
+    ///   because a paste reads one final line break as a terminator.
     /// - **Multi-rect** (a disjoint Accelerator+click selection) — PER-PIECE: each rect
     ///   serializes as its OWN TSV block, blocks ordered row-major by top-left
     ///   corner (ties by column, sorted at the widget tier — the engine's
@@ -3393,16 +3431,16 @@ impl SheetView {
     fn selection_to_tsv(&self) -> (String, usize) {
         let sel = self.selection.get();
         let rects = sel.rects();
-        // SINGLE-RECT (and empty): byte-identical to v1 — the covering bounding
-        // rect, whole-axis → empty.
+        // SINGLE-RECT (and empty): the covering bounding rect.
         if rects.len() <= 1 {
-            if rects.is_empty() {
+            let Some(bound) = sel.bounding() else {
                 return (String::new(), 0);
-            }
-            return match sel.bounding() {
-                Some(bound) => self.bounded_rect_to_tsv(bound),
-                None => (String::new(), 0),
             };
+            let (mut text, cells) = self.piece_to_tsv_block(bound, self.model.occupied_bounds());
+            if text.ends_with('\n') {
+                text.push('\n');
+            }
+            return (text, cells);
         }
         // MULTI-RECT (disjoint Cmd+click): per-piece export. Row-major by
         // top-left corner (ties by column) — sort at the WIDGET tier; the
@@ -3428,26 +3466,20 @@ impl SheetView {
         )
     }
 
-    /// The v1 single-rect serialization: an open far edge serializes to the
-    /// empty string (it cannot be materialized without the
-    /// model's track count — the same reason [`Selection2D::iter_tsv`] skips it);
-    /// otherwise the finite rect is materialized row-major.
-    fn bounded_rect_to_tsv(&self, rect: CellRect) -> (String, usize) {
-        let (Some(r1), Some(c1)) = (rect.r1, rect.c1) else {
-            return (String::new(), 0);
-        };
-        self.materialize_rect(rect.r0 as usize, rect.c0 as usize, r1 as usize, c1 as usize)
-    }
-
-    /// One disjoint PIECE → its TSV block. A bounded piece is materialized as-is
+    /// One selected rect → its TSV block. A bounded piece is materialized as-is
     /// (trailing/interior empty cells serialize as empty fields, matching v1). A
     /// whole-axis piece is CLIPPED to the model's occupied extent on the
     /// unbounded axis (the bounded axis stays as selected), so a `select_col`
     /// piece exports its column over the occupied rows — never the 1M-row space.
     /// An empty model (no `occupied` bound) yields an empty block.
     fn piece_to_tsv_block(&self, rect: CellRect, occupied: Option<CellRect>) -> (String, usize) {
-        if rect.is_bounded() {
-            return self.bounded_rect_to_tsv(rect);
+        if let (Some(r1), Some(c1)) = (rect.r1, rect.c1) {
+            return self.materialize_rect(
+                rect.r0 as usize,
+                rect.c0 as usize,
+                r1 as usize,
+                c1 as usize,
+            );
         }
         // Whole-axis piece: clamp each OPEN axis to the occupied extent (from
         // the piece's own near edge on); a BOUNDED axis (e.g. the single column
@@ -3525,7 +3557,14 @@ impl SheetView {
     /// baseline**. Typed re-inference on paste (recognizing `"42"` as
     /// [`CellValue::Int`]) is a DECLARED **v2 seam**, NOT built here.
     ///
-    /// Paste is LITERAL: a per-piece disjoint copy
+    /// One final line break ends the last row and adds no row of its own (Excel
+    /// and Sheets end every copied row with one). A field that does not follow
+    /// the quoting rules, such as `5" pipe`, pastes as it stands.
+    ///
+    /// A cell that [`cell_enabled`](Self::cell_enabled) disables keeps its
+    /// content and is reported as rejected.
+    ///
+    /// Paste is otherwise LITERAL: a per-piece disjoint copy
     /// ([`copy_selection_to_clipboard`](Self::copy_selection_to_clipboard)) whose
     /// blocks are separated by a blank line pastes that blank line as an EMPTY
     /// ROW (a single Empty-text cell), so `"A\n\nD"` lands as three rows
@@ -3565,7 +3604,18 @@ impl SheetView {
             );
             return crate::PasteOutcome::Rejected(reason);
         };
-        crate::editor::clipboard::paste_grid(self.cell_writer(), anchor, &text, &*self.paste_policy)
+        crate::editor::clipboard::paste_grid(
+            self.cell_writer(),
+            anchor,
+            &text,
+            &|cell: CellAddr, value: &str| {
+                if self.cell_is_enabled(cell) {
+                    self.paste_policy.accept(cell, value)
+                } else {
+                    crate::PasteDecision::Reject("the cell is disabled".into())
+                }
+            },
+        )
     }
 
     /// A bounded natural viewport, computed from live row/column metrics.
@@ -3747,6 +3797,7 @@ impl SheetView {
             controller: Rc::clone(&self.cell_edit),
             model: self.shared_cell_writer(),
             buffer: self.edit_buffer.clone(),
+            source: Rc::clone(&self.edit_seed),
             field: Rc::clone(&self.editor_field),
             field_version: self.editor_field_version.clone(),
             measure_text,
@@ -3808,7 +3859,7 @@ impl SheetView {
     /// ONE controller is the containment discipline (no parallel edit state). A
     /// no-op-safe re-begin: `begin_edit` overwrites the single-`Option` SSOT, so
     /// the mount stays exactly-one.
-    fn begin_edit_seeded(&self, seed: String) {
+    fn begin_edit_seeded(&self, seed: String, from_cell: bool) {
         if !self.cell_is_enabled(self.selection.peek().active()) {
             return;
         }
@@ -3852,6 +3903,7 @@ impl SheetView {
         decorations.strikethrough = look.strikethrough;
         self.edit_decorations.set(decorations);
         self.edit_font_size.set(size);
+        *self.edit_seed.borrow_mut() = from_cell.then(|| seed.clone());
         self.edit_buffer.set(seed);
         self.cell_edit.begin_edit(addr);
         // Seed the overlay anchor EAGERLY (from the last paint's geometry + live
@@ -4090,7 +4142,7 @@ impl SheetView {
                 for tc in tgt.c0..=tgt.c1 {
                     // Leave the source block itself untouched.
                     let in_source = tr >= src.r0 && tr <= src.r1 && tc >= src.c0 && tc <= src.c1;
-                    if in_source {
+                    if in_source || !self.cell_is_enabled(grid_cell(tr, tc)) {
                         continue;
                     }
                     // Map the target to its source cell by modular repeat along the
@@ -7060,6 +7112,7 @@ impl Widget for SheetView {
         let paragraph_decorations =
             openapp_widget::MaybeSignal::computed(move || Some(decorations.get()));
         let options = CellEditorOptions {
+            source: Rc::clone(&self.edit_seed),
             bounds: navigation_bounds,
             spellcheck,
             multiline: self.editor_multiline,
@@ -7666,7 +7719,7 @@ impl SheetView {
                 let addr = self
                     .span_at(CellAddr::new(active.row, active.col))
                     .map_or(CellAddr::new(active.row, active.col), |span| span.anchor);
-                self.begin_edit_seeded(self.raw_cell_source(addr));
+                self.begin_edit_seeded(self.raw_cell_source(addr), true);
                 EventResult::Handled
             }
             // Home → column 0 of the active row; Cmd+Home → the sheet
@@ -7753,7 +7806,7 @@ impl SheetView {
     fn on_text(&self, text: &str) -> EventResult {
         if !text.is_empty() {
             if self.editing_addr().is_none() {
-                self.begin_edit_seeded(text.to_string());
+                self.begin_edit_seeded(text.to_string(), false);
             } else {
                 // Input may arrive in a burst before the runtime mounts
                 // and focuses the editor. Retain it in the shared buffer;

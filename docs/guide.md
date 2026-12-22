@@ -7384,7 +7384,7 @@ When the editor saves, it reads the text again as a typed value. A clean integer
 
 `jump_navigation(f)` lets `Accel` with an arrow key, or `Accel+End`, jump to a data edge or to the last used cell. `f` gets the active cell and a `SheetJump` and returns the target. Without it, `Accel+End` does nothing, and `Accel` with an arrow key moves one cell, as the arrow key alone does.
 
-`copy_selection_to_clipboard()` copies the bounding block of the selection as tab-separated text. Each cell copies the text that it shows. `paste_at(addr)` reads tab-separated text from the clipboard and writes each value as `CellValue::Text`. `paste_policy(..)` decides for each cell: accept, reject, or replace with other content. *Building custom widgets* describes paste policies.
+`copy_selection_to_clipboard()` copies the bounding block of the selection as tab-separated text. Each cell copies the text that it shows. A whole row, a whole column or the whole sheet copies its occupied cells. `paste_at(addr)` reads tab-separated text from the clipboard and writes each value as `CellValue::Text`. It does not write a cell that `cell_enabled(f)` disables. `paste_policy(..)` decides for each cell: accept, reject, or replace with other content. *Building custom widgets* describes paste policies.
 
 `with_fill_handle(true)` adds a fill grip at the corner of the selection, and `fill_content(..)` decides what each target cell gets. `formula_bar_buffer_signal()` reads the raw text of the active cell, and `commit_formula_bar(text)` writes it. These two methods connect a text field for the formula bar to the sheet.
 

@@ -18,6 +18,9 @@ pub(super) struct DocEditSession {
     // A disposable projection used only if a deleted table no longer resolves.
     // Surviving text is always addressed by identity, never by this old index.
     last_story_block: Cell<usize>,
+    /// Where the last Up/Down/Page move landed and the document x it aimed at,
+    /// so a run of them keeps its column through shorter lines.
+    vertical_goal: Cell<Option<(Placed<DocCaret>, f32)>>,
 }
 
 impl DocEditSession {
@@ -33,6 +36,7 @@ impl DocEditSession {
                 grid_table: None,
             }),
             last_story_block: Cell::new(0),
+            vertical_goal: Cell::new(None),
         })
     }
 
@@ -356,8 +360,27 @@ impl DocEditSession {
         (anchor.pos != focus.pos)
             .then_some((anchor.pos.0.min(focus.pos.0), anchor.pos.0.max(focus.pos.0)))
     }
+    /// The document x a vertical move aims at: the previous one's while the
+    /// caret still stands where it landed, else `x`, the caret's own.
+    pub(super) fn vertical_aim(&self, x: f32) -> f32 {
+        let caret = self.body_caret();
+        self.vertical_goal
+            .get()
+            .filter(|(landed, _)| *landed == caret)
+            .map_or(x, |(_, goal)| goal)
+    }
+    /// Land a vertical move and keep its aim for the next one.
+    pub(super) fn set_body_caret_aiming(&self, caret: Placed<DocCaret>, x: f32) {
+        self.set_body_caret(caret);
+        self.vertical_goal.set(Some((self.body_caret(), x)));
+    }
+    /// A move along the line picks a new column.
+    pub(super) fn drop_vertical_goal(&self) {
+        self.vertical_goal.set(None);
+    }
     pub(super) fn set_body_caret(&self, caret: Placed<DocCaret>) {
         self.last_story_block.set(caret.at.block);
+        self.vertical_goal.set(None);
         self.change(|m, s| {
             s.edit.selection.caret = if s.edit.selection.anchor.is_some() {
                 Self::body_endpoint(m, caret)

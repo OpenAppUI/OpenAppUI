@@ -1920,8 +1920,9 @@ impl<M: StyledTextModel + 'static> crate::editor::probe::EditorProbeTarget for R
             pos,
             openapp_text::Affinity::Downstream,
             false,
+            None,
         )
-        .0
+        .pos
     }
 }
 

@@ -80,6 +80,9 @@ fn prepared_result(
         };
         let compiled = regex::RegexBuilder::new(&pattern)
             .case_insensitive(!opts.case_sensitive)
+            // `^` and `$` match at every line, as in other find bars.
+            .multi_line(true)
+            .crlf(true)
             .build()
             .map(std::rc::Rc::new)
             .map_err(|error| query_error(&pattern, error));
