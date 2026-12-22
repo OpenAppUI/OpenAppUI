@@ -32,7 +32,6 @@
 //! reactive node — the prod subtree-swap queue is dead on the real mount path,
 //! so a reactive-node calendar would freeze on its initial arm.
 
-#[cfg(any(test, feature = "__test-support"))]
 use std::cell::Cell;
 use std::rc::Rc;
 
