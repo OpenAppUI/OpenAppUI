@@ -296,9 +296,12 @@ fn unix_seconds(t: SystemTime) -> i64 {
 }
 
 /// Howard Hinnant's `days_from_civil`: days from 1970-01-01 to the civil date
-/// `(y, m, d)`. Linear in an out-of-range `m` / `d` (the normalizing
-/// constructors rely on it).
+/// `(y, m, d)`. An out-of-range `m` / `d` carries by whole months / days (the
+/// normalizing constructors rely on it).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    // The month-length formula below holds for the twelve months of one year.
+    let y = y + (m - 1).div_euclid(12);
+    let m = (m - 1).rem_euclid(12) + 1;
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -320,4 +323,28 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // SEAM-TEST-TAXONOMY: cell=CIVIL × L8; kind=mechanism-witness; mechanism=every month number carries by whole months: month n of a year is the first of the month n - 1 months after January
+    #[test]
+    fn every_month_number_carries_by_whole_months() {
+        for year in [-1, 0, 1900, 2000, 2026, 2027] {
+            for month in 0..=u8::MAX {
+                let ahead = i32::from(month) - 1;
+                assert_eq!(
+                    CalendarDate::from_ymd(year, month, 1),
+                    CalendarDate {
+                        year: year + ahead.div_euclid(12),
+                        month: (ahead.rem_euclid(12) + 1) as u8,
+                        day: 1,
+                    },
+                    "{year}-{month}"
+                );
+            }
+        }
+    }
 }
