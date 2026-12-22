@@ -29,6 +29,8 @@ mod seam_win_com_apartment;
 mod seam_win_hwnd_from_raw_handle;
 // LNX-PRESENT (lplat-22, ldev-05): real Linux softbuffer display witness.
 #[cfg(target_os = "linux")]
+mod seam_linux_focus_restores_minimized;
+#[cfg(target_os = "linux")]
 mod seam_linux_presented_pixels;
 #[cfg(target_os = "linux")]
 mod seam_linux_raw_handle_accessors;

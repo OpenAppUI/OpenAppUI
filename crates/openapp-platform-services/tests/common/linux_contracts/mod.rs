@@ -76,6 +76,10 @@ pub const CASES: &[Case] = &[
         tray::scroll_and_properties,
     ),
     (
+        "linux_contracts::tray_names_the_application_and_updates_its_title",
+        tray::identity_and_title,
+    ),
+    (
         "linux_contracts::tray_invalid_icon_preserves_installed_state",
         tray::invalid_icon,
     ),

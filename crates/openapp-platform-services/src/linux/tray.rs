@@ -39,6 +39,19 @@ fn click(method: &str) -> Option<TrayClick> {
     Some(TrayClick::new(button, TrayClickKind::Single))
 }
 
+/// The application's own identity and its readable name: the app id and its last
+/// part, or the executable's name for an application without an id.
+fn application() -> (String, String) {
+    if let Some(id) = crate::app_identity::current() {
+        let name = id.rsplit('.').next().unwrap_or(&id).to_owned();
+        return (id.to_string(), name);
+    }
+    let name = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.file_stem()?.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    (name.clone(), name)
+}
 fn failure(error: impl std::fmt::Display) -> PlatformError {
     log::warn!("Linux tray: {error}");
     PlatformError::Unsupported {
@@ -91,7 +104,7 @@ impl StatusNotifierItem {
         // `TrayConfig::title`, or the crate's default item title.
         let data = self.data.lock().unwrap_or_else(|p| p.into_inner());
         if data.title.is_empty() {
-            "OpenApp".to_owned()
+            application().1
         } else {
             data.title.clone()
         }
@@ -155,7 +168,8 @@ impl StatusNotifierItem {
         (
             data.icon_name.clone(),
             data.pixmaps.clone(),
-            "OpenApp".into(),
+            // Empty: the host heads the tooltip with `Title`.
+            data.title.clone(),
             data.tooltip.clone(),
         )
     }
@@ -249,13 +263,16 @@ impl NativeTray {
     }
     pub(crate) fn set_title(&self, title: Option<String>) {
         self.data.lock().unwrap_or_else(|p| p.into_inner()).title = title.unwrap_or_default();
-        if let Err(error) =
-            self.connection
-                .emit_signal(None::<&str>, ITEM_PATH, ITEM_IFACE, "NewTitle", &())
-        {
-            log::warn!("Linux tray title: {error}");
+        // The tooltip is headed by the title.
+        for signal in ["NewTitle", "NewToolTip"] {
+            if let Err(error) =
+                self.connection
+                    .emit_signal(None::<&str>, ITEM_PATH, ITEM_IFACE, signal, &())
+            {
+                log::warn!("Linux tray title: {error}");
+            }
         }
-        invalidate_properties(&self.connection, &["Title"]);
+        invalidate_properties(&self.connection, &["Title", "ToolTip"]);
     }
     pub(crate) fn set_tooltip(&self, tooltip: Option<String>) {
         self.data.lock().unwrap_or_else(|p| p.into_inner()).tooltip = tooltip.unwrap_or_default();
@@ -386,11 +403,14 @@ impl TrayService for LinuxTrayService {
         let (icon_name, pixmaps) = icon_data(config.icon.as_ref())?;
         let connection =
             bus::dedicated_session().ok_or_else(|| failure("export connection unavailable"))?;
-        let name = format!(
-            "org.kde.StatusNotifierItem-{}-{}",
-            std::process::id(),
-            NEXT_ID.fetch_add(1, Ordering::Relaxed)
-        );
+        let number = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let name = format!("org.kde.StatusNotifierItem-{}-{number}", std::process::id(),);
+        // The panel remembers per id whether the user hides this icon, so the id
+        // is the same in every run; further icons of one run are numbered.
+        let id = match number {
+            1 => application().0,
+            _ => format!("{}-{number}", application().0),
+        };
         connection.request_name(name.as_str()).map_err(failure)?;
         let data = Arc::new(Mutex::new(ItemData {
             icon_name,
@@ -442,7 +462,7 @@ impl TrayService for LinuxTrayService {
             .at(
                 ITEM_PATH,
                 StatusNotifierItem {
-                    id: name.clone(),
+                    id,
                     data: data.clone(),
                     events: events.clone(),
                 },
@@ -510,6 +530,7 @@ impl TrayService for LinuxTrayService {
             .ok_or_else(|| failure("foreign tray handle"))?;
         tray.set_icon(config.icon.as_ref())?;
         tray.set_tooltip(config.tooltip);
+        tray.set_title(config.title);
         tray.set_menu(config.menu.as_ref());
         handle.follow_menu(config.menu.as_ref());
         Ok(())

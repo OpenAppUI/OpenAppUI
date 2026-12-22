@@ -90,6 +90,10 @@ pub(crate) async fn show(dialog: FileDialog, save: bool) -> Option<PathBuf> {
         builder = builder.set_file_name(name);
     }
     for (name, extensions) in crate::dialog::rfd_filter_specs(&dialog) {
+        let extensions: Vec<_> = extensions
+            .iter()
+            .map(|extension| crate::dialog::any_case_extension(extension))
+            .collect();
         builder = builder.add_filter(&name, &extensions);
     }
     let future: std::pin::Pin<

@@ -158,7 +158,8 @@ fn with_scheme(entry: &str, scheme: &str) -> Result<String, PlatformError> {
 }
 
 /// Linux URL service: the xdg-open / portal backend behind
-/// [`crate::PlatformUrlService`] on Linux hosts. Outbound opens go through the desktop portal;
+/// [`crate::PlatformUrlService`] on Linux hosts. Outbound opens go through the desktop portal,
+/// except a local file outside a sandbox, which goes to the desktop launcher;
 /// inbound links arrive through `openapp_platform::launch_routes` and reach the
 /// app's one inbound door, `WidgetApp::deep_links`.
 #[derive(Default)]
@@ -173,33 +174,72 @@ impl LinuxUrlService {
     }
 }
 
+fn portal_answers(connection: &zbus::blocking::Connection) -> bool {
+    connection
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "NameHasOwner",
+            &("org.freedesktop.portal.Desktop",),
+        )
+        .ok()
+        .and_then(|m| m.body().deserialize().ok())
+        .unwrap_or(false)
+}
+
+fn call_open_portal<B>(
+    connection: &zbus::blocking::Connection,
+    method: &str,
+    body: &B,
+) -> Result<(), PlatformError>
+where
+    B: zbus::export::serde::ser::Serialize + zbus::zvariant::DynamicType,
+{
+    connection
+        .call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.OpenURI"),
+            method,
+            body,
+        )
+        .map(|_| ())
+        .map_err(|e| error("url_open_portal", e))
+}
+
+fn open_file_through_portal(
+    connection: &zbus::blocking::Connection,
+    url: &Url,
+) -> Result<(), PlatformError> {
+    let path = url
+        .to_file_path()
+        .map_err(|()| error("url_open_portal", "not a local file"))?;
+    let file = std::fs::File::open(path).map_err(|e| error("url_open_portal", e))?;
+    let options = std::collections::HashMap::<String, zbus::zvariant::Value<'_>>::new();
+    call_open_portal(
+        connection,
+        "OpenFile",
+        &("", zbus::zvariant::Fd::from(&file), options),
+    )
+}
+
 impl crate::service_sealed::Sealed for LinuxUrlService {}
 impl UrlService for LinuxUrlService {
     fn open(&self, url: &Url) -> Result<(), PlatformError> {
-        if let Some(connection) = bus::session() {
-            let owner: bool = connection
-                .call_method(
-                    Some("org.freedesktop.DBus"),
-                    "/org/freedesktop/DBus",
-                    Some("org.freedesktop.DBus"),
-                    "NameHasOwner",
-                    &("org.freedesktop.portal.Desktop",),
-                )
-                .ok()
-                .and_then(|m| m.body().deserialize().ok())
-                .unwrap_or(false);
-            if owner {
-                let options = std::collections::HashMap::<String, zbus::zvariant::Value<'_>>::new();
-                connection
-                    .call_method(
-                        Some("org.freedesktop.portal.Desktop"),
-                        "/org/freedesktop/portal/desktop",
-                        Some("org.freedesktop.portal.OpenURI"),
-                        "OpenURI",
-                        &("", url.as_str(), options),
-                    )
-                    .map_err(|e| error("url_open_portal", e))?;
-                return Ok(());
+        // The portal's OpenURI refuses `file:` URIs. A local file goes to the
+        // desktop launcher, or from inside a sandbox to the portal's OpenFile,
+        // which takes the open file itself.
+        let local = url.scheme() == "file";
+        if !local || bus::is_sandboxed() {
+            if let Some(connection) = bus::session().filter(portal_answers) {
+                return if local {
+                    open_file_through_portal(&connection, url)
+                } else {
+                    let options =
+                        std::collections::HashMap::<String, zbus::zvariant::Value<'_>>::new();
+                    call_open_portal(&connection, "OpenURI", &("", url.as_str(), options))
+                };
             }
         }
         if bus::is_sandboxed() {

@@ -8,7 +8,7 @@ use openapp_platform_services::{
 use openapp_signals::{ReadSignal, SignalScope};
 use openapp_widget::{ProgressDelivery, ScopedTask, TaskScopeExt};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
@@ -115,6 +115,10 @@ impl DocumentRecords {
     }
 }
 type DiskBaseline = Rc<RefCell<Option<(PathBuf, Arc<[u8]>)>>>;
+/// A recovery write in progress: `None` without one, else whether the user asked
+/// to save meanwhile. The save then follows the write, in the same operation.
+type SaveAfterRecovery = Rc<Cell<Option<bool>>>;
+type SaveDialog = Rc<RefCell<crate::FileDialog>>;
 type Admission = Rc<RefCell<Option<Rc<dyn Fn(&Path) -> Result<(), DocumentError>>>>>;
 /// Orders a document's recovery-file writes against its final deletion on the
 /// blocking pool, where the work outlives the document's handles. A write
@@ -142,7 +146,8 @@ struct Owner<M: DocumentModel> {
     admit: Admission,
     disk: DiskBaseline,
     recovery_gate: Arc<RecoveryGate>,
-    save_dialog: RefCell<crate::FileDialog>,
+    save_dialog: SaveDialog,
+    save_after_recovery: SaveAfterRecovery,
 }
 impl<M: DocumentModel> Drop for Owner<M> {
     fn drop(&mut self) {
@@ -193,6 +198,10 @@ impl<M: DocumentModel> Document<M> {
         let worker_admit = admit.clone();
         let disk: DiskBaseline = Rc::new(RefCell::new(None));
         let worker_disk = disk.clone();
+        let save_dialog = SaveDialog::default();
+        let worker_dialog = save_dialog.clone();
+        let save_after_recovery = SaveAfterRecovery::default();
+        let worker_save = save_after_recovery.clone();
         let recovery_gate = Arc::new(RecoveryGate::default());
         let worker_gate = recovery_gate.clone();
         let scope = SignalScope::new();
@@ -210,13 +219,16 @@ impl<M: DocumentModel> Document<M> {
                 let admit = worker_admit.clone();
                 let disk = worker_disk.clone();
                 let gate = worker_gate.clone();
+                let dialog = worker_dialog.clone();
+                let save_after = worker_save.clone();
                 async move {
                     let mut guard = Interrupted {
                         session: session.clone(),
                         armed: true,
                     };
                     let result = execute(
-                        operation, &session, &codec, storage, records, admit, disk, gate,
+                        operation, &session, &codec, storage, records, admit, disk, gate, dialog,
+                        save_after,
                     )
                     .await;
                     if let Err(error) = &result {
@@ -239,7 +251,8 @@ impl<M: DocumentModel> Document<M> {
             admit,
             disk,
             recovery_gate,
-            save_dialog: RefCell::new(crate::FileDialog::new()),
+            save_dialog,
+            save_after_recovery,
         }))
     }
     /// Decode a new document without changing any existing session. A caller
@@ -340,9 +353,21 @@ impl<M: DocumentModel> Document<M> {
         Ok(())
     }
     /// Save current content. An untitled document has no destination yet, so
-    /// this opens Save As with the picker of [`Self::set_save_dialog`].
+    /// this opens Save As with the picker of [`Self::set_save_dialog`]. While a
+    /// recovery snapshot is being written, which the user did not ask for and
+    /// cannot see, the save is accepted and follows that write.
     pub fn save(&self) -> Result<(), DocumentError> {
-        match self.state_signal().peek().location {
+        let state = self.state_signal().peek();
+        let after_recovery =
+            state.phase == DocumentPhase::Recovering && self.0.save_after_recovery.get().is_some();
+        match state.location {
+            location if after_recovery => {
+                if let Some(location) = location {
+                    self.admit(&location)?;
+                }
+                self.0.save_after_recovery.set(Some(true));
+                Ok(())
+            }
             None => self.save_as(self.save_dialog()),
             Some(location) => {
                 self.admit(&location)?;
@@ -406,17 +431,25 @@ impl<M: DocumentModel> Document<M> {
     /// Write a recovery snapshot without cleaning the document. Refused with
     /// [`DocumentError::Retired`] after [`Self::close`].
     pub fn write_recovery(&self) -> Result<(), DocumentError> {
+        self.recover_with(DocumentSession::begin_recovery)
+    }
+    fn recover_with(
+        &self,
+        begin: fn(&DocumentSession<M>) -> Result<M::Snapshot, DocumentError>,
+    ) -> Result<(), DocumentError> {
         if self.0.records.is_none() {
             return Err(DocumentError::Failed("recovery is not configured".into()));
         }
         if self.0.recovery_gate.closed.load(Ordering::SeqCst) {
             return Err(DocumentError::Retired);
         }
-        let snapshot = self.0.session.begin_recovery()?;
+        let snapshot = begin(&self.0.session)?;
+        self.0.save_after_recovery.set(Some(false));
         self.submit(Operation::Recover(snapshot))
     }
     /// Periodic dirty recovery. The returned existing timer handle controls
-    /// lifetime; no new timer/runtime subsystem is introduced.
+    /// lifetime; no new timer/runtime subsystem is introduced. A failed save stays
+    /// in [`Self::state_signal`] while recovery goes on in the background.
     pub fn auto_recovery(&self, period: std::time::Duration) -> crate::IntervalHandle {
         let weak = Rc::downgrade(&self.0);
         self.0.scope.run(|| {
@@ -424,7 +457,7 @@ impl<M: DocumentModel> Document<M> {
                 if let Some(owner) = weak.upgrade() {
                     let doc = Document(owner);
                     if doc.is_dirty() && doc.state_signal().peek().phase == DocumentPhase::Idle {
-                        let _ = doc.write_recovery();
+                        let _ = doc.recover_with(DocumentSession::begin_background_recovery);
                     }
                 }
             })
@@ -443,6 +476,7 @@ impl<M: DocumentModel> Document<M> {
     /// waiting.
     pub fn discard_recovery(&self) -> Result<(), DocumentError> {
         let _ = self.0.session.begin_recovery()?;
+        self.0.save_after_recovery.set(None);
         self.submit(Operation::DiscardRecovery)
     }
     /// End this document's recovery: delete its recovery file and write no
@@ -488,7 +522,10 @@ impl<M: DocumentModel> Document<M> {
                 crate::MaybeSignal::computed(|| word("document-action-save", "Save")),
             )
             .enabled_when(crate::derived(move || {
-                enabled_doc.state_signal().get().phase == DocumentPhase::Idle
+                matches!(
+                    enabled_doc.state_signal().get().phase,
+                    DocumentPhase::Idle | DocumentPhase::Recovering
+                )
             })),
             move || {
                 let _ = doc.save();
@@ -565,6 +602,22 @@ async fn write(
     })
     .await
 }
+/// Ask for a destination and capture the save to it; `None` when the user cancels.
+async fn choose<M: DocumentModel>(
+    picker: crate::FileDialog,
+    session: &DocumentSession<M>,
+    admit: &Admission,
+) -> Result<Option<DocumentSave<M>>, DocumentError> {
+    let path = picker.save_file_async().await;
+    session.finish_choose()?;
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    if let Some(admit) = admit.borrow().as_ref() {
+        admit(&path)?;
+    }
+    session.begin_save(Some(path)).map(Some)
+}
 #[allow(clippy::too_many_arguments)]
 async fn execute<M: DocumentModel>(
     operation: Operation<M>,
@@ -575,23 +628,20 @@ async fn execute<M: DocumentModel>(
     admit: Admission,
     disk: DiskBaseline,
     gate: Arc<RecoveryGate>,
+    save_dialog: SaveDialog,
+    save_after_recovery: SaveAfterRecovery,
 ) -> Result<(), DocumentError> {
     let (request, overwrite) = match operation {
-        Operation::Choose(picker) => {
-            let path = picker.save_file_async().await;
-            session.finish_choose()?;
-            let Some(path) = path else {
-                return Ok(());
-            };
-            if let Some(admit) = admit.borrow().as_ref() {
-                admit(&path)?;
-            }
-            (session.begin_save(Some(path))?, false)
-        }
+        Operation::Choose(picker) => match choose(picker, session, &admit).await? {
+            Some(request) => (request, false),
+            None => return Ok(()),
+        },
         Operation::Save(request, overwrite) => (request, overwrite),
         Operation::Recover(snapshot) => {
             let result = async {
+                let storage = storage.clone();
                 let records = records
+                    .clone()
                     .ok_or_else(|| DocumentError::Failed("recovery is not configured".into()))?;
                 let payload = (codec.encode)(&snapshot)?;
                 let bytes = DocumentRecovery::new(
@@ -611,7 +661,19 @@ async fn execute<M: DocumentModel>(
             }
             .await;
             session.finish_recovery(result.clone());
-            return result;
+            if save_after_recovery.take() != Some(true) {
+                return result;
+            }
+            if session.state_signal().peek().location.is_some() {
+                (session.begin_save(None)?, false)
+            } else {
+                session.begin_choose()?;
+                let picker = save_dialog.borrow().clone();
+                match choose(picker, session, &admit).await? {
+                    Some(request) => (request, false),
+                    None => return Ok(()),
+                }
+            }
         }
         Operation::DiscardRecovery => {
             let result = if let Some(records) = records {

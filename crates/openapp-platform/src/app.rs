@@ -2652,7 +2652,8 @@ impl<A: App> OpenAppHandler<A> {
     /// op aimed at a window closed in the same burst finds no `owned_windows`
     /// entry and is skipped.
     ///
-    /// `Minimize` → `set_minimized(true)`; `ToggleZoom` →
+    /// `Foreground` restores and focuses the window, or the oldest one left when
+    /// it has closed; `Minimize` → `set_minimized(true)`; `ToggleZoom` →
     /// `set_maximized(!is_maximized())`; `Resize` asks the OS for that logical
     /// client size (a zero width or height is ignored) and, when the OS
     /// answers with a size, resizes the surface and delivers the matching
@@ -2661,10 +2662,21 @@ impl<A: App> OpenAppHandler<A> {
     fn drain_pending_window_ops(&mut self) {
         let pending: Vec<(WindowId, WindowOp)> = crate::window::take_pending_window_ops();
         for (id, op) in pending {
+            let id = match op {
+                WindowOp::Foreground if !self.owned_windows.contains_key(&id) => {
+                    let open = self.owned_windows.keys().copied();
+                    match open.min_by_key(|open| open.raw()) {
+                        Some(oldest) => oldest,
+                        None => continue,
+                    }
+                }
+                _ => id,
+            };
             let Some(window) = self.owned_windows.get(&id) else {
                 continue;
             };
             match op {
+                WindowOp::Foreground => crate::window::bring_to_foreground(&window.inner),
                 WindowOp::Minimize => window.inner.set_minimized(true),
                 WindowOp::Resize { width, height } => {
                     if width > 0 && height > 0 {

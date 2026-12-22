@@ -74,3 +74,5 @@ mod spec_bundled_catalog_tables_agree;
 // Everyday keyboard and pointer use: untouched values survive, entries are not
 // lost, app writes show, and extreme positions and numbers do not stop the app.
 mod behav_everyday_widget_input;
+// A background recovery snapshot neither hides a failed save nor refuses a new one.
+mod behav_document_save_beside_recovery;

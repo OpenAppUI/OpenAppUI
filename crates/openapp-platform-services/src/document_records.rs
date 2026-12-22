@@ -211,7 +211,7 @@ impl DocumentRecoveryStore {
             .map(|e| e.map(|e| e.path()))
             .collect::<Result<Vec<_>, _>>()
             .map_err(io)?;
-        paths.retain(|p| p.extension().is_some_and(|e| e == "recovery"));
+        paths.retain(|p| is_recovery_file(p));
         paths.sort();
         if paths.len() > 256 {
             return Err(too_large(
@@ -245,9 +245,7 @@ impl DocumentRecoveryStore {
     /// [`DocumentRecoveryEntry::path`] is; the file system's own refusal
     /// otherwise.
     pub fn discard_file(&self, path: &Path) -> Result<(), DocumentIoError> {
-        if path.parent() != Some(self.root.as_path())
-            || path.extension().is_none_or(|e| e != "recovery")
-        {
+        if path.parent() != Some(self.root.as_path()) || !is_recovery_file(path) {
             return Err(DocumentIoError::new(
                 DocumentIoErrorKind::DestinationRefused,
                 "not a recovery file of this store",
@@ -255,6 +253,10 @@ impl DocumentRecoveryStore {
         }
         remove(path)
     }
+}
+/// Whether `path` has the name [`DocumentRecoveryStore::path`] gives.
+pub(crate) fn is_recovery_file(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "recovery")
 }
 /// A native file is bounded before it is read; the decoder bounds the bytes
 /// of any other storage.

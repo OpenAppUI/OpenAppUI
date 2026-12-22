@@ -14,7 +14,9 @@
 //!   comes back `Ok(Response)` with the real status. ureq defaults this to `true`.
 //! - `max_redirects(n)` + `max_redirects_will_error(false)` — a redirect we
 //!   choose not to follow (cap reached) is a completed exchange, returned as the
-//!   last 3xx `Ok`, not `Err(TooManyRedirects)`.
+//!   last 3xx `Ok`, not `Err(TooManyRedirects)`. So is a 307 / 308 answer to a
+//!   POST, PUT, PATCH or DELETE, which ureq never follows (see
+//!   [`UreqClient::send`]).
 //! - `timeout_global(..)` — the whole-transfer deadline (see
 //!   `Request::timeout`); a stalling peer aborts near the deadline. A
 //!   deadline the caller set applies on both paths; unset, the buffered path
@@ -34,7 +36,7 @@
 use std::io::{ErrorKind, Read};
 use std::ops::ControlFlow;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ureq::http;
 
@@ -101,6 +103,22 @@ fn is_https(url: &str) -> bool {
     url::Url::parse(url)
         .map(|u| u.scheme() == "https")
         .unwrap_or(false)
+}
+
+/// `url` as it goes on the wire. Dispatch accepts whatever `url::Url` parses,
+/// which includes an address with a space, quotes or non-ASCII characters;
+/// `http::Uri` refuses most of those and would send the rest unescaped.
+/// Serializing the parsed URL percent-encodes them and gives an international
+/// host its ASCII name. An unparseable URL is passed on for ureq to refuse.
+fn wire_url(url: &str) -> String {
+    url::Url::parse(url).map_or_else(|_| url.to_string(), String::from)
+}
+
+/// Whether ureq repeats a request of this method when it follows a redirect.
+/// For the others it fails the whole call on a 307 / 308, and turns the request
+/// into a GET on a 301 / 302 / 303.
+fn ureq_repeats(method: Method) -> bool {
+    matches!(method, Method::Get | Method::Head)
 }
 
 /// The redirect-follow limit the transport will actually honor for `request` —
@@ -292,7 +310,15 @@ impl UreqClient {
     /// SEC-3 https-only guard, the UA, status-as-error — is identical across the
     /// two, so a streamed request carrying an `x-api-key` still refuses every
     /// redirect exactly as the buffered path does.
-    fn build_config(request: &Request, streaming: bool) -> ureq::config::Config {
+    ///
+    /// `max_redirects` is this call's share of `effective_redirect_limit`, and
+    /// `spent` what an earlier hop already used of the whole-transfer deadline.
+    fn build_config(
+        request: &Request,
+        streaming: bool,
+        max_redirects: u32,
+        spent: Duration,
+    ) -> ureq::config::Config {
         let builder = ureq::config::Config::builder()
             .tls_config(
                 ureq::tls::TlsConfig::builder()
@@ -305,7 +331,7 @@ impl UreqClient {
             // SEC-8: `effective_redirect_limit` forces the cap to 0 when the
             // request carries any caller header, so a custom credential header is
             // never replayed to a redirect target (see the helper's doc).
-            .max_redirects(effective_redirect_limit(request))
+            .max_redirects(max_redirects)
             // …rather than Err(TooManyRedirects).
             .max_redirects_will_error(false)
             .user_agent(request.user_agent_str())
@@ -323,7 +349,7 @@ impl UreqClient {
             // the worker for the process lifetime — documented on
             // `fetch_streaming` / `Request::timeout_recv_body`.
             builder
-                .timeout_global(request.timeout_value())
+                .timeout_global(request.timeout_value().map(|t| t.saturating_sub(spent)))
                 .timeout_connect(Some(
                     request
                         .timeout_connect_value()
@@ -347,7 +373,8 @@ impl UreqClient {
             // path via `map_ureq_error`, recv-body mid-drain via
             // `read_error_to_net_error`), so it classifies as `NetError::Timeout`
             // just like the whole-transfer deadline.
-            let mut builder = builder.timeout_global(Some(request.buffered_timeout()));
+            let mut builder =
+                builder.timeout_global(Some(request.buffered_timeout().saturating_sub(spent)));
             if let Some(connect) = request.timeout_connect_value() {
                 builder = builder.timeout_connect(Some(connect));
             }
@@ -399,7 +426,7 @@ impl UreqClient {
         })?;
         let mut builder = http::Request::builder()
             .method(http_method(request.method()))
-            .uri(request.url());
+            .uri(wire_url(request.url()));
         for (name, value) in request.headers() {
             builder = builder.header(name, value);
         }
@@ -408,6 +435,58 @@ impl UreqClient {
             .map_err(|e| NetError::InvalidRequest {
                 message: e.to_string(),
             })
+    }
+
+    /// Send `request`, following redirects, and return once the final response's
+    /// headers are in.
+    ///
+    /// A 307 or 308 asks for the same request, body included, at another
+    /// address. ureq does not resend a body: it fails the call, and the answer
+    /// with its `Location` is lost. So a method ureq would not repeat goes out
+    /// with no redirects allowed. Its 307 / 308 then comes back as the completed
+    /// exchange it is, and a 301 / 302 / 303 continues as a GET, on what is left
+    /// of the redirect limit and of the deadline.
+    fn send(request: &Request, streaming: bool) -> Result<http::Response<ureq::Body>, NetError> {
+        let started = Instant::now();
+        let limit = effective_redirect_limit(request);
+        let first_limit = if ureq_repeats(request.method()) {
+            limit
+        } else {
+            0
+        };
+        let run = |http_req, max_redirects, spent: Duration| {
+            let cfg = Self::build_config(request, streaming, max_redirects, spent);
+            Self::build_agent(request, cfg)
+                .run(http_req)
+                .map_err(|e| map_ureq_error(e, request.url()))
+        };
+        let resp = run(
+            Self::build_http_request(request)?,
+            first_limit,
+            Duration::ZERO,
+        )?;
+        if first_limit == limit || !matches!(resp.status().as_u16(), 301..=303) {
+            return Ok(resp);
+        }
+        let Some(target) = Self::redirect_target(request, &resp) else {
+            return Ok(resp);
+        };
+        drop(resp);
+        let mut next = Self::build_http_request(request)?.map(|_| Vec::new());
+        *next.method_mut() = http::Method::GET;
+        *next.uri_mut() = target;
+        run(next, limit - 1, started.elapsed())
+    }
+
+    /// The address a redirect answer points to, or `None` when it names no usable
+    /// one, which leaves the answer itself as the result.
+    fn redirect_target<B>(request: &Request, resp: &http::Response<B>) -> Option<http::Uri> {
+        let location = resp.headers().get(http::header::LOCATION)?;
+        let base = url::Url::parse(request.url()).ok()?;
+        let target = base.join(location.to_str().ok()?).ok()?;
+        matches!(target.scheme(), "http" | "https")
+            .then(|| target.as_str().parse().ok())
+            .flatten()
     }
 
     /// Transfer the response headers — LOSSY-RECOVER, never drop.
@@ -441,13 +520,7 @@ impl UreqClient {
         request: &Request,
         cancel: Option<&openapp_async::CancelFlag>,
     ) -> Result<Response, NetError> {
-        let cfg = Self::build_config(request, false);
-        let agent = Self::build_agent(request, cfg);
-        let http_req = Self::build_http_request(request)?;
-
-        let resp = agent
-            .run(http_req)
-            .map_err(|e| map_ureq_error(e, request.url()))?;
+        let resp = Self::send(request, false)?;
 
         let status = resp.status().as_u16();
         let headers = Self::extract_headers(&resp);
@@ -487,13 +560,7 @@ impl UreqClient {
         cancel: Option<&openapp_async::CancelFlag>,
         sink: &mut dyn FnMut(&[u8]) -> ControlFlow<()>,
     ) -> Result<StreamOutcome, NetError> {
-        let cfg = Self::build_config(request, true);
-        let agent = Self::build_agent(request, cfg);
-        let http_req = Self::build_http_request(request)?;
-
-        let resp = agent
-            .run(http_req)
-            .map_err(|e| map_ureq_error(e, request.url()))?;
+        let resp = Self::send(request, true)?;
 
         let status = resp.status().as_u16();
         let headers = Self::extract_headers(&resp);

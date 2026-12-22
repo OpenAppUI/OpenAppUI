@@ -151,6 +151,12 @@ where
             openapp_platform::launch_routes::push_deep_link(link);
         }
         drain.deliver(paths);
+        // The launch opened no window of its own, so the running app comes
+        // forward: with no URL or document in the argv, that is all the user sees.
+        openapp_platform::request_window_op(
+            openapp_platform::focused_window().unwrap_or(openapp_platform::WindowId::MAIN),
+            openapp_platform::WindowOp::Foreground,
+        );
     })
 }
 
@@ -1199,7 +1205,7 @@ impl WidgetApp {
     ///   dropped, so its destructors run and `main` returns normally. The
     ///   running instance receives the argv's URLs on [`Self::deep_links`] and
     ///   its document paths on [`Self::opened_documents`], the same events a
-    ///   native open uses.
+    ///   native open uses, and comes to the foreground.
     /// - **A later launch whose argv cannot be handed over** (no forwarding on
     ///   this host, or the running instance did not answer): it reports the
     ///   error on stderr and runs on as a separate instance, rather than exit

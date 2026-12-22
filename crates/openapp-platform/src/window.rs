@@ -980,18 +980,11 @@ impl WindowHandle {
         crate::wake_event_loop();
     }
 
-    /// Bring the window to the foreground.
+    /// Bring the window to the foreground. A minimized window is restored first.
     pub fn focus(&self) {
         if let Some(rt) = self.runtime.upgrade() {
             if let Some(w) = rt.borrow().windows.get(&self.id) {
-                #[cfg(target_os = "linux")]
-                if self.wayland_surface().is_some() {
-                    w.request_user_attention(Some(winit::window::UserAttentionType::Informational));
-                }
-                #[cfg(windows)]
-                crate::windows::focus::focus_window(w);
-                #[cfg(not(windows))]
-                w.focus_window();
+                bring_to_foreground(w);
             }
         }
     }
@@ -1976,6 +1969,28 @@ pub(crate) fn request_user_window_close(id: WindowId) {
     crate::wake_event_loop();
 }
 
+/// Restore `window` when it is minimized, then ask for the keyboard focus. No
+/// backend focuses a window that is still minimized.
+pub(crate) fn bring_to_foreground(window: &winit::window::Window) {
+    if window.is_minimized() == Some(true) {
+        window.set_minimized(false);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use winit::raw_window_handle::HasWindowHandle as _;
+        let wayland = window.window_handle().ok().is_some_and(|handle| {
+            crate::linux::window_handle::wayland_surface_from_raw_handle(handle.as_raw()).is_some()
+        });
+        if wayland {
+            window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        }
+    }
+    #[cfg(windows)]
+    crate::windows::focus::focus_window(window);
+    #[cfg(not(windows))]
+    window.focus_window();
+}
+
 /// A window-state operation a menu role or an app requests programmatically.
 /// Drained by the platform loop at the end
 /// of the event burst, after the close drain; a stale id is skipped.
@@ -1993,6 +2008,10 @@ pub enum WindowOp {
     Minimize,
     /// Toggle maximised ("zoom") — the `Zoom` menu role.
     ToggleZoom,
+    /// Bring the window to the foreground, restoring it when it is minimized —
+    /// what a later launch of a single-instance app asks for. When the window
+    /// has closed, the oldest window still open comes forward instead.
+    Foreground,
 }
 
 thread_local! {

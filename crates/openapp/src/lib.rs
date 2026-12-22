@@ -1857,7 +1857,8 @@ pub use openapp_platform_services::PlatformPowerService;
 /// - **Windows** — `ShellExecuteW` opens the URL.
 /// - **Linux** — the desktop portal's `OpenURI` when a portal answers,
 ///   otherwise `xdg-open` (a sandboxed app without a portal gets
-///   `Unsupported`).
+///   `Unsupported`). A `file:` URL goes to `xdg-open`, or from inside a
+///   sandbox to the portal's `OpenFile`.
 ///
 /// # No request surface
 ///

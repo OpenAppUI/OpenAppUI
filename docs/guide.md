@@ -844,7 +844,7 @@ When `run_app` starts, before any window opens, the app asks for the lock of its
 - If a later start cannot send its arguments, it writes a line to stderr and runs as a separate instance. The line starts with `[openapp] single instance:`.
 - If the app has no app id when `run_app` starts, it writes a line to stderr and runs without the lock.
 
-After a later start sends its arguments, its `run_app` returns `Ok(())` without a window. The app value drops before `run_app` returns, so its destructors run and `main` completes normally. The first instance receives the URLs on `deep_links()` and the files on `opened_documents()`.
+After a later start sends its arguments, its `run_app` returns `Ok(())` without a window. The app value drops before `run_app` returns, so its destructors run and `main` completes normally. The first instance receives the URLs on `deep_links()` and the files on `opened_documents()`, and its window comes to the foreground.
 
 The transport differs by platform. All three accept connections from the same user only:
 

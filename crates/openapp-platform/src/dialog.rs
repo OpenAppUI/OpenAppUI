@@ -177,6 +177,43 @@ pub fn rfd_filter_specs(dialog: &FileDialog) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// `extension` as the desktop portal needs it. The portal matches `*.jpg`
+/// against the exact letters, so a camera's `IMG_0001.JPG` would be missing
+/// from the dialog; `[jJ][pP][gG]` matches either case, as the other systems'
+/// dialogs do. An extension that already is a pattern stays as it is.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn any_case_extension(extension: &str) -> String {
+    if extension.contains(['*', '?', '[']) {
+        return extension.to_owned();
+    }
+    let mut pattern = String::new();
+    for letter in extension.chars() {
+        let (lower, upper) = (letter.to_ascii_lowercase(), letter.to_ascii_uppercase());
+        if lower == upper {
+            pattern.push(letter);
+        } else {
+            pattern.extend(['[', lower, upper, ']']);
+        }
+    }
+    pattern
+}
+
+#[cfg(test)]
+mod any_case_tests {
+    use super::any_case_extension;
+
+    #[test]
+    fn an_extension_matches_in_either_case_on_linux() {
+        assert_eq!(any_case_extension("jpg"), "[jJ][pP][gG]");
+        assert_eq!(any_case_extension("PNG"), "[pP][nN][gG]");
+        assert_eq!(any_case_extension("mp3"), "[mM][pP]3");
+        assert_eq!(any_case_extension("tar.gz"), "[tT][aA][rR].[gG][zZ]");
+        assert_eq!(any_case_extension("*"), "*");
+        assert_eq!(any_case_extension("[ch]"), "[ch]");
+        assert_eq!(any_case_extension(""), "");
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // Internal trait + backend dispatch
 // ─────────────────────────────────────────────────────────────────────────

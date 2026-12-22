@@ -138,7 +138,10 @@ pub(crate) fn read_with_sharing_retry(path: &Path) -> io::Result<Vec<u8>> {
 }
 
 /// Document-strength replacement, using the same exclusively owned temporary.
-/// Preserve an existing file's permissions; syncing after rename has a distinct
+/// Preserve an existing file's permissions; a new file gets the user's default
+/// ones (0666 filtered by umask on Unix), like any file they create, except a
+/// recovery file: it holds content the user did not choose to save anywhere, so
+/// only they can read it. Syncing after rename has a distinct
 /// outcome because the original destination can no longer be promised intact.
 pub(crate) fn replace_document(
     path: &Path,
@@ -146,7 +149,11 @@ pub(crate) fn replace_document(
 ) -> io::Result<crate::DocumentWriteOutcome> {
     let options = ReplaceOptions {
         #[cfg(unix)]
-        mode: 0o600,
+        mode: if crate::document_records::is_recovery_file(path) {
+            0o600
+        } else {
+            0o666
+        },
         sync_file: true,
     };
     let mut temporary = OwnedTemp::create(path, &options)?;
@@ -196,6 +203,28 @@ mod tests {
         assert!(replace(&destination, b"new", ReplaceOptions::FILE_SYSTEM).is_err());
         assert_eq!(std::fs::read(destination.join("sentinel")).unwrap(), b"old");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_document_gets_the_default_permissions_and_a_recovery_file_stays_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |name: &str| {
+            let metadata = std::fs::metadata(dir.path().join(name)).unwrap();
+            metadata.permissions().mode() & 0o777
+        };
+        std::fs::write(dir.path().join("plain.txt"), b"by any other program").unwrap();
+        replace_document(&dir.path().join("new.txt"), b"first save").unwrap();
+        assert_eq!(mode("new.txt"), mode("plain.txt"));
+
+        let shared = std::fs::Permissions::from_mode(0o640);
+        std::fs::set_permissions(dir.path().join("new.txt"), shared).unwrap();
+        replace_document(&dir.path().join("new.txt"), b"second save").unwrap();
+        assert_eq!(mode("new.txt"), 0o640, "an existing file keeps its own");
+
+        replace_document(&dir.path().join("draft.recovery"), b"unsaved").unwrap();
+        assert_eq!(mode("draft.recovery"), 0o600);
     }
 
     #[cfg(unix)]

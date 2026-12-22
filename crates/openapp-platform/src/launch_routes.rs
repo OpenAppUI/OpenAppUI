@@ -66,6 +66,8 @@ thread_local! {
 /// scheme with the OS at install time as often as at run time, so the launch
 /// arguments are the only record the app gets, and the app filters by scheme.
 /// A `file:` URL, an absolute path and an existing relative path are documents.
+/// An existing file whose name reads as a URL (`Meeting: notes.txt`) is a
+/// document too, unless the argument has a URL's `://`.
 /// Flags are ignored before `--`.
 pub fn scan_launch_args(
     args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
@@ -86,6 +88,13 @@ fn absolute_arg(platform: openapp_geo::Platform, arg: &std::ffi::OsStr) -> bool 
     } else {
         bytes.starts_with(b"/")
     }
+}
+/// Whether `arg` names a link. A file name may contain a colon, which makes a
+/// name such as `Meeting: notes.txt` parse as a URL of the scheme `meeting`: an
+/// existing file wins over that reading.
+fn link_arg(arg: &str, path: &std::path::Path) -> Option<Url> {
+    let url = Url::parse(arg).ok()?;
+    (arg.contains("://") || url.scheme() == "file" || !path.exists()).then_some(url)
 }
 fn windows_path_arg(platform: openapp_geo::Platform, arg: &std::ffi::OsStr) -> bool {
     platform == openapp_geo::Platform::Windows
@@ -127,7 +136,7 @@ pub fn scan_launch_args_for_platform(
             continue;
         }
         if let Some(text) = arg.to_str() {
-            if let Ok(url) = Url::parse(text) {
+            if let Some(url) = link_arg(text, &path) {
                 if url.scheme() == "file" {
                     if let Ok(path) = url.to_file_path() {
                         docs.push(path);
@@ -171,7 +180,7 @@ pub fn normalize_launch_args(
         }
         let path = std::path::Path::new(arg.as_str());
         if !absolute_arg(platform, path.as_os_str())
-            && (windows_path_arg(platform, path.as_os_str()) || Url::parse(arg).is_err())
+            && (windows_path_arg(platform, path.as_os_str()) || link_arg(arg, path).is_none())
             && path.exists()
         {
             let absolute = if platform == openapp_geo::Platform::Windows {
@@ -291,6 +300,30 @@ mod tests {
         ]);
         assert!(links.is_empty());
         assert_eq!(docs, [second, flag]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_file_with_a_colon_in_its_name_is_a_document() {
+        // Runs in the crate's own folder, so the file is created and removed there.
+        struct Removed(PathBuf);
+        impl Drop for Removed {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let name = format!("Meeting{}: notes.txt", std::process::id());
+        let file = Removed(std::env::current_dir().unwrap().join(&name));
+        std::fs::write(&file.0, "agenda").unwrap();
+
+        let (links, docs) = scan_launch_args(["app", name.as_str(), "mailto:a@example.com"]);
+        assert_eq!(docs, std::slice::from_ref(&file.0));
+        assert_eq!(links, [Url::parse("mailto:a@example.com").unwrap()]);
+
+        let argv = ["app".to_owned(), name, "myapp://open/1".to_owned()];
+        let sent = normalize_launch_args(openapp_geo::Platform::current(), &argv).unwrap();
+        assert_eq!(sent[1], file.0.to_str().unwrap());
+        assert_eq!(sent[2], "myapp://open/1");
     }
 
     #[test]

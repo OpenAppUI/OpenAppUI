@@ -69,7 +69,8 @@ impl<T: Send + 'static, E: Send + 'static> ScopedResource<T, E> {
     }
     /// Start an owner-bounded periodic refresh. Each tick keeps the previous
     /// successful value visible, as [`Self::refresh_keep_prior`] does:
-    /// `Ready(v)` becomes `Reloading(v)` until the new result lands. The
+    /// `Ready(v)` becomes `Reloading(v)` until the new result lands. A tick that
+    /// comes while a load is still running lets it finish. The
     /// returned timer also permits early stop; disposing the resource owner
     /// disarms it.
     pub fn auto_refresh(&self, period: Option<std::time::Duration>) -> crate::IntervalHandle
