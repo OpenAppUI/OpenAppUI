@@ -102,7 +102,7 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
     );
     let session = Property::new(
         "schedule-event",
-        crate::bundled_i18n::message("schedule-edit-event"),
+        crate::bundled_i18n::live_message("schedule-edit-event"),
         seed,
         move || read_draft(&read),
         move |expected, next| {
@@ -136,7 +136,7 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
     let draft = session.draft_cell();
     let title =
         crate::text_field_bound(draft.project(|d| d.event.title.clone(), |d, v| d.event.title = v))
-            .accessibility_label(crate::bundled_i18n::message("schedule-event-title"));
+            .accessibility_label(crate::bundled_i18n::live_message("schedule-event-title"));
     let preparation = title.handle().preparation();
     let start_date = crate::date_picker(draft.project(
         |d| Some(d.start.date),
@@ -146,10 +146,10 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
             }
         },
     ))
-    .accessibility_label(crate::bundled_i18n::message("schedule-start-date"));
+    .accessibility_label(crate::bundled_i18n::live_message("schedule-start-date"));
     let start_time = crate::time_picker(draft.project(|d| d.start.time, |d, v| d.start.time = v))
         .seconds(true)
-        .accessibility_label(crate::bundled_i18n::message("schedule-start-time"));
+        .accessibility_label(crate::bundled_i18n::live_message("schedule-start-time"));
     let end_date = crate::date_picker(draft.project(
         |d| Some(d.end.date),
         |d, v| {
@@ -158,23 +158,23 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
             }
         },
     ))
-    .accessibility_label(crate::bundled_i18n::message("schedule-end-date"));
+    .accessibility_label(crate::bundled_i18n::live_message("schedule-end-date"));
     let end_time = crate::time_picker(draft.project(|d| d.end.time, |d, v| d.end.time = v))
         .seconds(true)
-        .accessibility_label(crate::bundled_i18n::message("schedule-end-time"));
+        .accessibility_label(crate::bundled_i18n::live_message("schedule-end-time"));
     let choices = || {
         vec![
             (
                 ScheduleFold::RequireChoice,
-                MaybeSignal::value(crate::bundled_i18n::message("schedule-require-choice")),
+                crate::bundled_i18n::live_message("schedule-require-choice"),
             ),
             (
                 ScheduleFold::Earlier,
-                MaybeSignal::value(crate::bundled_i18n::message("schedule-earlier")),
+                crate::bundled_i18n::live_message("schedule-earlier"),
             ),
             (
                 ScheduleFold::Later,
-                MaybeSignal::value(crate::bundled_i18n::message("schedule-later")),
+                crate::bundled_i18n::live_message("schedule-later"),
             ),
         ]
     };
@@ -226,11 +226,11 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
         .gap(8.)
         .child(title.build())
         .child(crate::checkbox(
-            crate::bundled_i18n::message("schedule-all-day"),
+            crate::bundled_i18n::live_message("schedule-all-day"),
             draft.project(|d| d.all_day, |d, v| d.all_day = v),
         ))
         .child(form_field(
-            crate::bundled_i18n::message("schedule-start"),
+            crate::bundled_i18n::live_message("schedule-start"),
             None,
             Signal::new(String::new()).read_only(),
             crate::toolbar().child(start_date).child(start_time),
@@ -238,11 +238,11 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
         .child(
             crate::dropdown(draft.project(|d| d.start_fold, |d, v| d.start_fold = v))
                 .options(choices())
-                .accessibility_label(crate::bundled_i18n::message("schedule-start-fold")),
+                .accessibility_label(crate::bundled_i18n::live_message("schedule-start-fold")),
         )
         .child(text(fold_text(true)).max_lines(3))
         .child(form_field(
-            crate::bundled_i18n::message("schedule-end"),
+            crate::bundled_i18n::live_message("schedule-end"),
             None,
             Signal::new(String::new()).read_only(),
             crate::toolbar().child(end_date).child(end_time),
@@ -250,7 +250,7 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
         .child(
             crate::dropdown(draft.project(|d| d.end_fold, |d, v| d.end_fold = v))
                 .options(choices())
-                .accessibility_label(crate::bundled_i18n::message("schedule-end-fold")),
+                .accessibility_label(crate::bundled_i18n::live_message("schedule-end-fold")),
         )
         .child(text(fold_text(false)).max_lines(3));
     let editor = session
@@ -271,7 +271,7 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
                 })
             }
         }));
-    let delete = crate::button(crate::bundled_i18n::message("schedule-delete"))
+    let delete = crate::button(crate::bundled_i18n::live_message("schedule-delete"))
         .variant(ButtonVariant::Destructive);
     delete.clicked().listen({
         let weak = weak.clone();
@@ -292,7 +292,7 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
         }
     });
     crate::disclosure_group(
-        crate::bundled_i18n::message("schedule-edit-event"),
+        crate::bundled_i18n::live_message("schedule-edit-event"),
         handle.st().editor_open.clone(),
     )
     .body(
@@ -308,10 +308,11 @@ pub(super) fn build(handle: &SchedulerViewHandle) -> impl Widget {
 }
 fn command(
     handle: SchedulerViewHandle,
-    key: &str,
+    key: &'static str,
     action: impl Fn(&SchedulerViewHandle) -> Result<(), PropertyError> + 'static,
 ) -> crate::Button {
-    let button = crate::button(crate::bundled_i18n::message(key)).variant(ButtonVariant::Toolbar);
+    let button =
+        crate::button(crate::bundled_i18n::live_message(key)).variant(ButtonVariant::Toolbar);
     button.clicked().listen(move |_| {
         if let Err(e) = action(&handle) {
             handle.st().edit.property.report_error(e)
@@ -358,28 +359,28 @@ pub(super) fn controls(handle: &SchedulerViewHandle) -> impl Widget {
             }
         },
     ))
-    .accessibility_label(crate::bundled_i18n::message("schedule-date"));
+    .accessibility_label(crate::bundled_i18n::live_message("schedule-date"));
     let mode = crate::dropdown(handle.st().mode.clone())
         .options(vec![
             (
                 ScheduleMode::Agenda,
-                MaybeSignal::value(crate::bundled_i18n::message("schedule-agenda")),
+                crate::bundled_i18n::live_message("schedule-agenda"),
             ),
             (
                 ScheduleMode::Day,
-                MaybeSignal::value(crate::bundled_i18n::message("schedule-day")),
+                crate::bundled_i18n::live_message("schedule-day"),
             ),
             (
                 ScheduleMode::Week,
-                MaybeSignal::value(crate::bundled_i18n::message("schedule-week")),
+                crate::bundled_i18n::live_message("schedule-week"),
             ),
         ])
-        .accessibility_label(crate::bundled_i18n::message("schedule-mode"));
+        .accessibility_label(crate::bundled_i18n::live_message("schedule-mode"));
     let read = handle.clone();
     let write = handle.clone();
     let zone = Property::new(
         "schedule-zone",
-        crate::bundled_i18n::message("schedule-zone"),
+        crate::bundled_i18n::live_message("schedule-zone"),
         handle.st().zone.peek().name().to_owned(),
         move || PropertyValueState::Value(read.st().zone.get().name().to_owned()),
         move |_, zone: String| {
@@ -407,7 +408,7 @@ pub(super) fn controls(handle: &SchedulerViewHandle) -> impl Widget {
         .child(increase)
         .child(decrease);
     let zone_view = crate::disclosure_group(
-        crate::bundled_i18n::message("schedule-zone"),
+        crate::bundled_i18n::live_message("schedule-zone"),
         Signal::new(false),
     )
     .body(zone.text());

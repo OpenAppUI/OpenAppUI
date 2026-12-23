@@ -1,14 +1,18 @@
 //! Standard controls and a single canonical scene camera.
-use super::setup::tr;
 use super::*;
+use crate::bundled_i18n::live_message;
 use crate::{Accessible, Column};
 use openapp_geo::space::{Local, Rect};
 use openapp_model::{ListModel, VecModel};
 use openapp_signals::{EffectHandle, MaybeSignal};
 use openapp_widget::{Renderable, Sizable, Styled, Widget};
 
-fn command(handle: Preview, key: &str, action: impl Fn(&Preview) + 'static) -> crate::Button {
-    let button = crate::button(tr(key)).variant(crate::ButtonVariant::Toolbar);
+fn command(
+    handle: Preview,
+    key: &'static str,
+    action: impl Fn(&Preview) + 'static,
+) -> crate::Button {
+    let button = crate::button(live_message(key)).variant(crate::ButtonVariant::Toolbar);
     button.clicked().listen(move |_| action(&handle));
     button
 }
@@ -46,7 +50,7 @@ pub(super) fn build(handle: Preview) -> (Column, EffectHandle) {
     .fill();
     let keys = crate::container()
         .background(openapp_style::ColorRole::Background)
-        .accessibility_label(crate::bundled_i18n::tr!("preview-page-canvas").into_owned())
+        .accessibility_label(crate::bundled_i18n::live_tr!("preview-page-canvas"))
         .keys(crate::KeyClaim::Only(vec![
             openapp_platform::Key::PageUp,
             openapp_platform::Key::PageDown,
@@ -100,8 +104,8 @@ pub(super) fn build(handle: Preview) -> (Column, EffectHandle) {
         .min(1)
         .step(1)
         .scroll_to_step(false)
-        .placeholder(crate::bundled_i18n::tr!("preview-page-hint").into_owned())
-        .accessibility_label(crate::bundled_i18n::tr!("preview-go-page").into_owned())
+        .placeholder(crate::bundled_i18n::live_tr!("preview-page-hint"))
+        .accessibility_label(crate::bundled_i18n::live_tr!("preview-go-page"))
         .width(120.);
     let nav = handle.clone();
     goto.submitted().listen(move |v| {
@@ -224,12 +228,12 @@ pub(super) fn build(handle: Preview) -> (Column, EffectHandle) {
     .fill()
     .width(180.)
     .min_height(0.)
-    .accessibility_label(crate::bundled_i18n::tr!("preview-thumbnails").into_owned());
+    .accessibility_label(crate::bundled_i18n::live_tr!("preview-thumbnails"));
     let mut sidebar = crate::column().gap(8.).width(310.);
     if handle.state.document.borrow().is_some() {
         sidebar = sidebar.child(
             crate::disclosure_group(
-                crate::bundled_i18n::tr!("preview-page-setup").into_owned(),
+                crate::bundled_i18n::live_tr!("preview-page-setup"),
                 Signal::new(false),
             )
             .body(setup::build(handle.clone())),
@@ -238,10 +242,10 @@ pub(super) fn build(handle: Preview) -> (Column, EffectHandle) {
     let source = handle.clone();
     sidebar = sidebar.child(
         crate::disclosure_group(
-            crate::bundled_i18n::tr!("preview-document-text").into_owned(),
+            crate::bundled_i18n::live_tr!("preview-document-text"),
             Signal::new(false),
         )
-        .accessibility_label(crate::bundled_i18n::tr!("preview-source-text").into_owned())
+        .accessibility_label(crate::bundled_i18n::live_tr!("preview-source-text"))
         .body(
             crate::text(MaybeSignal::computed(move || {
                 source

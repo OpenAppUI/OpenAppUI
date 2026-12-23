@@ -487,18 +487,18 @@ impl<T: Clone + PartialEq + Send + 'static> Property<T> {
         effect(move || {
             state.sync_if_clean();
         });
-        let apply = button(crate::bundled_i18n::tr!("property-apply").into_owned());
+        let apply = button(crate::bundled_i18n::live_tr!("property-apply"));
         let session = self.clone();
         apply.clicked().listen(move |_| {
             // `apply` shows its own refusal beside the editor and focuses it.
             let _ = session.apply();
         });
-        let cancel = button(crate::bundled_i18n::tr!("property-cancel").into_owned());
+        let cancel = button(crate::bundled_i18n::live_tr!("property-cancel"));
         let session = self.clone();
         cancel.clicked().listen(move |_| session.cancel());
         let mut actions = row().child(apply).child(cancel);
         if self.state.default.borrow().is_some() {
-            let reset = button(crate::bundled_i18n::tr!("property-reset").into_owned());
+            let reset = button(crate::bundled_i18n::live_tr!("property-reset"));
             let session = self.clone();
             reset.clicked().listen(move |_| {
                 let _ = session
@@ -666,7 +666,7 @@ impl PropertyInspector {
         };
         column()
             .child(crate::labeled(
-                crate::bundled_i18n::tr!("property-search").into_owned(),
+                crate::bundled_i18n::live_tr!("property-search"),
                 crate::text_field_bound(self.search).build(),
             ))
             .child(crate::keyed_form(visible, Clone::clone, move |id| {

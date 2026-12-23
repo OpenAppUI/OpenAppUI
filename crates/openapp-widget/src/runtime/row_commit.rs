@@ -226,6 +226,20 @@ impl RowCommit<'_> {
         self.host
     }
 
+    /// The host's row a drag in flight came from: the drag's source or an
+    /// ancestor of it.
+    pub(crate) fn dragged_row(&self) -> Option<WidgetId> {
+        let arena = self.rt.arena.borrow();
+        let mut row = self.rt.drag_source_id()?;
+        loop {
+            let parent = arena.parent_of(row)?;
+            if parent == self.host {
+                return Some(row);
+            }
+            row = parent;
+        }
+    }
+
     /// Mint one row under the host. Returns the row's scope (the host owns
     /// it: dropping it retires the row's effects) and id, or `None` when the
     /// host is no longer live.

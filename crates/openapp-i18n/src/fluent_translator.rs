@@ -331,8 +331,8 @@ impl FluentTranslator {
 
     /// The ordered per-key fallback chain (I18N.md:68) for the active locale.
     ///
-    /// `requested → language-only(requested) → remaining supported locales (the
-    /// app-default hop lives here) → en-US`. Deduplicated by [`LanguageIdentifier`]
+    /// `requested → language-only(requested) → the other catalogs of its language →
+    /// remaining supported locales (the app-default hop lives here) → en-US`. Deduplicated by [`LanguageIdentifier`]
     /// so each hop is consulted at most once. The active/requested locale is the
     /// HEAD of `supported` (the first locale passed to the constructor — the witness
     /// install paths set the active locale via install order).
@@ -362,8 +362,16 @@ impl FluentTranslator {
             // (`fr-CA` → `fr`): the language subtag with no script/region.
             let lang_only = LanguageIdentifier::from_str(requested.language())
                 .unwrap_or_else(|_| req_id.clone());
-            push(req_id, &mut chain);
+            push(req_id.clone(), &mut chain);
             push(lang_only, &mut chain);
+            // The other catalogs of the requested language, in order: a reader of
+            // `en-GB` gets a word it lacks from `en-US`, not from `de`.
+            for locale in self.supported.iter() {
+                let id = to_langid(locale);
+                if crate::catalog_locales::same_group(&id, &req_id) {
+                    push(id, &mut chain);
+                }
+            }
         }
         // Hop 3 — the remaining supported locales in order (the app-default hop is
         // the next supported locale after the requested one). Iterate ALL supported
@@ -537,7 +545,8 @@ impl Translator for FluentTranslator {
     /// Resolve `key` against the active locale's ordered bundles, interpolating
     /// `args`, per the I18N.md:68 fallback chain.
     ///
-    /// Walks the chain `requested → language-only → app-default → en-US`; for each
+    /// Walks the chain `requested → language-only → the other catalogs of its
+    /// language → app-default → en-US`; for each
     /// hop, walks that hop's priority-ordered bundle list (app root first) and
     /// returns the FIRST bundle whose message + value pattern resolves. Numeric args
     /// cross as [`FluentValue::Number`] so `OPENAPP_PLURAL` picks the right

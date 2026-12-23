@@ -188,6 +188,24 @@ macro_rules! tr {
 
 pub(crate) use tr;
 
+/// A built-in word that a live language switch reaches: the label doors read it
+/// where they paint and publish it. `tr!(..).into_owned()` at build time keeps
+/// the language the widget was built in.
+macro_rules! live_tr {
+    ($($tt:tt)*) => {
+        ::openapp_signals::MaybeSignal::computed(move || {
+            $crate::bundled_i18n::tr!($($tt)*).into_owned()
+        })
+    };
+}
+
+pub(crate) use live_tr;
+
+/// `live_tr!` for a dynamic catalog key.
+pub(crate) fn live_message(key: &'static str) -> openapp_signals::MaybeSignal<String> {
+    openapp_signals::MaybeSignal::computed(move || message(key))
+}
+
 /// Dynamic catalog keys use the same guarded default as literal tr! sites.
 pub(crate) fn message(key: &str) -> String {
     install_bundled_widget_catalog_if_absent();

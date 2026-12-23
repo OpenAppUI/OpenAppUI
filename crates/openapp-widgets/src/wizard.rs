@@ -133,7 +133,8 @@ type Validators = Signal<Vec<MaybeSignal<bool>>>;
 ///
 /// The gate: read the ACTIVE page's validator; advance to `n + 1` ONLY when the
 /// active page is valid AND there is a next page (`n + 1 < page_count`, i.e.
-/// `n` is not the last index); otherwise stay at `n`. (The `active_valid`
+/// `n` is not the last index); otherwise stay at `n`. A step past the end is the
+/// last page, the one the wizard shows ([`page_on_screen`]). (The `active_valid`
 /// term is load-bearing: without it the target is `n + 1` even on an
 /// invalid page, and a blocked `Next` would advance.)
 fn resolve_advance(
@@ -143,13 +144,19 @@ fn resolve_advance(
 ) -> (usize, bool) {
     let step = step.into();
 
-    let n = step.peek();
+    let n = page_on_screen(step.peek(), page_count);
     let active_valid = page_is_valid(validators, n);
     let has_next = n + 1 < page_count;
     let target = if active_valid && has_next { n + 1 } else { n };
     // `should_finish` ⇔ a VALID click on the LAST page of a NON-empty flow.
     let should_finish = page_count > 0 && active_valid && !has_next;
     (target, should_finish)
+}
+
+/// The page a wizard of `page_count` pages shows at `step`: the step is the
+/// app's own signal, and one past the end shows the last page.
+fn page_on_screen(step: usize, page_count: usize) -> usize {
+    step.min(page_count.saturating_sub(1))
 }
 
 /// The single non-subscribing validator read (`peek`) — page `n`'s validity, or
@@ -164,13 +171,14 @@ fn page_is_valid(validators: &Validators, n: usize) -> bool {
 }
 
 /// The SINGLE step-decrement authority (Back is never validated — going back is
-/// always allowed; clamp at page 0). Called identically from BOTH the live
+/// always allowed; clamp at page 0): from the page on screen to the one before
+/// it. Called identically from BOTH the live
 /// `Back` button's `clicked()` subscriber AND the `Wizard::back` method (the test
 /// backdoor `__back_for_test`).
-fn do_back(step: impl Into<openapp_signals::SignalBinding<usize>>) {
+fn do_back(step: impl Into<openapp_signals::SignalBinding<usize>>, page_count: usize) {
     let step = step.into();
 
-    let n = step.peek();
+    let n = page_on_screen(step.peek(), page_count);
     if n > 0 {
         step.set(n - 1);
     }
@@ -335,12 +343,7 @@ impl Wizard {
     /// caller value). Reads `current_step.get()` (registers the LayoutAffecting
     /// edge when called from `structural_placement`).
     fn active_index(&self) -> usize {
-        let cur = self.current_step.get();
-        if self.pages.ids().is_empty() {
-            0
-        } else {
-            cur.min(self.pages.ids().len() - 1)
-        }
+        page_on_screen(self.current_step.get(), self.pages.ids().len())
     }
 
     /// The single validated-advance authority the live `Next`/`Finish`
@@ -388,7 +391,7 @@ impl Wizard {
     #[cfg(any(test, feature = "__test-support"))]
     fn back(&self) {
         // The SAME [`do_back`] the live `Back` button's `on_click` calls.
-        do_back(self.current_step.clone());
+        do_back(self.current_step.clone(), self.pages.ids().len());
     }
 
     /// The same validated-advance the Next button's `clicked()` subscriber runs (the
@@ -459,11 +462,12 @@ impl Wizard {
         // inline duplicate of the decrement.
         {
             let back_step = step.clone();
+            let back_validators = validators.clone();
             // w5-155: the catalog's word, live (the lookup tracks the strings
             // locale).
             let back = button(derived(|| tr!("wizard-back").into_owned()));
             chrome_subs.push(back.clicked().subscribe(move |_ev: &ClickEvent| {
-                do_back(back_step.clone());
+                do_back(back_step.clone(), back_validators.peek().len());
             }));
             out.push(Box::new(back));
         }
@@ -510,10 +514,9 @@ impl Wizard {
                 let valid_step = step.clone();
                 let valid_validators = validators.clone();
                 derived(move || {
-                    let n = valid_step.get();
-                    let valid = valid_validators
-                        .get()
-                        .get(n)
+                    let validators = valid_validators.get();
+                    let valid = validators
+                        .get(page_on_screen(valid_step.get(), validators.len()))
                         .map(|v| v.get())
                         .unwrap_or(true);
                     !valid

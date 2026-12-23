@@ -2545,7 +2545,16 @@ where
     ) -> Option<openapp_widget::StructuralPlacement> {
         let pitch = self.measured_row_pitch(cascade);
         self.band_pitch.set(pitch);
-        let band = self.band.get();
+        // The gate says WHEN to lay out again. The band itself is computed here:
+        // the gate's answer can predate this layout's row pitch, when the body
+        // height was known before the first layout (a kept `ScrollController`).
+        let _ = self.band.get();
+        let band = crate::row_window::band(
+            self.model.row_count(),
+            pitch,
+            self.scroll.offset_signal().peek().y,
+            self.scroll.viewport_size_signal().peek().height,
+        );
         let header = self.header_height(cascade);
         let keys = self.keys();
         let wanted: Vec<K> = band.filter_map(|row| keys.key_at(row)).collect();

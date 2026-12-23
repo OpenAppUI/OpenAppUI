@@ -504,7 +504,7 @@ impl KanbanBoard {
     ) -> Result<Self, PropertyError> {
         Self::from_property(Property::bound(
             "kanban-document",
-            crate::bundled_i18n::message("kanban-title"),
+            crate::bundled_i18n::live_message("kanban-title"),
             source,
         ))
     }
@@ -567,7 +567,7 @@ impl KanbanBoard {
         let body = column()
             .gap(openapp_style::SpacingStep::Sm)
             .fill()
-            .child(text(crate::bundled_i18n::message("kanban-title")));
+            .child(text(crate::bundled_i18n::live_message("kanban-title")));
         let tail: Vec<Box<dyn Widget>> = vec![
             crate::form_error_summary(state.edit.property.error_text()).into_boxed_widget(),
             text(state.status.clone())
@@ -852,7 +852,7 @@ impl Widget for KanbanSurface {
                 ),
                 Node::Empty(_) => Box::new(
                     crate::container()
-                        .body(text(crate::bundled_i18n::message("kanban-empty")))
+                        .body(text(crate::bundled_i18n::live_message("kanban-empty")))
                         .padding(12.),
                 ),
                 Node::Card(id) => build_card(&s, id),
@@ -1118,8 +1118,11 @@ fn build_card(state: &Rc<State>, id: KanbanCardId) -> Box<dyn Widget> {
         }
     });
     let mut menu = vec![
-        MenuItem::submenu_dynamic(crate::bundled_i18n::message("kanban-to-column"), items),
-        MenuItem::submenu_dynamic(crate::bundled_i18n::message("kanban-before"), before_items),
+        MenuItem::submenu_dynamic(crate::bundled_i18n::live_message("kanban-to-column"), items),
+        MenuItem::submenu_dynamic(
+            crate::bundled_i18n::live_message("kanban-before"),
+            before_items,
+        ),
     ];
     for (key, action) in [
         ("kanban-up", Relative::Up),
@@ -1149,7 +1152,7 @@ fn build_card(state: &Rc<State>, id: KanbanCardId) -> Box<dyn Widget> {
         });
         menu.push(
             MenuItem::item(
-                crate::bundled_i18n::message(key),
+                crate::bundled_i18n::live_message(key),
                 None,
                 "kanban.position",
                 sink,
@@ -1158,7 +1161,7 @@ fn build_card(state: &Rc<State>, id: KanbanCardId) -> Box<dyn Widget> {
         );
     }
     let moves = crate::menu_button(MenuDef::new(
-        crate::bundled_i18n::message("kanban-move"),
+        crate::bundled_i18n::live_message("kanban-move"),
         menu,
     ))
     .disabled({

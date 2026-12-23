@@ -319,7 +319,7 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
         let write = model.clone();
         let config = Property::new(
             "pivot-configuration",
-            crate::bundled_i18n::message("pivot-config"),
+            crate::bundled_i18n::live_message("pivot-config"),
             model.spec(),
             move || PropertyValueState::Value(read.spec()),
             move |expected, next| {
@@ -388,12 +388,12 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
             draft.project(|s| s.rows.clone(), |s, v| s.rows = v),
             Signal::new(definitions.clone()),
         )
-        .label(crate::bundled_i18n::message("pivot-rows"));
+        .label(crate::bundled_i18n::live_message("pivot-rows"));
         let columns = crate::multi_select(
             draft.project(|s| s.columns.clone(), |s, v| s.columns = v),
             Signal::new(definitions),
         )
-        .label(crate::bundled_i18n::message("pivot-columns"));
+        .label(crate::bundled_i18n::live_message("pivot-columns"));
         let measures = crate::multi_select(
             draft.project(|s| s.measures.iter().map(|m| m.id).collect::<Vec<_>>(), {
                 let weak = weak.clone();
@@ -420,7 +420,7 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
             }),
             state.measure_options.clone(),
         )
-        .label(crate::bundled_i18n::message("pivot-measures"));
+        .label(crate::bundled_i18n::live_message("pivot-measures"));
         let prepare = crate::EditorPreparation::all(vec![
             rows.handle().preparation(),
             columns.handle().preparation(),
@@ -431,7 +431,7 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
             Some(prepare),
         );
         let config = crate::disclosure_group(
-            crate::bundled_i18n::message("pivot-config"),
+            crate::bundled_i18n::live_message("pivot-config"),
             Signal::new(false),
         )
         .body(
@@ -442,21 +442,29 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
         )
         .animate(false)
         .flex_shrink(0.);
-        let schema =
-            openapp_signals::derived_with_eq(|a: &(Vec<PivotColumn>, f32, u64), b| a == b, {
+        let schema = openapp_signals::derived_with_eq(
+            |a: &(Vec<PivotColumn>, Vec<String>, f32, u64), b| a == b,
+            {
                 let model = state.model.clone();
                 let epoch = state.scroll_epoch.clone();
                 move || {
+                    // The header words are part of the schema: a table holds its
+                    // titles as text, so a new language builds it again.
+                    let columns = model.columns();
+                    let mut titles = vec![crate::bundled_i18n::message("pivot-group")];
+                    titles.extend(columns.iter().map(column_name));
                     (
-                        model.columns(),
+                        columns,
+                        titles,
                         crate::typography::content_scale().max(1.),
                         epoch.get(),
                     )
                 }
-            });
+            },
+        );
         let table = openapp_widget::dynamic(schema, (), {
             let weak = weak.clone();
-            move |(schema, scale, _), _| -> Box<dyn Widget> {
+            move |(schema, titles, scale, _), _| -> Box<dyn Widget> {
                 let Some(s) = weak.upgrade() else {
                     return Box::new(crate::spacer());
                 };
@@ -473,13 +481,13 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
                 }
                 let mut cols = vec![ColumnSpec::new(
                     PivotColumnKey::Group,
-                    crate::bundled_i18n::message("pivot-group"),
+                    titles[0].clone(),
                     ColumnWidth::Fixed(220. * scale),
                 )];
-                cols.extend(schema.iter().map(|c| {
+                cols.extend(schema.iter().zip(&titles[1..]).map(|(c, title)| {
                     ColumnSpec::new(
                         PivotColumnKey::Value(c.id),
-                        column_name(c),
+                        title.clone(),
                         ColumnWidth::Fixed(180. * scale),
                     )
                     .with_sortable(true)
@@ -491,18 +499,20 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
                     PivotColumnKey::Group,
                     move |_, column, row| {
                         let label = match column {
-                            PivotColumnKey::Group => row.map_or_else(String::new, |r| {
-                                if r.path.is_empty() {
-                                    crate::bundled_i18n::message("pivot-total")
-                                } else {
-                                    r.path.last().and_then(|(_, v)| v.as_ref()).map_or_else(
-                                        || crate::bundled_i18n::message("pivot-missing"),
-                                        ToString::to_string,
-                                    )
+                            PivotColumnKey::Group => match row.map(|r| r.path.last()) {
+                                None => MaybeSignal::value(String::new()),
+                                Some(None) => crate::bundled_i18n::live_message("pivot-total"),
+                                Some(Some((_, None))) => {
+                                    crate::bundled_i18n::live_message("pivot-missing")
                                 }
-                            }),
+                                Some(Some((_, Some(value)))) => {
+                                    MaybeSignal::value(ToString::to_string(value))
+                                }
+                            },
                             PivotColumnKey::Value(id) => {
-                                cell_label(row.and_then(|r| r.cell(id)), &locale)
+                                let cell = row.and_then(|r| r.cell(id)).cloned();
+                                let locale = locale.clone();
+                                MaybeSignal::computed(move || cell_label(cell.as_ref(), &locale))
                             }
                         };
                         text(label)
@@ -513,7 +523,7 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
                 .node_selection(s.selected.clone())
                 .sort(s.sort.clone())
                 .scroll(s.scroll.borrow().clone())
-                .accessibility_label(crate::bundled_i18n::message("pivot-title"))
+                .accessibility_label(crate::bundled_i18n::live_message("pivot-title"))
                 .fill();
                 s.table_states.attach(grid.focus_states());
                 s.table_id.attach(grid.focus_id_signal());
@@ -522,7 +532,7 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
         })
         .fill()
         .min_height(0.);
-        let drill = crate::button(crate::bundled_i18n::message("pivot-drill"));
+        let drill = crate::button(crate::bundled_i18n::live_message("pivot-drill"));
         drill.clicked().listen({
             let weak = weak.clone();
             move |_| {
@@ -552,7 +562,7 @@ impl<K: Clone + Eq + Hash + Send + 'static> PivotView<K> {
         let body = column()
             .fill()
             .gap(8.)
-            .accessibility_label(crate::bundled_i18n::message("pivot-title"))
+            .accessibility_label(crate::bundled_i18n::live_message("pivot-title"))
             .child(row().child(drill))
             .child(config)
             .child(table)

@@ -1222,6 +1222,9 @@ struct RowsInner<K: 'static> {
     #[allow(clippy::type_complexity)]
     natural_sources: RefCell<HashMap<K, (ReadSignal<f32>, ReadSignal<openapp_geo::Size>)>>,
     focus_sources: RefCell<HashMap<K, crate::MountBound<crate::PseudoBits>>>,
+    /// The mounted keys the host's last layout found no place for: their items
+    /// are gone ([`ItemRows::placements`]).
+    unplaced: RefCell<Vec<K>>,
 }
 
 impl<K: 'static> Clone for ItemRows<K> {
@@ -1266,6 +1269,7 @@ impl<K: Eq + std::hash::Hash + Clone + 'static> ItemRows<K> {
                 measure_natural: std::cell::Cell::new(false),
                 natural_sources: RefCell::new(HashMap::new()),
                 focus_sources: RefCell::new(HashMap::new()),
+                unplaced: RefCell::new(Vec::new()),
             }),
         }
     }
@@ -1384,7 +1388,9 @@ impl<K: Eq + std::hash::Hash + Clone + 'static> ItemRows<K> {
     /// Pass None only for live templates whose changing fields read their source
     /// reactively. Surviving keys then keep their mounted scope/editor identity
     /// across content publications. Snapshot templates pass Some(revision).
-    /// Leaving the mounted band always retires the row in either mode.
+    /// Leaving the mounted band retires the row in either mode, except the row a
+    /// drag in flight came from: retiring it would cancel the drag, so it stays
+    /// until the first commit after the drag, or until its item is gone.
     pub fn want(
         &self,
         band: Vec<K>,
@@ -1417,8 +1423,15 @@ impl<K: Eq + std::hash::Hash + Clone + 'static> ItemRows<K> {
         let inks: ReadSignal<ItemInks> = inner.inks.clone().into();
         let text_kind = inner.text_kind;
         let accepted = crate::runtime::request_row_commit(host, move |commit| {
+            let source = commit
+                .dragged_row()
+                .filter(|_| !stale)
+                .and_then(|row| rows.mounts.mounted().into_iter().find(|(_, id)| *id == row))
+                .map(|(key, _)| key)
+                .filter(|key| !band.contains(key) && !rows.unplaced.borrow().contains(key));
             let wanted: Vec<(K, RowBuilder)> = band
                 .into_iter()
+                .chain(source)
                 .map(|key| {
                     let (state, template, k) =
                         (Rc::clone(&state), Rc::clone(&template), key.clone());
@@ -1485,17 +1498,22 @@ impl<K: Eq + std::hash::Hash + Clone + 'static> ItemRows<K> {
         &self,
         rect_of: impl Fn(&K) -> Option<openapp_geo::space::Rect<openapp_geo::space::Visual>>,
     ) -> Vec<crate::StructuralChildPlacement> {
+        let mut unplaced = self.inner.unplaced.borrow_mut();
+        unplaced.clear();
         self.inner
             .mounts
             .mounted()
             .into_iter()
             .map(|(key, id)| match rect_of(&key) {
                 Some(rect) => crate::StructuralChildPlacement::visual(id, rect, false),
-                None => crate::StructuralChildPlacement::visual(
-                    id,
-                    openapp_geo::space::Rect::new(0.0, 0.0, 0.0, 0.0),
-                    true,
-                ),
+                None => {
+                    unplaced.push(key);
+                    crate::StructuralChildPlacement::visual(
+                        id,
+                        openapp_geo::space::Rect::new(0.0, 0.0, 0.0, 0.0),
+                        true,
+                    )
+                }
             })
             .collect()
     }

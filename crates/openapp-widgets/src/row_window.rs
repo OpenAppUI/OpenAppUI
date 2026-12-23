@@ -10,14 +10,15 @@ pub(crate) fn gate(
 ) -> ReadSignal<Range<usize>> {
     let (scroll, pitch) = (scroll.clone(), pitch.clone());
     openapp_signals::derived(move || {
-        let count = count();
-        let visible = openapp_layout::rows::FixedRows::new(pitch.get()).visible(
-            count,
-            scroll.offset_signal().get().y,
-            scroll.viewport_size_signal().get().height,
-        );
-        openapp_widget::ItemRows::<usize>::band(visible, count)
+        let (offset, viewport) = (scroll.offset_signal(), scroll.viewport_size_signal());
+        band(count(), pitch.get(), offset.get().y, viewport.get().height)
     })
+}
+/// The rows to mount of `count` rows `pitch` tall, scrolled by `offset` in a
+/// body `height` tall.
+pub(crate) fn band(count: usize, pitch: f32, offset: f32, height: f32) -> Range<usize> {
+    let visible = openapp_layout::rows::FixedRows::new(pitch).visible(count, offset, height);
+    openapp_widget::ItemRows::<usize>::band(visible, count)
 }
 pub(crate) fn content_revision<M: openapp_model::ModelChannels + ?Sized>(model: &M) -> u64 {
     let reactivity = model.reactivity();

@@ -24,8 +24,8 @@ pub fn scene_toolbar(handle: SceneViewHandle) -> crate::Toolbar {
         ("scene-rotate-right", 6),
         ("scene-reset-rotation", 7),
     ] {
-        let button =
-            crate::button(crate::canvas_editor::tr(key)).variant(crate::ButtonVariant::Toolbar);
+        let button = crate::button(crate::bundled_i18n::live_message(key))
+            .variant(crate::ButtonVariant::Toolbar);
         let h = handle.clone();
         button.clicked().listen(move |_| {
             let center = h.viewport_center();
@@ -73,8 +73,8 @@ pub fn scene_toolbar(handle: SceneViewHandle) -> crate::Toolbar {
         .step(10.)
         .precision(2)
         .scroll_to_step(false)
-        .placeholder(crate::bundled_i18n::tr!("scene-set-zoom").into_owned())
-        .accessibility_label(crate::bundled_i18n::tr!("scene-set-zoom").into_owned())
+        .placeholder(crate::bundled_i18n::live_tr!("scene-set-zoom"))
+        .accessibility_label(crate::bundled_i18n::live_tr!("scene-set-zoom"))
         .width(140.);
     number.submitted().listen(move |value| {
         if let Some(percent) = value {

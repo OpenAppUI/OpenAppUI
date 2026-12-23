@@ -92,7 +92,9 @@ use crate::bundled_i18n::tr;
 #[cfg(test)]
 use openapp_geo::{Point, Rect};
 use openapp_geo::{Size, WidgetId};
-use openapp_signals::{derived, Event, EventSubscription, ReadSignal, Signal};
+use openapp_signals::{
+    derived, guarded_root_effect, EffectHandle, Event, EventSubscription, ReadSignal, Signal,
+};
 
 use openapp_style::Styleable as _;
 use openapp_text::EditHistory;
@@ -932,6 +934,10 @@ pub struct FormDialog<F: FormFields> {
     /// included, for as long as this dialog lives (a torn-down dialog's error
     /// signal goes with it).
     _clear_error_on_cancel: EventSubscription,
+    /// Discards what is being typed in an editor when the dialog closes, on
+    /// every path: the close takes the focus, and an editor commits its draft
+    /// when it loses the focus. Apply has committed the drafts by then.
+    _discard_drafts_on_close: EffectHandle,
     /// The Apply body (validate → `applied` + opt-in reset + close, or the
     /// validation error), run by the Apply button, the default action and
     /// [`Self::try_apply`].
@@ -1068,6 +1074,7 @@ struct FieldResets {
     text: Vec<TextFieldHandle<EditHistory<openapp_text::GapBuffer>>>,
     number: Vec<(NumberBinding<f64>, Option<f64>)>,
     select: Vec<(SignalBinding<String>, String)>,
+    toggle: Vec<(SignalBinding<bool>, bool)>,
 }
 
 /// What [`FormDialog::form_actions`] hands `new`.
@@ -1248,6 +1255,7 @@ impl<F: FormFields> FormDialog<F> {
             &resets,
             &reset_on_apply,
         );
+        let preparations = resets.preparation;
         let text_field_reset_handles = resets.text;
 
         // w5-62 — the stock pair, RANKED: Apply is the Primary (the default
@@ -1263,6 +1271,17 @@ impl<F: FormFields> FormDialog<F> {
             cancelled
                 .get()
                 .subscribe(move |_: &()| last_error.set(None))
+        };
+        let discard_drafts_on_close = {
+            let visible = visible.clone();
+            let was_open = Cell::new(false);
+            guarded_root_effect(move || {
+                if was_open.replace(visible.get()) && !visible.peek() {
+                    for (_, preparation) in &preparations {
+                        preparation.cancel();
+                    }
+                }
+            })
         };
 
         // w5-62 — the action row is assembled when the dialog REGISTERS its
@@ -1301,6 +1320,7 @@ impl<F: FormFields> FormDialog<F> {
             _action_subs: action_subs,
             close_notice,
             _clear_error_on_cancel: clear_error_on_cancel,
+            _discard_drafts_on_close: discard_drafts_on_close,
             apply_action,
             cancel_action,
             pending_wrapper: Some(wrapper),
@@ -1348,6 +1368,7 @@ impl<F: FormFields> FormDialog<F> {
         // symmetrically with the Text fields' `.clear()`.
         let mut number_field_reset: Vec<(NumberBinding<f64>, Option<f64>)> = Vec::new();
         let mut select_field_reset: Vec<(SignalBinding<String>, String)> = Vec::new();
+        let mut toggle_field_reset: Vec<(SignalBinding<bool>, bool)> = Vec::new();
 
         for (index, field) in fields_snapshot.iter().enumerate() {
             match &field.kind {
@@ -1398,6 +1419,7 @@ impl<F: FormFields> FormDialog<F> {
                             &mut text_field_reset_handles,
                             &mut number_field_reset,
                             &mut select_field_reset,
+                            &mut toggle_field_reset,
                             &mut preparation,
                         );
                         mounts.push(mount.under(vec![wrapper_children, built_cells]));
@@ -1422,6 +1444,7 @@ impl<F: FormFields> FormDialog<F> {
                         &mut text_field_reset_handles,
                         &mut number_field_reset,
                         &mut select_field_reset,
+                        &mut toggle_field_reset,
                         &mut preparation,
                     );
                     wrapper_children += mount.children();
@@ -1437,6 +1460,7 @@ impl<F: FormFields> FormDialog<F> {
                 text: text_field_reset_handles,
                 number: number_field_reset,
                 select: select_field_reset,
+                toggle: toggle_field_reset,
                 preparation,
             },
         }
@@ -1474,13 +1498,14 @@ impl<F: FormFields> FormDialog<F> {
             let applied = Rc::clone(&applied);
             let last_error = last_error.clone();
             let visible = visible.clone();
-            // Every text-field handle and Number/Select reset pair, for the
+            // Every text-field handle and Number/Select/Toggle reset pair, for the
             // opt-in post-Apply reset (`reset_on_apply`).
             let reset = Rc::clone(reset_on_apply);
             let reset_handles: Vec<TextFieldHandle<EditHistory<openapp_text::GapBuffer>>> =
                 resets.text.to_vec();
             let number_reset: Vec<(NumberBinding<f64>, Option<f64>)> = resets.number.clone();
             let select_reset: Vec<(SignalBinding<String>, String)> = resets.select.clone();
+            let toggle_reset = resets.toggle.clone();
             let close_notice = close_notice.clone();
             let shape: Vec<FieldShape> = fields_snapshot.iter().map(FieldShape::of).collect();
             let preparations = resets.preparation.clone();
@@ -1505,7 +1530,7 @@ impl<F: FormFields> FormDialog<F> {
                         // "add item" form). The reset clears each TextField's
                         // model (the editor publishes the clear to the bound
                         // value) and re-seeds the
-                        // Number/Select signals to their construction values.
+                        // Number/Select/Toggle signals to their construction values.
                         if reset.get() {
                             for handle in &reset_handles {
                                 handle.clear();
@@ -1515,6 +1540,9 @@ impl<F: FormFields> FormDialog<F> {
                             }
                             for (signal, initial) in &select_reset {
                                 signal.set_if_changed(initial.clone());
+                            }
+                            for (value, initial) in &toggle_reset {
+                                value.set_if_changed(*initial);
                             }
                         }
                         // G23b — this close is the dialog's OWN Apply action: mark it
@@ -1538,11 +1566,7 @@ impl<F: FormFields> FormDialog<F> {
             let last_error = last_error.clone();
             let visible = visible.clone();
             let close_notice = close_notice.clone();
-            let preparations = resets.preparation.clone();
             Rc::new(move || {
-                for (_, preparation) in &preparations {
-                    preparation.cancel();
-                }
                 last_error.set(None);
                 cancelled.fire(());
                 // G23b — this close already fired `cancelled`: mark it so the
@@ -1691,8 +1715,8 @@ impl<F: FormFields> FormDialog<F> {
     ///
     /// Pass `true` for an "add item" form that should open blank next time:
     /// after [`Self::applied`] fires, each text and password field clears
-    /// (writing `""` into its bound signal) and each number and select field
-    /// returns to the value its signal held when the dialog was built.
+    /// (writing `""` into its bound signal) and each number, select and
+    /// toggle field returns to the value its signal held when the dialog was built.
     pub fn reset_on_apply(self, reset: bool) -> Self {
         self.reset_on_apply.set(reset);
         self
@@ -2200,7 +2224,7 @@ fn children_of(arena: &WidgetArena, id: WidgetId) -> Vec<WidgetId> {
 /// inside its own side-by-side cell.
 ///
 /// A `Number`/`Select` field pushes its `(signal, initial)` reset entry into
-/// the shared `number_field_reset` / `select_field_reset` vecs, so Apply
+/// the shared `number_field_reset` / `select_field_reset` / `toggle_field_reset` vecs, so Apply
 /// re-seeds a row field symmetrically with a top-level one. `col` MUST carry
 /// a simple field kind (`kind_is_row_eligible`); a `Section`/`Row` reaches
 /// the `debug_assert!(false)` arm and appends nothing.
@@ -2243,6 +2267,7 @@ fn push_field_children(
     text_field_reset_handles: &mut Vec<TextFieldHandle<EditHistory<openapp_text::GapBuffer>>>,
     number_field_reset: &mut Vec<(NumberBinding<f64>, Option<f64>)>,
     select_field_reset: &mut Vec<(SignalBinding<String>, String)>,
+    toggle_field_reset: &mut Vec<(SignalBinding<bool>, bool)>,
     preparation: &mut Vec<(FormErrorTarget, crate::EditorPreparation)>,
 ) -> (Column, FieldMount) {
     let mut mount = FieldMount::plan(field, target, base);
@@ -2297,6 +2322,7 @@ fn push_field_children(
             // semantics the historical Button-string bridge faked. `Signal<bool>`
             // is an owning handle; `clone()` shares the same cell, handing that
             // signal to the checkbox without an `Rc`.
+            toggle_field_reset.push((value.clone(), value.peek()));
             let checkbox = Checkbox::new(field.label.clone(), value.clone());
             if mount.wraps_control() {
                 col = col.child(

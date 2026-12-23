@@ -1,6 +1,7 @@
 //! Typed graph editor composed from SceneView and native property controls.
 mod model;
-use crate::canvas_editor::{tr, DocumentSession, EdgePan, EditorCanvas};
+use crate::bundled_i18n::live_message;
+use crate::canvas_editor::{DocumentSession, EdgePan, EditorCanvas};
 use crate::{
     Column, Property, PropertyError, PropertyErrorKind, PropertyInspector, PropertyValueState,
 };
@@ -939,7 +940,7 @@ impl NodeGraph {
 
         Self::from_property(Property::bound(
             "graph-document",
-            crate::bundled_i18n::tr!("graph-title").into_owned(),
+            crate::bundled_i18n::live_tr!("graph-title"),
             source,
         ))
     }
@@ -1043,7 +1044,7 @@ impl NodeGraph {
             view,
             bounds: state.bounds.clone(),
             edge,
-            label: MaybeSignal::computed(|| crate::bundled_i18n::tr!("graph-title").into_owned()),
+            label: crate::bundled_i18n::live_tr!("graph-title"),
             cancel: Rc::new(move || {
                 if let Some(s) = cancel.upgrade() {
                     s.cancel();
@@ -1100,7 +1101,7 @@ impl NodeGraph {
             ("editor-paste", 4),
             ("editor-cancel", 5),
         ] {
-            let b = crate::button(tr(key)).variant(crate::ButtonVariant::Toolbar);
+            let b = crate::button(live_message(key)).variant(crate::ButtonVariant::Toolbar);
             let h = h.clone();
             b.clicked().listen(move |_| match action {
                 // About the middle of the canvas, so what the user looks at stays put.
@@ -1198,18 +1199,18 @@ fn connection_form(state: Rc<State>, ports: Vec<GraphPort>) -> Column {
             .collect::<Vec<_>>()
     };
     let a = crate::labeled(
-        crate::bundled_i18n::tr!("graph-output").into_owned(),
+        crate::bundled_i18n::live_tr!("graph-output"),
         crate::dropdown(from.clone())
             .options(options(PortDirection::Output))
-            .placeholder(crate::bundled_i18n::tr!("graph-output").into_owned()),
+            .placeholder(crate::bundled_i18n::live_tr!("graph-output")),
     );
     let b = crate::labeled(
-        crate::bundled_i18n::tr!("graph-input").into_owned(),
+        crate::bundled_i18n::live_tr!("graph-input"),
         crate::dropdown(to.clone())
             .options(options(PortDirection::Input))
-            .placeholder(crate::bundled_i18n::tr!("graph-input").into_owned()),
+            .placeholder(crate::bundled_i18n::live_tr!("graph-input")),
     );
-    let connect = crate::button(crate::bundled_i18n::tr!("graph-connect").into_owned());
+    let connect = crate::button(crate::bundled_i18n::live_tr!("graph-connect"));
     connect
         .clicked()
         .listen(move |_| state.report(state.connect(from.peek(), to.peek())));
@@ -1248,7 +1249,7 @@ fn node_inspector(state: Rc<State>, id: u64) -> Column {
     let version = state.clone();
     let name = Property::new(
         format!("{id}-name"),
-        crate::bundled_i18n::tr!("editor-name").into_owned(),
+        crate::bundled_i18n::live_tr!("editor-name"),
         String::new(),
         move || {
             read.node(&read.edit.document(), id)
@@ -1276,7 +1277,7 @@ fn node_inspector(state: Rc<State>, id: u64) -> Column {
         let version = state.clone();
         let p = Property::new(
             format!("{id}-{axis}"),
-            tr(label),
+            live_message(label),
             0f32,
             move || {
                 read.node(&read.edit.document(), id)

@@ -666,7 +666,9 @@ fn build_node(weak: &Weak<State>, node: Node) -> Box<dyn Widget> {
         ),
         Node::Tail(_) => Box::new(
             crate::container()
-                .body(text(crate::bundled_i18n::message("schedule-day-ended")))
+                .body(text(crate::bundled_i18n::live_message(
+                    "schedule-day-ended",
+                )))
                 .background(openapp_style::ColorRole::Background)
                 .padding(12.),
         ),

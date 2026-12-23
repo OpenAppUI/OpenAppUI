@@ -6,6 +6,14 @@
 #[allow(unused_imports)]
 pub use openapp_widgets_testkit as common;
 
+#[allow(dead_code)]
+#[path = "../style_support/canvas_editor_fixtures.rs"]
+mod canvas_editor_fixtures;
+
+mod behav_a_dragged_list_row_survives_its_own_autoscroll;
+mod behav_a_table_mounts_every_row_in_view;
+mod behav_document_editor_words_follow_a_live_language;
+mod behav_form_dialog_dismissal_discards_the_typed_number;
 mod behav_g14h_b1_accessibility_label;
 mod behav_g14h_b2_accessibility_label;
 mod behav_g14h_b3_accessibility_label;
@@ -21,3 +29,5 @@ mod behav_g1_edge_autoscroll;
 mod behav_g23_formdialog_card_fits_content;
 mod behav_g23_formdialog_no_mount_ghost;
 mod behav_g23b_formdialog_close_semantics;
+mod behav_number_field_steps_the_typed_number;
+mod behav_wizard_step_past_the_last_page;

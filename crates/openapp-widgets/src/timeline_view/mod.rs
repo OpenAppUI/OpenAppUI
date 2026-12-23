@@ -1,6 +1,7 @@
 //! Integer-time editor composed from SceneView and existing property sessions.
 mod model;
-use crate::canvas_editor::{tr, DocumentSession, EdgePan, EditorCanvas};
+use crate::bundled_i18n::live_message;
+use crate::canvas_editor::{DocumentSession, EdgePan, EditorCanvas};
 use crate::{
     Column, Property, PropertyError, PropertyErrorKind, PropertyInspector, PropertyValueState,
 };
@@ -973,7 +974,7 @@ impl TimelineView {
 
         Self::from_property(Property::bound(
             "timeline-document",
-            crate::bundled_i18n::tr!("timeline-title").into_owned(),
+            crate::bundled_i18n::live_tr!("timeline-title"),
             source,
         ))
     }
@@ -1157,7 +1158,7 @@ impl TimelineView {
         };
         let mut toolbar = crate::toolbar();
         for (key, delta) in [("timeline-earlier", -1), ("timeline-later", 1)] {
-            let b = crate::button(tr(key)).variant(crate::ButtonVariant::Toolbar);
+            let b = crate::button(live_message(key)).variant(crate::ButtonVariant::Toolbar);
             let h = handle.clone();
             b.clicked().listen(move |_| {
                 let _ = h.nudge(delta);
@@ -1165,13 +1166,13 @@ impl TimelineView {
             toolbar = toolbar.child(b);
         }
         for (key, factor) in [("editor-zoom-in", 1.25), ("editor-zoom-out", 0.8)] {
-            let b = crate::button(tr(key)).variant(crate::ButtonVariant::Toolbar);
+            let b = crate::button(live_message(key)).variant(crate::ButtonVariant::Toolbar);
             let h = handle.clone();
             b.clicked()
                 .listen(move |_| h.zoom_time_at(Point::new(header(), 0.), factor));
             toolbar = toolbar.child(b);
         }
-        let b = crate::button(crate::bundled_i18n::tr!("editor-cancel").into_owned())
+        let b = crate::button(crate::bundled_i18n::live_tr!("editor-cancel"))
             .variant(crate::ButtonVariant::Toolbar);
         let h = handle.clone();
         b.clicked().listen(move |_| {
@@ -1181,7 +1182,7 @@ impl TimelineView {
         toolbar = toolbar.child(b);
         let play = Property::bound(
             "playhead",
-            crate::bundled_i18n::tr!("timeline-playhead").into_owned(),
+            crate::bundled_i18n::live_tr!("timeline-playhead"),
             state.playhead.clone(),
         )
         .number();
@@ -1245,7 +1246,7 @@ fn object_inspector(state: Rc<State>, id: u64) -> Column {
     let version = state.clone();
     let name = Property::new(
         format!("{id}-name"),
-        crate::bundled_i18n::tr!("editor-name").into_owned(),
+        crate::bundled_i18n::live_tr!("editor-name"),
         String::new(),
         move || {
             let d = read.edit.document();
@@ -1307,7 +1308,7 @@ fn object_inspector(state: Rc<State>, id: u64) -> Column {
         let version = state.clone();
         let tick = Property::new(
             format!("{id}-tick"),
-            crate::bundled_i18n::tr!("timeline-marker-time").into_owned(),
+            crate::bundled_i18n::live_tr!("timeline-marker-time"),
             0i64,
             move || {
                 read.edit
@@ -1347,7 +1348,7 @@ fn clip_inspector(state: Rc<State>, id: u64, mut inspector: PropertyInspector) -
         let version = state.clone();
         let property = Property::new(
             format!("{id}-{key}"),
-            tr(label),
+            live_message(label),
             0i64,
             move || {
                 read.edit
@@ -1388,7 +1389,7 @@ fn clip_inspector(state: Rc<State>, id: u64, mut inspector: PropertyInspector) -
     let version = state.clone();
     let property = Property::new(
         format!("{id}-track"),
-        crate::bundled_i18n::tr!("timeline-track").into_owned(),
+        crate::bundled_i18n::live_tr!("timeline-track"),
         0u64,
         move || {
             read.edit
