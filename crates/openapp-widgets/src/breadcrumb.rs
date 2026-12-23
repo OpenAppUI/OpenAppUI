@@ -320,6 +320,7 @@ impl<T: Clone + 'static> Renderable for EllipsisSegmentList<T> {
         let items = self.items.borrow();
         let popup_content = bounds;
         let mut y = popup_content.origin.y;
+        let mut ring_box = bounds;
         for (i, (_orig_idx, seg)) in items.iter().enumerate() {
             let row = openapp_geo::space::Rect {
                 origin: openapp_geo::space::Point::new(popup_content.origin.x, y),
@@ -388,7 +389,16 @@ impl<T: Clone + 'static> Renderable for EllipsisSegmentList<T> {
             );
             ctx.painter.restore();
             y += row_height;
+            if highlighted {
+                ring_box = row;
+            }
         }
+        // The keyboard focus ring, on the row Enter chooses, or around the
+        // whole list while no row is highlighted. It is drawn inside the box so
+        // the panel never cuts it, and is empty unless the focus is visible.
+        let psr = crate::pseudo_state_paint::read_pseudo_state(ctx);
+        let (ring, _) = crate::pseudo_state_paint::default_focus_ring(psr, ctx.app_theme());
+        openapp_widget::paint_outline_ring(ctx, ring_box, 0.0, ring.inside());
     }
 }
 
