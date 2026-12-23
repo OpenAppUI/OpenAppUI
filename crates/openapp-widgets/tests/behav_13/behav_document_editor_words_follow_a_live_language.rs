@@ -21,12 +21,6 @@ use openapp_widgets::{
 
 type Build = fn() -> Box<dyn Widget>;
 
-fn settle(h: &mut HeadlessHarness<WidgetApp>) {
-    for _ in 0..40 {
-        let _ = h.tick();
-    }
-}
-
 /// Every word the window publishes, in tree order.
 fn words(h: &HeadlessHarness<WidgetApp>) -> Vec<String> {
     h.ax_walk()
@@ -56,10 +50,14 @@ fn read(build: Build, locale: Locale, then: Option<Locale>) -> Vec<String> {
         })
         .unpainted()
         .install(app);
-        settle(&mut h);
+        for _ in 0..40 {
+            let _ = h.tick();
+        }
         if let Some(locale) = then {
             service.set_locale(locale);
-            settle(&mut h);
+            for _ in 0..40 {
+                let _ = h.tick();
+            }
         }
         words(&h)
     });

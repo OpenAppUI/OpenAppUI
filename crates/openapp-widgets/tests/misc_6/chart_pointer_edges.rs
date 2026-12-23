@@ -21,16 +21,6 @@ use super::chart_a_common::{centre, differs, mount, Rig};
 
 type Row = (&'static str, &'static str, f64);
 
-fn move_to(rig: &mut Rig, (x, y): (f32, f32)) {
-    let _ = rig.h.mouse_move(Point::new(x, y));
-    rig.tick(2);
-}
-
-fn click(rig: &mut Rig, (x, y): (f32, f32)) {
-    let _ = rig.h.click_at(Point::new(x, y));
-    rig.tick(2);
-}
-
 fn tooltip(rig: &Rig) -> String {
     rig.with_chart(|c| c.tooltip_text_for_test())
         .chars()
@@ -38,13 +28,13 @@ fn tooltip(rig: &Rig) -> String {
         .collect()
 }
 
-fn legend_centre(rig: &Rig, series: &str) -> (f32, f32) {
+fn legend_centre(rig: &Rig, series: &str) -> Point {
     rig.with_chart(|c| {
         c.legend_entries_for_test()
             .into_iter()
             .find(|(k, ..)| *k == SeriesKey::from(series))
             .map(|(_, _, r, _)| {
-                (
+                Point::new(
                     r.origin.x + r.size.width / 2.0,
                     r.origin.y + r.size.height / 2.0,
                 )
@@ -61,7 +51,8 @@ fn the_tooltip_follows_the_data_under_a_still_pointer() {
         let source = data.clone();
         let mut rig = mount(move || bar_chart(source), false, false);
         let over_b = centre(&rig.model().marks.marks[1]);
-        move_to(&mut rig, over_b);
+        let _ = rig.h.mouse_move(Point::new(over_b.0, over_b.1));
+        rig.tick(2);
         assert!(tooltip(&rig).contains("20"), "got {:?}", tooltip(&rig));
         data.set(vec![("a", 10.0), ("b", 35.0)]);
         rig.tick(3);
@@ -106,7 +97,8 @@ fn a_point_past_an_axis_end_is_out_of_reach() {
             .expect("the point is in the model");
         let at = centre(cut);
         assert!(at.1 < m.plot.origin.y, "it lies above the plot");
-        move_to(&mut rig, at);
+        let _ = rig.h.mouse_move(Point::new(at.0, at.1));
+        rig.tick(2);
         assert_eq!(rig.with_chart(|c| c.hovered_for_test()), None);
         // A line's crosshair snaps to the columns in the plot.
         let mut rig = mount(
@@ -118,13 +110,11 @@ fn a_point_past_an_axis_end_is_out_of_reach() {
             false,
         );
         let plot = rig.model().plot;
-        move_to(
-            &mut rig,
-            (
-                plot.origin.x + plot.size.width - 2.0,
-                plot.origin.y + plot.size.height / 2.0,
-            ),
-        );
+        let _ = rig.h.mouse_move(Point::new(
+            plot.origin.x + plot.size.width - 2.0,
+            plot.origin.y + plot.size.height / 2.0,
+        ));
+        rig.tick(2);
         assert_eq!(
             rig.with_chart(|c| c.hovered_for_test()).map(|k| k.x),
             Some(XValue::Number(4.0)),
@@ -156,7 +146,8 @@ fn the_mark_on_top_is_the_one_under_the_pointer() {
             .find(|k| k.size == Some(4.0))
             .map(centre)
             .expect("the small bubble");
-        move_to(&mut rig, small);
+        let _ = rig.h.mouse_move(Point::new(small.0, small.1));
+        rig.tick(2);
         assert_eq!(
             rig.with_chart(|c| c.hovered_for_test()).map(|k| k.x),
             Some(XValue::Number(1.02))
@@ -182,13 +173,15 @@ fn the_mark_on_top_is_the_one_under_the_pointer() {
             .find(|k| matches!(k.shape, MarkShape::Vertex(_)))
             .map(centre)
             .expect("the line's point");
-        move_to(&mut rig, dot);
+        let _ = rig.h.mouse_move(Point::new(dot.0, dot.1));
+        rig.tick(2);
         assert_eq!(
             rig.with_chart(|c| c.hovered_for_test()).map(|k| k.series),
             Some(SeriesKey::from("line"))
         );
         // Beside the dot, still over the bar, the bar.
-        move_to(&mut rig, (dot.0, dot.1 + 30.0));
+        let _ = rig.h.mouse_move(Point::new(dot.0, dot.1 + 30.0));
+        rig.tick(2);
         assert_eq!(
             rig.with_chart(|c| c.hovered_for_test()).map(|k| k.series),
             Some(SeriesKey::from("bars"))
@@ -224,7 +217,8 @@ fn hiding_every_series_leaves_the_legend_to_bring_them_back() {
             let mut rig = mount(build, false, false);
             for s in ["a", "b"] {
                 let at = legend_centre(&rig, s);
-                click(&mut rig, at);
+                let _ = rig.h.click_at(at);
+                rig.tick(2);
             }
             assert_eq!(rig.model().state, ChartState::Empty, "{what}: all hidden");
             let ground = rig.ground();
@@ -242,7 +236,8 @@ fn hiding_every_series_leaves_the_legend_to_bring_them_back() {
             }
             assert!(inked, "{what}: the legend is still drawn");
             let at = legend_centre(&rig, "a");
-            click(&mut rig, at);
+            let _ = rig.h.click_at(at);
+            rig.tick(2);
             assert_eq!(rig.model().state, ChartState::Ready, "{what}: a is back");
         }
     });
@@ -268,7 +263,8 @@ fn a_loading_chart_takes_no_clicks_on_a_legend_it_does_not_draw() {
         let at = legend_centre(&rig, "a");
         state.set(ChartState::Loading);
         rig.tick(2);
-        click(&mut rig, at);
+        let _ = rig.h.click_at(at);
+        rig.tick(2);
         assert!(
             rig.with_chart(|c| c.hidden_for_test()).is_empty(),
             "nothing is drawn there, so nothing is hidden"
@@ -309,7 +305,8 @@ fn a_pie_category_keeps_its_colour_when_a_ring_hides() {
         };
         let before = slots(&rig);
         let at = legend_centre(&rig, "2025");
-        click(&mut rig, at);
+        let _ = rig.h.click_at(at);
+        rig.tick(2);
         assert_eq!(slots(&rig), before, "pears and plums keep their colours");
     });
 }

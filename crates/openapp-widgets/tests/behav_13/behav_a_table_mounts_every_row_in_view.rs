@@ -54,12 +54,6 @@ impl openapp_model::ModelPublisher for Numbers {
     }
 }
 
-fn settle(h: &mut HeadlessHarness<WidgetApp>) {
-    for _ in 0..6 {
-        let _ = h.tick();
-    }
-}
-
 /// The window y down to which the table has the text of its cells.
 fn filled_to(h: &HeadlessHarness<WidgetApp>) -> f32 {
     h.ax_walk()
@@ -99,7 +93,9 @@ fn mounted(version: &Signal<u32>, font: &Signal<f32>) -> HeadlessHarness<WidgetA
     })
     .unpainted()
     .install(app);
-    settle(&mut h);
+    for _ in 0..6 {
+        let _ = h.tick();
+    }
     h
 }
 
@@ -114,7 +110,9 @@ fn a_rebuilt_table_with_a_kept_scroll_position_is_full() {
             filled_to(&h)
         );
         version.set(1);
-        settle(&mut h);
+        for _ in 0..6 {
+            let _ = h.tick();
+        }
         assert!(filled_to(&h) > BODY - 60.0, "rebuilt: {}", filled_to(&h));
     });
 }
@@ -130,7 +128,9 @@ fn a_table_with_a_smaller_font_is_full() {
             filled_to(&h)
         );
         font.set(10.0);
-        settle(&mut h);
+        for _ in 0..6 {
+            let _ = h.tick();
+        }
         assert!(filled_to(&h) > BODY - 60.0, "smaller: {}", filled_to(&h));
     });
 }
