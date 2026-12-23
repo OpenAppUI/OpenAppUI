@@ -57,6 +57,25 @@ pub fn drop_hover_hooks<T: 'static>(
     declaration.with_hover_hooks(enter, leave)
 }
 
+/// **A drop target for its own drags alone.** A collection that reorders its
+/// rows in place carries a payload that means something only to itself (a row
+/// index, a node id), and every other collection of its type carries the same
+/// payload type. Without this, a row dragged onto a second list moves whichever
+/// row of that list happens to have the same index.
+pub fn own_drags_only<T: 'static>(declaration: crate::DropDecl<T>) -> crate::DropDecl<T> {
+    declaration.with_own_drags_only()
+}
+
+/// **A drag source that can decline.** `snapshot` answers `None` when the press
+/// was not on anything to drag (a disclosure control, the space below the last
+/// row), and no drag starts. [`crate::DragSourceDecl::allowed`] cannot say this:
+/// it is read before the source has seen the press.
+pub fn declining_drag_source<T: 'static>(
+    snapshot: impl Fn(openapp_geo::space::Point<openapp_geo::space::Local>) -> Option<T> + 'static,
+) -> crate::DragSourceDecl<T> {
+    crate::DragSourceDecl::declining(snapshot)
+}
+
 /// **The one scope-owned Drop guard.** Homes `guard` in the
 /// CURRENTLY-ACTIVE reactive scope: a scope-owned [`openapp_signals::effect`]
 /// whose closure owns the guard and reads no signal (so it never re-runs).

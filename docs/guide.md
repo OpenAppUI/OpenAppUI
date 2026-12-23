@@ -844,7 +844,7 @@ When `run_app` starts, before any window opens, the app asks for the lock of its
 - If a later start cannot send its arguments, it writes a line to stderr and runs as a separate instance. The line starts with `[openapp] single instance:`.
 - If the app has no app id when `run_app` starts, it writes a line to stderr and runs without the lock.
 
-After a later start sends its arguments, its `run_app` returns `Ok(())` without a window. The app value drops before `run_app` returns, so its destructors run and `main` completes normally. The first instance receives the URLs on `deep_links()` and the files on `opened_documents()`.
+After a later start sends its arguments, its `run_app` returns `Ok(())` without a window. The app value drops before `run_app` returns, so its destructors run and `main` completes normally. The first instance receives the URLs on `deep_links()` and the files on `opened_documents()`, and its window comes to the foreground.
 
 The transport differs by platform. All three accept connections from the same user only:
 
@@ -5397,7 +5397,7 @@ When the path has more segments than `collapse_threshold` (default 4), the bread
 - `icon(..)` adds an icon for each segment.
 - `dropped()` fires when an in-app drag with a `DragPayload` drops on a segment. *Input, focus, menus and commands* describes drag sources.
 
-The arrow keys move between the chips. Home and End go to the first and the last chip. Space or Enter activates a chip.
+The arrow keys move between the chips. Home and End go to the first and the last chip. Space or Enter activates a chip. The popup with the hidden segments uses the same keys.
 
 ## Navigation history
 
@@ -7665,7 +7665,7 @@ A chart accepts three shapes of data:
 | `Vec<(X, Y)>` | yes | `X`: a number, a date, a date-time or a string | `Y` |
 | `Vec<Row>` of your own type | after `.y(..)` | `.x(..)`, else the index | `.y(..)` |
 
-The type of the x value sets the type of the axis. A number makes a linear axis. A `CalendarDate` or a `DateTime` makes a time axis. A string makes a category axis, so a `(label, value)` pair is a category chart.
+The type of the x value sets the type of the axis. A number makes a linear axis. A `CalendarDate` or a `DateTime` makes a time axis. Its labels are dates, or times when the axis covers a few days or less, down to seconds. A string makes a category axis, so a `(label, value)` pair is a category chart.
 
 The value is a number or an `Option` of a number: `f64`, `f32`, `i32`, `i64`, `u32` or `u64`. The trait `ChartValue` names these types. The trait `ChartDatum` names the row types that need no accessors. The framework implements it for the six plain numbers and the `(X, Y)` pairs.
 

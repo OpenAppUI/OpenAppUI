@@ -228,8 +228,20 @@ fn modifier_only_keys_preserve_a_continuous_typing_run() {
             h.raw_key(Key::Shift, false, Modifiers::NONE, None);
             let alternate = Modifiers::NONE.with_alt(true);
             h.raw_key(Key::Alt, true, alternate, None);
-            key(&mut h, Key::Character("é".into()), alternate, Some("é"));
+            // macOS composes `é` while Option is down. Elsewhere an Alt chord
+            // types nothing, and the letter arrives once Alt is up again.
+            if cfg!(target_os = "macos") {
+                key(&mut h, Key::Character("é".into()), alternate, Some("é"));
+            }
             h.raw_key(Key::Alt, false, Modifiers::NONE, None);
+            if !cfg!(target_os = "macos") {
+                key(
+                    &mut h,
+                    Key::Character("é".into()),
+                    Modifiers::NONE,
+                    Some("é"),
+                );
+            }
             key(&mut h, Key::CapsLock, Modifiers::NONE, None);
             type_keys(&mut h, "C");
             assert_eq!(

@@ -58,6 +58,8 @@ mod net_ureq_timeout_stalling_server;
 mod net_ureq_tls_handshake_classification;
 #[cfg(feature = "ureq")]
 mod net_ureq_toolarge_mid_read;
+#[cfg(feature = "ureq")]
+mod net_ureq_wire_address_and_unrepeated_redirect;
 #[cfg(not(feature = "ureq"))]
 mod net_userinfo_fragment_structural_redaction;
 #[cfg(not(feature = "ureq"))]

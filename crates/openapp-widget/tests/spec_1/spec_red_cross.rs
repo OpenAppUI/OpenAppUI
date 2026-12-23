@@ -59,6 +59,19 @@ fn dragsource_uses_associated_payload_type_per_arch_3_7() {
         .iter()
         .find(|f| f.ident.as_ref().is_some_and(|i| i == "snapshot"))
         .unwrap();
+    fn is_optional_payload(output: &syn::Type) -> bool {
+        let syn::Type::Path(option) = output else {
+            return false;
+        };
+        let Some(last) = option.path.segments.last() else {
+            return false;
+        };
+        let syn::PathArguments::AngleBracketed(payload) = &last.arguments else {
+            return false;
+        };
+        last.ident == "Option"
+            && matches!(payload.args.first(), Some(syn::GenericArgument::Type(syn::Type::Path(p))) if p.path.is_ident("T"))
+    }
     struct ReturnsPayload(bool);
     impl<'a> syn::visit::Visit<'a> for ReturnsPayload {
         fn visit_trait_bound(&mut self, b: &'a syn::TraitBound) {
@@ -66,7 +79,9 @@ fn dragsource_uses_associated_payload_type_per_arch_3_7() {
                 if let syn::PathArguments::Parenthesized(args) =
                     &b.path.segments.last().unwrap().arguments
                 {
-                    self.0 = matches!(&args.output,syn::ReturnType::Type(_,t) if matches!(&**t,syn::Type::Path(p) if p.path.is_ident("T")));
+                    // `Option<T>`: a source answers `None` when the press was
+                    // on nothing to drag.
+                    self.0 = matches!(&args.output, syn::ReturnType::Type(_, t) if is_optional_payload(t));
                 }
             }
             syn::visit::visit_trait_bound(self, b);
@@ -76,7 +91,7 @@ fn dragsource_uses_associated_payload_type_per_arch_3_7() {
     syn::visit::Visit::visit_type(&mut returns, &field.ty);
     assert!(
         returns.0,
-        "source snapshots must return their declared payload T"
+        "source snapshots must return their declared payload T, or none to decline"
     );
     assert!(
         !syn::parse_file(&read_src("src/drag.rs"))

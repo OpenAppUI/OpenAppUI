@@ -630,8 +630,17 @@ pub(crate) fn physical_shortcut_fallback(
     Some(Key::Character(character.to_string()))
 }
 
-fn text_input_payload(text: Option<&str>, mods: Modifiers) -> Option<String> {
-    let command_chord = mods.cmd || mods.ctrl || mods.accelerator;
+/// The text a key press types, if it types any. A command chord types nothing.
+/// Alt belongs to one off macOS, where Alt+F opens a menu and winit still
+/// reports the text `f`; a character typed with AltGr comes without the Alt
+/// modifier there. On macOS Option is how such a character is typed.
+fn text_input_payload(
+    text: Option<&str>,
+    mods: Modifiers,
+    platform: openapp_geo::Platform,
+) -> Option<String> {
+    let alt_chord = mods.alt && !platform.accelerator_is_command();
+    let command_chord = mods.cmd || mods.ctrl || mods.accelerator || alt_chord;
     match text {
         Some(t) if !command_chord && !t.is_empty() && !t.chars().all(char::is_control) => {
             Some(t.to_string())
@@ -1090,7 +1099,7 @@ fn key_events(
             modifiers: mods,
             repeat,
         };
-        match text_input_payload(text, mods) {
+        match text_input_payload(text, mods, openapp_geo::Platform::current()) {
             Some(text) => TranslateOut::two(key_event, UiEvent::TextInput { text }),
             None => TranslateOut::one(key_event),
         }
@@ -1525,7 +1534,7 @@ mod tests {
             None
         );
         assert_eq!(
-            text_input_payload(Some("@"), Modifiers::ALT),
+            text_input_payload(Some("@"), Modifiers::ALT, openapp_geo::Platform::MacOs),
             Some("@".into())
         );
     }
@@ -3889,11 +3898,20 @@ mod tests {
 mod text_input_payload_tests {
     use super::text_input_payload;
     use crate::Modifiers;
+    use openapp_geo::Platform;
+
+    /// What the press types, for a rule every platform shares.
+    fn typed(text: Option<&str>, mods: Modifiers) -> Option<String> {
+        let [mac, windows, linux] = [Platform::MacOs, Platform::Windows, Platform::Linux]
+            .map(|platform| text_input_payload(text, mods, platform));
+        assert_eq!((&mac, &mac), (&windows, &linux));
+        mac
+    }
 
     #[test]
     fn plain_letter_forwards() {
         assert_eq!(
-            text_input_payload(Some("a"), Modifiers::NONE),
+            typed(Some("a"), Modifiers::NONE),
             Some("a".to_string()),
             "a bare printable keystroke is text"
         );
@@ -3906,7 +3924,7 @@ mod text_input_payload_tests {
             ..Modifiers::NONE
         };
         assert_eq!(
-            text_input_payload(Some("A"), shift),
+            typed(Some("A"), shift),
             Some("A".to_string()),
             "Shift produces uppercase text, not a shortcut"
         );
@@ -3920,10 +3938,32 @@ mod text_input_payload_tests {
             ..Modifiers::NONE
         };
         assert_eq!(
-            text_input_payload(Some("é"), alt),
+            text_input_payload(Some("é"), alt, Platform::MacOs),
             Some("é".to_string()),
-            "Option/Alt-composed characters are legitimate text"
+            "Option-composed characters are legitimate text"
         );
+    }
+
+    #[test]
+    fn alt_letter_types_nothing_off_macos() {
+        // Alt+F opens the File menu. winit reports the text "f" with it, which
+        // must not land in the field that has the focus. An AltGr character
+        // comes without the Alt modifier there.
+        for platform in [Platform::Windows, Platform::Linux] {
+            assert_eq!(
+                text_input_payload(Some("f"), Modifiers::ALT, platform),
+                None
+            );
+            let shift_alt = Modifiers {
+                shift: true,
+                ..Modifiers::ALT
+            };
+            assert_eq!(text_input_payload(Some("F"), shift_alt, platform), None);
+            assert_eq!(
+                text_input_payload(Some("@"), Modifiers::NONE, platform),
+                Some("@".to_string())
+            );
+        }
     }
 
     #[test]
@@ -3936,7 +3976,7 @@ mod text_input_payload_tests {
             ..Modifiers::NONE
         };
         assert_eq!(
-            text_input_payload(Some("a"), cmd),
+            typed(Some("a"), cmd),
             None,
             "Cmd+letter is a shortcut, never text"
         );
@@ -3949,7 +3989,7 @@ mod text_input_payload_tests {
             ..Modifiers::NONE
         };
         assert_eq!(
-            text_input_payload(Some("c"), ctrl),
+            typed(Some("c"), ctrl),
             None,
             "Ctrl+letter is a shortcut/control, never text"
         );
@@ -3963,21 +4003,21 @@ mod text_input_payload_tests {
             accelerator: true,
             ..Modifiers::NONE
         };
-        assert_eq!(text_input_payload(Some("v"), accel), None);
+        assert_eq!(typed(Some("v"), accel), None);
     }
 
     #[test]
     fn control_chars_suppressed() {
         // Backspace / Enter / Tab arrive with control text; never forward it.
-        assert_eq!(text_input_payload(Some("\u{8}"), Modifiers::NONE), None);
-        assert_eq!(text_input_payload(Some("\r"), Modifiers::NONE), None);
-        assert_eq!(text_input_payload(Some("\t"), Modifiers::NONE), None);
+        assert_eq!(typed(Some("\u{8}"), Modifiers::NONE), None);
+        assert_eq!(typed(Some("\r"), Modifiers::NONE), None);
+        assert_eq!(typed(Some("\t"), Modifiers::NONE), None);
     }
 
     #[test]
     fn empty_and_absent_suppressed() {
-        assert_eq!(text_input_payload(Some(""), Modifiers::NONE), None);
-        assert_eq!(text_input_payload(None, Modifiers::NONE), None);
+        assert_eq!(typed(Some(""), Modifiers::NONE), None);
+        assert_eq!(typed(None, Modifiers::NONE), None);
     }
 }
 

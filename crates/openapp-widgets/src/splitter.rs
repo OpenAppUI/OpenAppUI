@@ -1165,7 +1165,9 @@ impl Widget for Splitter {
             return result;
         }
         match event {
-            UiEvent::KeyDown { key, .. } => {
+            // The splitter's own keys: an arrow that a control in a pane left
+            // unhandled moves no divider.
+            UiEvent::KeyDown { key, .. } if ctx.bubbled_from().is_none() => {
                 let handled = split_keyboard_steps(
                     self.orientation.get(),
                     &ctx.direction().horizontal_key(key),

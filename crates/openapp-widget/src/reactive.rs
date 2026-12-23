@@ -3027,6 +3027,11 @@ where
                 if !alive.get() {
                     return false;
                 }
+                // A fetch slower than the period keeps running: starting another
+                // would cancel it, and no fetch would ever finish.
+                if loading.peek() {
+                    return true;
+                }
                 // A periodic refresh keeps the prior value visible
                 // (stale-while-revalidate), exactly as `refetch_keep_prior`.
                 owner.try_run(|| {
@@ -4158,8 +4163,12 @@ impl PersistEncode for openapp_civil::CalendarDate {
 /// scope that is `Some(..)`; at a drain site (no timer scope active) it is
 /// `None`, and the bridge's `timeout()` then rides the timer registry's own
 /// queue-then-arm, arming on the first `with_timer_scope`.
+///
+/// `stored` says that the store already has an entry for the key. The first write
+/// then waits for a change: the entry is either the value just loaded, or one
+/// this build cannot decode, which only a change may replace.
 #[allow(private_bounds)]
-fn install_persist_bridge<T>(sig: &Signal<T>, app_id: Rc<str>, key_owned: String)
+fn install_persist_bridge<T>(sig: &Signal<T>, app_id: Rc<str>, key_owned: String, stored: bool)
 where
     T: PersistValue + Clone + Send + 'static,
 {
@@ -4206,9 +4215,9 @@ where
     //     `persist_signal` call was made in (re-entered for the arm), or, for a
     //     call made outside every scope, in the never-disposed default scope: an
     //     app-lifetime binding.
-    // The first run (registration) seeds the captured value and arms a flush; a
-    // redundant first write of the just-loaded value is harmless (idempotent) and
-    // is itself coalesced by the debounce.
+    // The first run (registration) subscribes, and arms a flush of the app's
+    // current value when the store has no entry yet.
+    let wait_for_change = Cell::new(stored);
     effect({
         let sig = sig.clone();
         move || {
@@ -4216,6 +4225,9 @@ where
             let _ = &flush_on_drop;
             // READ → subscribe. Cloned out so the deferred flush owns the value.
             let latest = sig.get();
+            if wait_for_change.replace(false) {
+                return;
+            }
 
             // Cancel the prior pending flush (drop disarms it) BEFORE arming the fresh
             // one — so a burst leaves exactly one armed flush.
@@ -4255,6 +4267,23 @@ where
     // The guard-less `effect` leaves the currently-active `SignalScope` as the
     // SOLE owner of the bridge (`crate::timer::debounce` idiom): it ends with the
     // scope the caller built `sig` under, never earlier through a dropped guard.
+}
+
+/// Seed `signal` from the entry stored under `key`, if this build can decode it,
+/// and return whether there is an entry at all.
+#[allow(private_bounds)]
+fn load_persisted<T: PersistValue + Clone + Send + 'static>(
+    app_id: &str,
+    key: &str,
+    signal: &Signal<T>,
+) -> bool {
+    let Ok(prefs) = Preferences::load(app_id) else {
+        return false;
+    };
+    if let Some(loaded) = T::persist_load(&prefs, key) {
+        signal.set(loaded);
+    }
+    prefs.get_bytes(key).is_some()
 }
 
 /// A `Signal<T>` married to on-disk [`Preferences`]: it LOADS its initial value
@@ -4321,7 +4350,9 @@ where
 ///
 /// `T: PersistValue` is sealed: framework primitives retain their established
 /// bytes, while app types implement [`PersistEncode`] over a built-in Record.
-/// Failed record decoding uses the supplied default, as for corrupt primitives.
+/// Failed record decoding uses the supplied default, as for corrupt primitives;
+/// the stored entry stays on disk until the signal changes, so a value a newer
+/// version of the app saved survives a run of this one.
 // The app owns its signal; its value before the call is the default.
 #[allow(private_bounds)]
 pub fn persist_signal<T>(key: &str, signal: &Signal<T>)
@@ -4333,12 +4364,9 @@ where
     // (1) LOAD: seed from the persisted entry, else keep the app's value. A
     //     missing entry or an undecodable value both leave it (never a panic).
     //     With no app id primed the signal stays in-memory-only: skip the load.
-    if let Some(loaded) = app_id
+    let stored = app_id
         .as_deref()
-        .and_then(|id| T::persist_load(&Preferences::load(id).ok()?, key))
-    {
-        signal.set(loaded);
-    }
+        .is_some_and(|id| load_persisted(id, key, signal));
     let sig = signal;
 
     // Wire persistence. When the app id is primed (the production ordering —
@@ -4349,7 +4377,7 @@ where
     // exact queue-then-arm discipline the timer/animation registries use
     // (lifecycle-sweep A3, fixed via the shared `crate::late_bind` primitive).
     match app_id {
-        Some(app_id) => install_persist_bridge(sig, app_id, key.to_owned()),
+        Some(app_id) => install_persist_bridge(sig, app_id, key.to_owned(), stored),
         None => {
             // The queue holds only a `WeakSignal`: dropping the app's `Signal`
             // before the prime leaves a dead upgrade the drain skips, so the
@@ -4374,12 +4402,7 @@ where
                         // the bridge (the RED-test ordering). When an entry DOES exist
                         // the store is the source of truth on load, matching the
                         // primed path where `Signal::new(seed)` loads from disk first.
-                        if let Some(loaded) = Preferences::load(app_id)
-                            .ok()
-                            .and_then(|prefs| T::persist_load(&prefs, &key_owned))
-                        {
-                            sig.set(loaded);
-                        }
+                        let stored = load_persisted(app_id, &key_owned, &sig);
                         // Arm the bridge. At the drain site (`set_current_app_id` /
                         // `with_app_id`) no timer scope is active, so the debounce
                         // `timeout()` inside the bridge QUEUES against the timer
@@ -4388,7 +4411,7 @@ where
                         // caller's scope (re-entered through `try_run`), or, for a
                         // call made outside every scope, in the never-disposed
                         // default scope: an app-lifetime binding.
-                        install_persist_bridge(&sig, Rc::clone(app_id), key_owned);
+                        install_persist_bridge(&sig, Rc::clone(app_id), key_owned, stored);
                     };
                     match &owner {
                         // A retired calling scope cancels the binding.

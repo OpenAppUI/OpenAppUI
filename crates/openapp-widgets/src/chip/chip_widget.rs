@@ -220,6 +220,8 @@ pub struct Chip {
     /// Read-only access to the runtime-owned committed bounds.
     geometry_bounds: openapp_widget::GeometryBounds,
     prepared_dismiss: Rc<openapp_widget::PreparedGeometry<Rect<Local>>>,
+    /// Whether the press in progress began on the `×`; `None` when no press is.
+    pressed_dismiss: std::cell::Cell<Option<bool>>,
     /// Optional LEADING glyph painted to
     /// the LEFT of the label (the label shifts right by `icon_box + gap`),
     /// mirroring [`crate::Button`]'s leading icon arm. Default `None` ⇒
@@ -251,6 +253,24 @@ pub fn chip(label: impl Into<MaybeSignal<String>>) -> Chip {
 }
 
 impl Chip {
+    /// Whether the committed-space point `pos` is on the `×`.
+    fn on_dismiss(&self, pos: Point<openapp_geo::space::Committed>) -> bool {
+        if !self.removable {
+            return false;
+        }
+        let region = self
+            .geometry_bounds
+            .local()
+            .expect(openapp_widget::UNPREPARED_GEOMETRY_MSG);
+        let dismiss = self
+            .geometry_bounds
+            .to_committed_visual_rect(self.geometry_bounds.visual(region, self.dismiss_geometry()));
+        pos.x >= dismiss.origin.x
+            && pos.x <= dismiss.origin.x + dismiss.size.width
+            && pos.y >= dismiss.origin.y
+            && pos.y <= dismiss.origin.y + dismiss.size.height
+    }
+
     fn dismiss_geometry(&self) -> Rect<Local> {
         self.prepared_dismiss
             .get()
@@ -309,6 +329,7 @@ impl Chip {
             clicked: crate::lazy_event::LazyEvent::new(),
             geometry_bounds: Default::default(),
             prepared_dismiss: Rc::new(openapp_widget::PreparedGeometry::default()),
+            pressed_dismiss: std::cell::Cell::new(None),
             // Phase 6.2 icon-sweep (card p62-08) — no leading glyph by default;
             // `None` short-circuits the paint arm + intrinsic_width reservation
             // so a label-only Chip is byte-identical to pre-icon-sweep.
@@ -879,6 +900,14 @@ impl Widget for Chip {
             return EventResult::Ignored;
         }
         match event {
+            UiEvent::MouseDown {
+                button: MouseButton::Left,
+                pos,
+                ..
+            } => {
+                self.pressed_dismiss.set(Some(self.on_dismiss(*pos)));
+                EventResult::Ignored
+            }
             // A3-01: only a LEFT release activates (mirrors `radio.rs`).
             UiEvent::MouseUp {
                 button: MouseButton::Left,
@@ -887,19 +916,17 @@ impl Widget for Chip {
             } => {
                 // Dismiss `×` takes priority over body click per the
                 // card § Sub-deliverable D-bis.
-                let region = self
-                    .geometry_bounds
-                    .local()
-                    .expect(openapp_widget::UNPREPARED_GEOMETRY_MSG);
-                let dismiss = self.geometry_bounds.to_committed_visual_rect(
-                    self.geometry_bounds.visual(region, self.dismiss_geometry()),
-                );
-                if self.removable
-                    && pos.x >= dismiss.origin.x
-                    && pos.x <= dismiss.origin.x + dismiss.size.width
-                    && pos.y >= dismiss.origin.y
-                    && pos.y <= dismiss.origin.y + dismiss.size.height
+                let on_dismiss = self.on_dismiss(*pos);
+                // The body and the `×` are two buttons: a press that slid from
+                // one to the other clicks neither.
+                if self
+                    .pressed_dismiss
+                    .take()
+                    .is_some_and(|pressed| pressed != on_dismiss)
                 {
+                    return EventResult::Handled;
+                }
+                if on_dismiss {
                     self.removed.fire(());
                     return EventResult::Handled;
                 }

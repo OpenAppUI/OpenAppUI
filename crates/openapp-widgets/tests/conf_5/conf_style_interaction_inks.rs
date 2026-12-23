@@ -668,6 +668,31 @@ fn open_arrow_down(s: &mut Stage, r: Rect) {
     };
 }
 
+/// Open the breadcrumb's "…" popup through real input (the roster case's own
+/// opener); no row is highlighted yet.
+fn open_ellipsis(s: &mut Stage, _: Rect) {
+    use crate::style_support::new_fixture_support::{prepare, Contract, Open};
+    let contract = Contract::PopupBody {
+        trigger: "Breadcrumb",
+        observed: "EllipsisSegmentList",
+        open: Open::Ellipsis,
+    };
+    prepare(&mut s.h, contract, "EllipsisSegmentList").expect("the ellipsis popup opens");
+}
+
+/// The same popup with its first row highlighted from the keyboard.
+fn open_ellipsis_arrow_down(s: &mut Stage, r: Rect) {
+    open_ellipsis(s, r);
+    let _ = s.h.press_key(Key::ArrowDown);
+    {
+        let __w606_frame_count: u64 = 3;
+        let _ = s.h.now();
+        for _ in 0..__w606_frame_count {
+            let _ = s.h.tick();
+        }
+    };
+}
+
 fn roster_build(name: &str) -> fn() -> Box<dyn Widget> {
     roster()
         .into_iter()
@@ -1096,6 +1121,15 @@ fn selection_cases() -> Vec<SelCase> {
             roster_build("Dropdown"),
             open_hover_popup_row,
             open_rested
+        ),
+        sel!(
+            "Breadcrumb (ellipsis popup row)",
+            "Breadcrumb",
+            &["breadcrumb.rs"],
+            roster_build("EllipsisSegmentList"),
+            roster_build("EllipsisSegmentList"),
+            open_ellipsis_arrow_down,
+            open_ellipsis
         ),
         sel!(
             "Combobox (popup row)",

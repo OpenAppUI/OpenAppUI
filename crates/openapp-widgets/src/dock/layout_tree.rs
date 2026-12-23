@@ -509,8 +509,12 @@ impl DockLayout {
     ///   one child fills the whole region);
     /// - a `Split` whose child list drops to ZERO becomes an empty `Split`
     ///   (carves nothing — the caller's float wrapper handles the empty-base
-    ///   case);
+    ///   case), and so does a bare `Leaf(panel)`: a dock's only panel, or the
+    ///   last docked panel under a float;
     /// - a `Tabbed` slot drops `panel` from its `panels` list;
+    /// - a child of a `Split` that the removal emptied (the slot of its last
+    ///   tab, a nested split of its last panel) goes with it, so its region
+    ///   returns to the siblings;
     /// - a `Float` whose floated panel IS `panel` is replaced by its `base`
     ///   (the panel is being re-homed elsewhere, so the old float entry is
     ///   discarded), otherwise the removal recurses into the base.
@@ -520,7 +524,13 @@ impl DockLayout {
     /// only mutator of the dock tree).
     pub fn remove_panel(&mut self, panel: DockPanelId) -> bool {
         match self {
-            DockLayout::Leaf(id) => *id == panel,
+            DockLayout::Leaf(id) => {
+                let removed = *id == panel;
+                if removed {
+                    *self = DockLayout::empty();
+                }
+                removed
+            }
             DockLayout::Tabbed { panels, active } => {
                 // Capture the removed tab's position BEFORE the retain so we can
                 // tell whether a tab strictly BEFORE the active one was dropped
@@ -555,20 +565,14 @@ impl DockLayout {
             }
             DockLayout::Split { children, .. } => {
                 let mut removed = false;
-                // Recurse into each child; a child that becomes a removable
-                // bare `Leaf(panel)` is dropped from the list.
-                let mut i = 0;
-                while i < children.len() {
-                    if matches!(&children[i].layout, DockLayout::Leaf(id) if *id == panel) {
-                        children.remove(i);
-                        removed = true;
-                        continue;
-                    }
-                    if children[i].layout.remove_panel(panel) {
-                        removed = true;
-                    }
-                    i += 1;
-                }
+                // Recurse into each child; one that the removal left without a
+                // panel is dropped from the list. A slot the app declared empty
+                // lost nothing here, so it stays.
+                children.retain_mut(|child| {
+                    let hit = child.layout.remove_panel(panel);
+                    removed |= hit;
+                    !(hit && child.layout.is_vacant())
+                });
                 // Collapse a now single-child split to its surviving child (a
                 // single-child split fills the whole region; keeping it would
                 // add a meaningless tree level).
@@ -630,7 +634,12 @@ impl DockLayout {
             return;
         }
         // `target` not found — graft `addend` beside the whole current tree so
-        // it still resolves to a real (right-half) region.
+        // it still resolves to a real (right-half) region; a tree with no panel
+        // left has nothing to share the area with.
+        if self.is_vacant() {
+            *self = DockLayout::Leaf(addend);
+            return;
+        }
         let current = std::mem::replace(self, DockLayout::empty());
         *self = DockLayout::Split {
             axis: DockAxis::Horizontal,
@@ -673,8 +682,13 @@ impl DockLayout {
             // `Split [Float, Leaf(addend)]` so the addend lands in this float's
             // slot (the second half), not beside the whole tree. If the target
             // is NOT the floated panel, recurse into the docked base as before.
-            DockLayout::Float { panel, .. } => {
-                if *panel == target {
+            DockLayout::Float { panel, base, .. } => {
+                if *panel == target && base.is_vacant() {
+                    // Nothing is docked under the float: the addend takes the
+                    // whole slot.
+                    **base = DockLayout::Leaf(addend);
+                    true
+                } else if *panel == target {
                     let current = std::mem::replace(self, DockLayout::empty());
                     *self = DockLayout::Split {
                         axis: DockAxis::Horizontal,
@@ -738,6 +752,16 @@ impl DockLayout {
             rect,
             base: Box::new(base),
         };
+    }
+
+    /// Whether this node holds no panel and no child: what a removal leaves of
+    /// a slot whose last panel it took.
+    fn is_vacant(&self) -> bool {
+        match self {
+            DockLayout::Tabbed { panels, .. } => panels.is_empty(),
+            DockLayout::Split { children, .. } => children.is_empty(),
+            DockLayout::Leaf(_) | DockLayout::Float { .. } => false,
+        }
     }
 
     /// An empty docked tree (a zero-child `Split`) — used as the placeholder

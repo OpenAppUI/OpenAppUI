@@ -91,7 +91,9 @@ pub struct DocumentState {
     pub destination: Option<PathBuf>,
     /// Current operation.
     pub phase: DocumentPhase,
-    /// Last operation failure; starting another operation clears it.
+    /// Last operation failure; starting another operation clears it. A
+    /// background recovery write ([`DocumentSession::begin_background_recovery`])
+    /// is not one the user started, so it leaves another operation's failure.
     pub error: Option<DocumentError>,
 }
 struct Inner<M: DocumentModel> {
@@ -100,6 +102,8 @@ struct Inner<M: DocumentModel> {
     identity: Arc<()>,
     generation: Cell<u64>,
     leave: RefCell<Option<(u64, M::Savepoint)>>,
+    /// Whether the published error is a recovery write's own.
+    recovery_failed: Cell<bool>,
 }
 /// Retained document metadata and operation admission, independent of a view.
 /// It owns location, phase and error ([`DocumentState`]) for one [`DocumentModel`]; content,
@@ -187,6 +191,7 @@ impl<M: DocumentModel> DocumentSession<M> {
             identity: Arc::new(()),
             generation: Cell::new(0),
             leave: RefCell::new(None),
+            recovery_failed: Cell::new(false),
         }))
     }
     /// The one editable model owner.
@@ -219,6 +224,7 @@ impl<M: DocumentModel> DocumentSession<M> {
     pub fn begin_choose(&self) -> Result<(), DocumentError> {
         self.idle()?;
         self.next();
+        self.0.recovery_failed.set(false);
         self.0.state.update(|s| {
             s.phase = DocumentPhase::Choosing;
             s.error = None;
@@ -241,6 +247,7 @@ impl<M: DocumentModel> DocumentSession<M> {
             .ok_or(DocumentError::NoLocation)?;
         let (point, snapshot) = self.0.model.capture()?;
         let generation = self.next();
+        self.0.recovery_failed.set(false);
         self.0.state.update(|s| {
             s.phase = DocumentPhase::Saving;
             s.destination = Some(location.clone());
@@ -283,7 +290,12 @@ impl<M: DocumentModel> DocumentSession<M> {
     }
     /// Record an operation error before a snapshot could be captured.
     pub fn report_error(&self, error: DocumentError) {
-        if self.0.state.peek().phase != DocumentPhase::Retired {
+        let state = self.0.state.peek();
+        if state.phase != DocumentPhase::Retired {
+            // Reporting a recovery's own failure again does not make it a save's.
+            if state.error.as_ref() != Some(&error) {
+                self.0.recovery_failed.set(false);
+            }
             self.0.state.update(|s| {
                 s.phase = DocumentPhase::Idle;
                 s.destination = None;
@@ -293,21 +305,37 @@ impl<M: DocumentModel> DocumentSession<M> {
     }
     /// Reserve recovery independently from ordinary save acknowledgement.
     pub fn begin_recovery(&self) -> Result<M::Snapshot, DocumentError> {
+        self.recovery(true)
+    }
+    /// [`begin_recovery`](Self::begin_recovery) for a write the application makes
+    /// on its own, such as a timer's. A failed save stays reported until the user
+    /// acts on it; only an earlier recovery failure is cleared.
+    #[doc(hidden)]
+    pub fn begin_background_recovery(&self) -> Result<M::Snapshot, DocumentError> {
+        self.recovery(self.0.recovery_failed.get())
+    }
+    fn recovery(&self, clear_error: bool) -> Result<M::Snapshot, DocumentError> {
         self.idle()?;
         let (_, snapshot) = self.0.model.capture()?;
         self.next();
+        self.0.recovery_failed.set(false);
         self.0.state.update(|s| {
             s.phase = DocumentPhase::Recovering;
-            s.error = None;
+            if clear_error {
+                s.error = None;
+            }
         });
         Ok(snapshot)
     }
     /// Finish recovery. It must never acknowledge the original document.
     pub fn finish_recovery(&self, result: Result<(), DocumentError>) {
         if self.0.state.peek().phase == DocumentPhase::Recovering {
+            self.0.recovery_failed.set(result.is_err());
             self.0.state.update(|s| {
                 s.phase = DocumentPhase::Idle;
-                s.error = result.err();
+                if let Err(error) = result {
+                    s.error = Some(error);
+                }
             });
         }
     }

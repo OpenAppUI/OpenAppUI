@@ -436,6 +436,41 @@ pub fn scroll_and_properties() {
             .is_empty()
     });
 }
+pub fn identity_and_title() {
+    let (_host, state, service) = fixture();
+    let handle = service
+        .install(TrayConfig::new().with_tooltip("3 unread"))
+        .unwrap();
+    let other = service.install(TrayConfig::new()).unwrap();
+    let client = Connection::session().unwrap();
+    let registered = state.lock().unwrap().registrations.clone();
+    let first = item(&client, &registered[0], false);
+    let second = item(&client, &registered[1], false);
+    let text = |item: &Proxy<'_>, name: &str| item.get_property::<String>(name).unwrap();
+
+    // The panel stores what the user chose for an icon under its id, so a new
+    // run of the application must come back with the same one.
+    let executable = std::env::current_exe().unwrap();
+    let executable = executable.file_stem().unwrap().to_str().unwrap();
+    assert_eq!(text(&first, "Id"), executable);
+    assert_eq!(text(&second, "Id"), format!("{executable}-2"));
+
+    assert_eq!(text(&first, "Title"), executable);
+    let tooltip = first.get_property::<Tooltip>("ToolTip").unwrap();
+    assert_eq!((tooltip.2.as_str(), tooltip.3.as_str()), ("", "3 unread"));
+
+    let titled = TrayConfig::new()
+        .with_tooltip("4 unread")
+        .with_title("Mail");
+    service.update(&handle, titled).unwrap();
+    assert_eq!(text(&first, "Title"), "Mail");
+    let tooltip = first.get_property::<Tooltip>("ToolTip").unwrap();
+    assert_eq!(
+        (tooltip.2.as_str(), tooltip.3.as_str()),
+        ("Mail", "4 unread")
+    );
+    drop((handle, other));
+}
 pub fn invalid_icon() {
     let (_host, state, service) = fixture();
     let handle = service

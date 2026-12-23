@@ -138,7 +138,8 @@ pub enum DropPlacement {
 /// One payload-typed source declaration, installed by MountCtx::drag_source.
 /// Snapshot and ghost are read at start; allowance is checked at press and start.
 pub struct DragSourceDecl<T: 'static> {
-    snapshot: Rc<dyn Fn(Point) -> T>,
+    /// `None` declines the drag: the press was not on anything to drag.
+    snapshot: Rc<dyn Fn(Point) -> Option<T>>,
     operations: DragOperations,
     allowed: Rc<dyn Fn() -> bool>,
     composed: bool,
@@ -163,6 +164,12 @@ impl<T: 'static> DragSourceDecl<T> {
     /// [`Self::operations`] widens it.
     pub fn new(
         snapshot: impl Fn(openapp_geo::space::Point<openapp_geo::space::Local>) -> T + 'static,
+    ) -> Self {
+        Self::declining(move |press| Some(snapshot(press)))
+    }
+    /// The workspace-only door behind `__private::declining_drag_source`.
+    pub(crate) fn declining(
+        snapshot: impl Fn(openapp_geo::space::Point<openapp_geo::space::Local>) -> Option<T> + 'static,
     ) -> Self {
         Self {
             snapshot: Rc::new(snapshot),
@@ -215,6 +222,9 @@ pub struct DropDecl<T: 'static> {
     /// ends the hover, before the frame's animation step.
     enter_hook: Option<DropEnter<T>>,
     leave_hook: Option<Rc<dyn Fn()>>,
+    /// Workspace-only (`__private::own_drags_only`): take part only in drags
+    /// that start at the declaring node.
+    own_drags_only: bool,
 }
 impl<T: 'static> DropDecl<T> {
     /// Declare the drop handler. By default any value is accepted without row
@@ -240,6 +250,7 @@ impl<T: 'static> DropDecl<T> {
             hovered: None,
             enter_hook: None,
             leave_hook: None,
+            own_drags_only: false,
         }
     }
     /// Declare the one payload/position verdict, shared by feedback and commit.
@@ -310,6 +321,11 @@ impl<T: 'static> DropDecl<T> {
         self.leave_hook = Some(leave);
         self
     }
+    /// The workspace-only door behind `__private::own_drags_only`.
+    pub(crate) fn with_own_drags_only(mut self) -> Self {
+        self.own_drags_only = true;
+        self
+    }
 }
 // Every field is shared, so a clone shares them: a container re-declares the
 // same reception on each mount without requiring `T: Clone`.
@@ -323,6 +339,7 @@ impl<T: 'static> Clone for DropDecl<T> {
             hovered: self.hovered.clone(),
             enter_hook: self.enter_hook.clone(),
             leave_hook: self.leave_hook.clone(),
+            own_drags_only: self.own_drags_only,
         }
     }
 }
@@ -334,12 +351,13 @@ pub(crate) struct RegisteredDrop {
     pub(crate) resolver: ErasedDropResolver,
     pub(crate) enter: ErasedDropEnter,
     pub(crate) leave: Rc<dyn Fn()>,
+    pub(crate) own_drags_only: bool,
 }
 #[derive(Clone)]
 pub(crate) struct RegisteredDragSource {
     pub(crate) kind: TypeId,
     pub(crate) operations: DragOperations,
-    pub(crate) snapshot: Rc<dyn Fn(Point) -> Box<dyn Any>>,
+    pub(crate) snapshot: Rc<dyn Fn(Point) -> Option<Box<dyn Any>>>,
     pub(crate) allowed: Rc<dyn Fn() -> bool>,
     pub(crate) composed: bool,
     pub(crate) ghost: Rc<dyn Fn(&openapp_style::Theme) -> crate::DragGhost>,
@@ -350,7 +368,9 @@ impl<T: 'static> DragSourceDecl<T> {
         RegisteredDragSource {
             kind: TypeId::of::<T>(),
             operations: self.operations,
-            snapshot: Rc::new(move |p| Box::new(snapshot(p))),
+            snapshot: Rc::new(move |p| {
+                snapshot(p).map(|payload| Box::new(payload) as Box<dyn Any>)
+            }),
             allowed: self.allowed,
             composed: self.composed,
             ghost: self.ghost,
@@ -367,12 +387,14 @@ impl<T: 'static> DropDecl<T> {
             hovered,
             enter_hook,
             leave_hook,
+            own_drags_only,
         } = self;
         let enter_hover = hovered.clone();
         let leave_hover = hovered;
         RegisteredDrop {
             operations,
             autoscroll,
+            own_drags_only,
             handler: Rc::new(move |value, pos| {
                 handler(
                     *value

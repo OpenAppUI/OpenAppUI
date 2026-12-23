@@ -52,12 +52,34 @@ impl OpenUri {
         _parent: &str,
         uri: &str,
         _options: HashMap<String, OwnedValue>,
-    ) -> zbus::zvariant::OwnedObjectPath {
+    ) -> zbus::fdo::Result<zbus::zvariant::OwnedObjectPath> {
+        // As the real portal does: file URIs belong to OpenFile.
+        if uri.starts_with("file:") {
+            return Err(zbus::fdo::Error::InvalidArgs("file URI".into()));
+        }
         self.0.lock().unwrap().push(uri.to_string());
-        "/org/freedesktop/portal/desktop/request/test/1"
-            .try_into()
-            .unwrap()
+        Ok(request_path())
     }
+
+    #[zbus(name = "OpenFile")]
+    fn open_file(
+        &self,
+        _parent: &str,
+        fd: zbus::zvariant::OwnedFd,
+        _options: HashMap<String, OwnedValue>,
+    ) -> zbus::zvariant::OwnedObjectPath {
+        let mut text = String::new();
+        let mut file: std::fs::File = std::os::fd::OwnedFd::from(fd).into();
+        std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+        self.0.lock().unwrap().push(format!("the file: {text}"));
+        request_path()
+    }
+}
+
+fn request_path() -> zbus::zvariant::OwnedObjectPath {
+    "/org/freedesktop/portal/desktop/request/test/1"
+        .try_into()
+        .unwrap()
 }
 
 fn pump_until(mut ready: impl FnMut() -> bool) {
@@ -261,4 +283,68 @@ pub fn run_desktop_services() {
         pump_until(|| power.state_signal().get() == expected);
     }
     appearance::uninstall_observers();
+}
+
+/// The portal's OpenURI refuses a `file:` URL, so a local file opens through the
+/// desktop launcher, or from inside a sandbox through the portal's OpenFile.
+#[test]
+fn a_local_file_url_opens_beside_a_running_portal() {
+    use std::os::unix::fs::PermissionsExt;
+    const CHILD: &str = "OPENAPP_LINUX_FILE_URL_CHILD";
+    let Ok(folder) = std::env::var(CHILD) else {
+        for sandboxed in [false, true] {
+            let folder = tempfile::tempdir().unwrap();
+            std::fs::write(folder.path().join("my notes.txt"), "hello").unwrap();
+            let launcher = folder.path().join("xdg-open");
+            std::fs::write(
+                &launcher,
+                "#!/bin/sh\nprintf %s \"$1\" > \"$OPENAPP_LINUX_FILE_URL_CHILD/launched.part\"\n\
+                 mv \"$OPENAPP_LINUX_FILE_URL_CHILD/launched.part\" \
+                 \"$OPENAPP_LINUX_FILE_URL_CHILD/launched\"\n",
+            )
+            .unwrap();
+            std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let path = std::env::var("PATH").unwrap_or_default();
+            let mut child = std::process::Command::new("dbus-run-session");
+            child
+                .arg("--")
+                .arg(std::env::current_exe().unwrap())
+                .args([
+                    "a_local_file_url_opens_beside_a_running_portal",
+                    "--nocapture",
+                ])
+                .env(CHILD, folder.path())
+                .env("PATH", format!("{}:{path}", folder.path().display()))
+                .env_remove("SNAP");
+            if sandboxed {
+                child.env("FLATPAK_ID", "com.example.Notes");
+            } else {
+                child.env_remove("FLATPAK_ID");
+            }
+            assert!(child.status().unwrap().success(), "sandboxed: {sandboxed}");
+        }
+        return;
+    };
+    let folder = std::path::PathBuf::from(folder);
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let _portal = zbus::blocking::connection::Builder::session()
+        .unwrap()
+        .name("org.freedesktop.portal.Desktop")
+        .unwrap()
+        .serve_at("/org/freedesktop/portal/desktop", OpenUri(opened.clone()))
+        .unwrap()
+        .build()
+        .unwrap();
+    let file = openapp_platform_services::Url::from_file_path(folder.join("my notes.txt")).unwrap();
+    openapp_platform_services::linux::url::LinuxUrlService::new()
+        .open(&file)
+        .unwrap();
+    if bus::is_sandboxed() {
+        assert_eq!(*opened.lock().unwrap(), ["the file: hello"]);
+    } else {
+        let launched = folder.join("launched");
+        pump_until(|| launched.exists());
+        assert_eq!(std::fs::read_to_string(launched).unwrap(), file.as_str());
+        assert!(opened.lock().unwrap().is_empty());
+    }
 }

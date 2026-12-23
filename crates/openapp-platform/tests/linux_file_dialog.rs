@@ -55,13 +55,14 @@ fn portal_filters_selection_cancel_and_bounded_absence() {
         .unwrap()
         .try_into()
         .unwrap();
+    // The portal matches patterns case-sensitively, and SCAN.JPG is a picture.
     assert_eq!(
         filters,
         [
-            ("JSON".into(), vec![(0, "*.json".into())]),
+            ("JSON".into(), vec![(0, "*.[jJ][sS][oO][nN]".into())]),
             (
                 "Pictures".into(),
-                vec![(0, "*.png".into()), (0, "*.jpg".into())]
+                vec![(0, "*.[pP][nN][gG]".into()), (0, "*.[jJ][pP][gG]".into())]
             )
         ]
     );

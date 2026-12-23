@@ -1942,7 +1942,7 @@ impl WidgetArena {
             .capabilities
             .read(node, |c| c.drag_source.clone())
             .flatten()?;
-        Some((source.kind, (source.snapshot)(press_pos_local)))
+        Some((source.kind, (source.snapshot)(press_pos_local)?))
     }
 
     /// **Erased Drop-arm invocation (non-generic helper).**
@@ -2028,6 +2028,7 @@ impl WidgetArena {
             kind,
             payload,
             pos,
+            None,
             crate::DragOperations::ALL,
             openapp_platform::Modifiers::NONE,
         )
@@ -2040,12 +2041,16 @@ impl WidgetArena {
             })
             .unwrap_or(false)
     }
+    /// `node`'s verdict on the drag that `source` started (`None`: no node of
+    /// this window did, an OS file drag for one).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn resolve_drop_context(
         &self,
         node: WidgetId,
         kind: TypeId,
         payload: &dyn Any,
         position: openapp_geo::space::Point<openapp_geo::space::Local>,
+        source: Option<WidgetId>,
         offered: crate::DragOperations,
         modifiers: openapp_platform::Modifiers,
     ) -> Option<crate::DropContext> {
@@ -2053,6 +2058,9 @@ impl WidgetArena {
             .capabilities
             .read(node, |c| c.drops.get(&kind).cloned())
             .flatten()?;
+        if entry.own_drags_only && source.is_some_and(|source| source != node) {
+            return None;
+        }
         let operation = offered.negotiate(entry.operations, modifiers)?;
         let mut context = crate::DropContext {
             position,

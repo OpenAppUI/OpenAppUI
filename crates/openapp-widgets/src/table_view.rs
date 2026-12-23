@@ -2320,11 +2320,13 @@ where
                     if let Some(hierarchy) = &self.hierarchy {
                         if matches!(key, Key::ArrowLeft | Key::ArrowRight) {
                             let keys = self.keys();
-                            if let Some(row) = self
-                                .selected
-                                .peek()
-                                .first()
+                            // The row the keys act from, which a Shift extension
+                            // moves away from the first selected one.
+                            let selected = self.selected.peek();
+                            if let Some(row) = selected
+                                .current()
                                 .and_then(|id| keys.position(id))
+                                .or_else(|| selected.first().and_then(|id| keys.position(id)))
                             {
                                 let opening =
                                     matches!(key, Key::ArrowRight) != ctx.direction().is_rtl();

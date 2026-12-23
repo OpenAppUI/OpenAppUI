@@ -332,3 +332,42 @@ fn secondary_full_argv_routes_mixed_url_and_document_bursts_on_every_host() {
         );
     });
 }
+
+#[test]
+fn a_later_launch_brings_the_running_app_to_the_foreground() {
+    use openapp_platform::window::{
+        set_focused_window_for_test_support, take_pending_window_ops_for_test_support,
+    };
+    use openapp_platform::WindowOp;
+    let scope = SignalScope::new();
+    scope.run(|| {
+        reset_routes();
+        let _ = take_pending_window_ops_for_test_support();
+        let source = MockSingleInstanceService::new();
+        let _bridge = build_secondary_launch_bridge(&source, Rc::new(OpenDocsDrain::new()));
+
+        // Nothing to open: the user started an app that is already running.
+        source.trigger_secondary_launch(vec!["u4-app".into()]);
+        SignalRuntime::flush();
+        assert_eq!(
+            take_pending_window_ops_for_test_support(),
+            [(WindowId::MAIN, WindowOp::Foreground)]
+        );
+
+        // A document to open: the window that shows it comes forward as well.
+        let document = std::env::temp_dir().join("u4-3a-foreground.txt");
+        source.trigger_secondary_launch(vec![
+            "u4-app".into(),
+            document.to_string_lossy().into_owned(),
+        ]);
+        let second = WindowId::from_raw(std::num::NonZeroU64::new(7).unwrap());
+        set_focused_window_for_test_support(Some(second));
+        SignalRuntime::flush();
+        set_focused_window_for_test_support(None);
+        assert_eq!(
+            take_pending_window_ops_for_test_support(),
+            [(second, WindowOp::Foreground)],
+            "the window in use keeps the front"
+        );
+    });
+}
