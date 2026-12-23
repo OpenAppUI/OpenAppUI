@@ -405,6 +405,7 @@ fn du09_delay_async_withholds_main_thread_completion() {
         });
 
         // Arm a 200 ms wall-clock hold, applied on this tick.
+        let start = Instant::now();
         arm(FaultRequest::DelayAsync(Some(Duration::from_millis(200))));
         let _ = h.tick();
         assert!(
@@ -414,7 +415,6 @@ fn du09_delay_async_withholds_main_thread_completion() {
 
         // Drive frames (draining the held queue each iteration) until the real
         // platform timer releases the hold and the completion applies.
-        let start = Instant::now();
         // This fault deliberately waits on real IO: drive its frames
         // explicitly and park on the existing notifier.
         let notifier = h
