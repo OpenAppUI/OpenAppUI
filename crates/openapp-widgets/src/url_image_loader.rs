@@ -397,6 +397,7 @@ pub(crate) fn request_url_image(src: &ImageSource) {
 /// installed AND `src` is a `Url`). `None` leaves the entry `Loading` with no
 /// fetch in flight — the R8 sync fallback, and eligible for eviction as a
 /// dead entry (never a wasted in-flight fetch, because none was kicked).
+#[cfg_attr(debug_assertions, inline(never))]
 fn spawn_kick(key: ImageHash, src: &ImageSource) -> Option<u64> {
     // R8 guard: only kick when a spawner is installed on this thread.
     if openapp_async::spawner_installed() {
