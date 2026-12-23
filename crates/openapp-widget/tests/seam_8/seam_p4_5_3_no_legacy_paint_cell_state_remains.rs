@@ -2570,6 +2570,7 @@ const ALLOWLIST: &[(&str, &str, Benign)] = &[
     //    drag substrate's own channel, not these cells.) ─────────────────
     ("tab_panel.rs", "values", Benign::Handle), // tab values in declaration order — registry mirror for the detach body
     ("tab_panel.rs", "armed", Benign::PairedOneState), // press-armed tab value read by the payload-snapshot closure at threshold-cross
+    ("tab_panel.rs", "pressed_close", Benign::InitFlag), // Where the press began, set on MouseDown and taken on MouseUp to decide whether the release closes a tab; closed_event and the closed Signal carry the repaint. Never paint-read.
     ("tab_panel.rs", "promoted", Benign::PairedOneState), // Cell<bool> tear-gesture latch (S3 415ca1d72): set by the payload-snapshot closure at threshold-cross, cleared on every fresh press, consumed by the MouseUp arm to refuse a click-select after a refused tear drop; the selection Signal is the one-state carrier; never paint-read.
     ("tab_panel.rs", "frame", Benign::Cache), // panel frame from the most recent paint — tear-zone geometry, re-derived each paint
     // ── notification_banner ──
@@ -2614,6 +2615,7 @@ const ALLOWLIST: &[(&str, &str, Benign)] = &[
     //    ¬reaches_one_state). All are Benign::Cache. (Enrolled post-land; the
     //    b46801d00 landing raced this sweep — preexisting-RED at base
     //    7a3d8eae1.)
+    ("chip/chip_widget.rs", "pressed_dismiss", Benign::InitFlag), // Whether the press began on the dismiss glyph, set on MouseDown and taken on MouseUp to decide between dismiss, click and neither. Never paint-read.
     ("chip/chip_widget.rs", "prepared_dismiss", Benign::Cache), // Cell<Rect> standalone dismiss-glyph region, written ONLY in prepare_geometry from dismiss_rect_in(bounds); read by paint (:632) + hit-test (:682). Re-derived each prepare from committed bounds; the enable/label repaint rides the props Signals.
     // w6-05b2-ii: `combobox.rs::prepared_rows` is gone — the custom rows are mounted nodes (`ItemRows`).
     ("combobox.rs", "pitch", Benign::Cache), // w6-05b2-ii: Rc<Cell<f32>> the custom rows' pitch, written ONLY in structural_placement from the cascade's row metrics; read by the rows' window gate (a derived over the scroll offset / viewport). Re-derived each placement, never event-mutated.

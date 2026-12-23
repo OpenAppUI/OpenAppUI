@@ -586,6 +586,8 @@ fn auto_refresh_none_is_off_never_fires() {
             // auto-refresh must add nothing.
             let base_count = count.get();
             assert_eq!(base_count, 1, "eager kick ran exactly once");
+            // Finish it: a tick leaves a fetch that is still running alone.
+            assert!(drive_to_completion(0), "the eager fetch future completes");
 
             // OFF: the 1s placeholder is registered then disarmed.
             let _h = res.auto_refresh(None);
