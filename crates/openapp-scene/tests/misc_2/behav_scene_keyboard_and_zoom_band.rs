@@ -150,6 +150,36 @@ fn arrows_pan_and_plus_minus_zero_zoom_a_canvas_without_objects() {
     });
 }
 
+/// `Shift+0` shows the content at its size in device pixels, as the key arrives
+/// from a keyboard: a US layout types `)` for it, not a shifted `0`.
+#[test]
+fn shift_zero_is_actual_size_in_device_pixels() {
+    for typed in [")", "0"] {
+        run(move |scope| {
+            let view = plain_view();
+            let mut stack = openapp_widget::InterceptionStack::new();
+            let mut effects = openapp_widget::DispatchEffects::default();
+            let mut ctx = EventCtx::new(scope, &mut stack, &mut effects);
+            view.handle(&mut ctx, &char_key("+"));
+            let event = input_recipe::KeyDown {
+                modifiers: Modifiers::NONE.with_shift(true),
+                ..input_recipe::KeyDown::new(Key::Character(typed.to_owned()))
+            }
+            .build();
+            assert_eq!(
+                view.handle(&mut ctx, &event),
+                EventResult::Handled,
+                "Shift+0 typed as {typed:?}"
+            );
+            assert_eq!(
+                view.view_handle().view_mode_signal().peek(),
+                openapp_scene::SceneViewMode::ActualSize(openapp_scene::ScenePixelUnit::Device),
+                "Shift+0 typed as {typed:?}"
+            );
+        });
+    }
+}
+
 /// Turning `viewing_keys` on adds keys and never changes what a canvas key
 /// does: every canvas key leaves an opted-in view exactly where it leaves a
 /// plain one.

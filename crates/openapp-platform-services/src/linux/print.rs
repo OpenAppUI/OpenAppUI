@@ -35,6 +35,22 @@ fn failed(error: impl ToString) -> PrintOutcome {
     PrintOutcome::Failed(PrintFailure::Backend(error.to_string()))
 }
 
+/// Why a portal call failed: the portal runs with no backend for printing (its
+/// Print interface is missing), or it refused.
+fn call_failed(error: zbus::Error) -> PrintOutcome {
+    const MISSING: [&str; 3] = [
+        "org.freedesktop.DBus.Error.UnknownInterface",
+        "org.freedesktop.DBus.Error.UnknownMethod",
+        "org.freedesktop.DBus.Error.UnknownObject",
+    ];
+    match &error {
+        zbus::Error::MethodError(name, ..) if MISSING.contains(&name.as_str()) => {
+            PrintOutcome::Failed(PrintFailure::Unsupported)
+        }
+        _ => failed(error),
+    }
+}
+
 async fn request(
     connection: &zbus::Connection,
     proxy: &zbus::Proxy<'_>,
@@ -80,7 +96,7 @@ async fn request(
                 &(parent, "OpenApp document", Fd::from(file.as_fd()), options),
             )
             .await
-            .map_err(failed)?
+            .map_err(call_failed)?
     } else {
         proxy
             .call(
@@ -94,7 +110,7 @@ async fn request(
                 ),
             )
             .await
-            .map_err(failed)?
+            .map_err(call_failed)?
     };
     if returned.as_str() != path {
         return Err(failed("portal returned an unexpected request path"));
@@ -234,7 +250,7 @@ impl PrintService for LinuxPrintService {
                             .unwrap_or(false)
                     })
             });
-            let result = if available {
+            let printed = available.then(|| {
                 // Export on this worker, retaining the window and Wayland token
                 // through both portal responses. The UI keeps drawing meanwhile.
                 let parent = parent.export();
@@ -243,10 +259,16 @@ impl PrintService for LinuxPrintService {
                     &pdf,
                     parent.identifier(),
                 )
-            } else if bus::is_sandboxed() {
-                PrintOutcome::Failed(PrintFailure::Unsupported)
-            } else {
-                cups(pdf)
+            });
+            let result = match printed {
+                // A portal with no printing is no portal for this job.
+                None | Some(PrintOutcome::Failed(PrintFailure::Unsupported))
+                    if !bus::is_sandboxed() =>
+                {
+                    cups(pdf)
+                }
+                Some(outcome) => outcome,
+                None => PrintOutcome::Failed(PrintFailure::Unsupported),
             };
             sender.send(result);
         });

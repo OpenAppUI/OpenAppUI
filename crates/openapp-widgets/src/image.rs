@@ -494,9 +494,11 @@ impl Renderable for ImageWidget {
         if let Some(native) = metadata.natural_size {
             let dest = fit_dest_rect(self.fit, self.alignment, ctx.direction, native, content);
             if let Some(image) = content_source.url_image {
+                // Keyed by the picture that arrived, not by its address: the
+                // address may give another one later (`invalidate`).
+                let key = ImageHash::from_source(&ImageSource::Image(image.clone()));
                 let decoder = move || Ok(image.clone());
-                ctx.painter
-                    .draw_image_cached(metadata.source_key, &decoder, dest);
+                ctx.painter.draw_image_cached(key, &decoder, dest);
             } else if !matches!(&content_source.source, ImageSource::Url(_)) {
                 let source = content_source.source;
                 let decoder = move || source.decode();

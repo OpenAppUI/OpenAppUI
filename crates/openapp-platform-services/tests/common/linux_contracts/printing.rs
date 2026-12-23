@@ -315,6 +315,28 @@ pub fn sandbox_no_fallback() {
         "sandbox printing must never invoke a host lp executable"
     );
 }
+/// The desktop portal answers for the portals its session has a backend for: a
+/// window manager with only a screen-sharing backend has no Print interface.
+pub fn portal_without_printing() {
+    struct ScreenCast;
+    #[zbus::interface(name = "org.freedesktop.portal.ScreenCast")]
+    impl ScreenCast {
+        #[zbus(property)]
+        fn available_source_types(&self) -> u32 {
+            1
+        }
+    }
+    let _portal = serve(NAME, PATH, ScreenCast);
+    let directory = tempfile::tempdir().unwrap();
+    let document = directory.path().join("document");
+    fixture_script("lp", &format!("/bin/cat > {}", shell_quote(&document)));
+    let service = LinuxPrintService::new();
+    assert_eq!(
+        terminal(service.print_pdf(PDF, None)),
+        PrintOutcome::Completed
+    );
+    assert_eq!(std::fs::read(document).unwrap(), PDF);
+}
 pub fn cups() {
     let directory = tempfile::tempdir().unwrap();
     let arguments = directory.path().join("arguments");

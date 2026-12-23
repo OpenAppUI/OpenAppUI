@@ -6,6 +6,9 @@
 #[allow(unused_imports)]
 pub use openapp_widgets_testkit as common;
 
+#[path = "../support/native_paint_recorder.rs"]
+mod native_paint_recorder;
+
 mod chart_a_basket;
 mod chart_a_colour;
 
@@ -22,10 +25,12 @@ mod chart_a_size;
 mod chart_a_states;
 mod chart_a_ticks;
 mod chart_a_tween;
+mod chart_axis_edges;
 mod chart_axis_settings;
 mod chart_data_cases;
 mod chart_number_formats;
 mod chart_pie_options;
+mod chart_pointer_edges;
 mod chart_secondary_axis;
 mod chart_stacks_paths_labels;
 mod chart_trend_options_combos;

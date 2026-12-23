@@ -597,10 +597,11 @@ impl Renderable for Avatar {
         // happened ONCE, on the main thread, at arrival — this frame only
         // draws an already-decoded handle (R9: no per-frame decode).
         if !rendered_image {
-            if let (Some(source @ ImageSource::Url(_)), Some(key)) =
-                (&self.image_source, self.image_cache_key)
-            {
+            if let Some(source @ ImageSource::Url(_)) = &self.image_source {
                 if let UrlImageState::Ready(img) = url_image_state(source) {
+                    // Keyed by the picture that arrived, not by its address:
+                    // the address may give another one later (`invalidate`).
+                    let key = ImageHash::from_source(&ImageSource::Image(img.clone()));
                     // Ready → draw clipped + Cover, the SAME shape as the eager
                     // `Some(true)` arm above. Cloning the handle is a refcount
                     // bump, never a skia decode.

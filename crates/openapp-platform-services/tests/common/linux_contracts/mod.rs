@@ -145,6 +145,10 @@ pub const CASES: &[Case] = &[
     ),
     ("linux_contracts::print_cups_argv_and_stdin", printing::cups),
     (
+        "linux_contracts::print_portal_without_printing_uses_cups",
+        printing::portal_without_printing,
+    ),
+    (
         "linux_contracts::launcher_bounds_and_owned_reset",
         desktop::launcher,
     ),

@@ -15,7 +15,8 @@ use openapp_a11y::{AxGrid, AxItem, AxRole};
 use openapp_widget::{AccessibilityNode, AxItemCollection};
 
 use super::model::{ChartKind, ChartModel, ChartState, Mark, MarkShape, Scale, SeriesInfo, XValue};
-use super::ticks::{format_series_y, format_x, format_y};
+use super::scale::seconds;
+use super::ticks::{format_series_y, format_size, format_x, format_y};
 use super::Chart;
 use crate::bundled_i18n::tr;
 use crate::collection_a11y::{
@@ -237,7 +238,7 @@ pub(crate) fn grids(chart: &Chart, model: &ChartModel) -> Vec<(u64, AxGrid)> {
                         if sizes {
                             let size = mark.and_then(|m| {
                                 m.size.map(|size| {
-                                    (format_y(chart, size), Some(rect_of(model, &m.shape)))
+                                    (format_size(chart, size), Some(rect_of(model, &m.shape)))
                                 })
                             });
                             cells.push(size.unwrap_or((String::new(), None)));
@@ -349,7 +350,7 @@ pub(crate) fn point_name(chart: &Chart, model: &ChartModel, mark: &Mark) -> Stri
         Some(size) => ax_readout(tr!(
             "chart-point-size",
             point = point,
-            size = format_y(chart, size)
+            size = format_size(chart, size)
         )),
         None => point,
     }
@@ -412,7 +413,12 @@ fn summary(chart: &Chart, model: &ChartModel) -> String {
     }
     let series = visible_series(model) as u64;
     let marks = visible(model);
-    if let (Scale::Time { .. }, Some(first), Some(last)) = (&model.x, marks.first(), marks.last()) {
+    let times = marks.iter().filter_map(|m| Some((seconds(&m.key.x)?, *m)));
+    if let (Scale::Time { .. }, Some((_, first)), Some((_, last))) = (
+        &model.x,
+        times.clone().min_by_key(|(at, _)| *at),
+        times.max_by_key(|(at, _)| *at),
+    ) {
         let (from, to) = (format_x(chart, &first.key.x), format_x(chart, &last.key.x));
         return ax_readout(tr!(
             "chart-summary-range",
@@ -458,7 +464,7 @@ fn visible_series(model: &ChartModel) -> usize {
 }
 
 /// The distinct x values of `marks`: in category order on a category axis,
-/// ascending on a number axis, else in first-seen order.
+/// ascending on a number or time axis, else in first-seen order.
 fn xs_in_order<'m>(model: &ChartModel, marks: &[&'m Mark]) -> Vec<(&'m XValue, u32)> {
     let mut xs: Vec<(&XValue, u32)> = Vec::new();
     for m in marks {
@@ -480,7 +486,10 @@ fn xs_in_order<'m>(model: &ChartModel, marks: &[&'m Mark]) -> Vec<(&'m XValue, u
         }
         _ => xs.sort_by(|(a, _), (b, _)| match (a, b) {
             (XValue::Number(a), XValue::Number(b)) => a.total_cmp(b),
-            _ => std::cmp::Ordering::Equal,
+            _ => match (seconds(a), seconds(b)) {
+                (Some(a), Some(b)) => a.cmp(&b),
+                _ => std::cmp::Ordering::Equal,
+            },
         }),
     }
     xs

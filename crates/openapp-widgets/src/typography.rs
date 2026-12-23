@@ -398,6 +398,42 @@ pub(crate) fn shared_paragraph(
     shared_label(cascade, Some(direction), text, size, color)
 }
 
+/// [`shared_paragraph`] in `width`: a label too long for it is cut there, with
+/// an ellipsis, on its one line.
+pub(crate) fn fitted_paragraph(
+    cascade: &ComputedStyle,
+    direction: openapp_geo::LayoutDirection,
+    text: &str,
+    size: f32,
+    color: openapp_paint::Color,
+    width: f32,
+) -> std::rc::Rc<openapp_text::LaidOutParagraph> {
+    let whole = shared_paragraph(cascade, direction, text, size, color);
+    // Half a pixel of slack: a box measured from this very label may round
+    // below it.
+    if openapp_paint::Paragraph::intrinsic_size(&*whole).width <= width + 0.5 {
+        return whole;
+    }
+    let style = text_style(cascade, size, color);
+    let key = (
+        display_text(cascade, text).into_owned(),
+        openapp_text::ShapingKey::new(
+            &style,
+            &openapp_text::ParagraphOptions::default(),
+            direction,
+        ),
+        width.to_bits(),
+    );
+    let kept = SHARED.with(|shared| shared.borrow_mut().elided.get(&key).cloned());
+    let elided = kept.unwrap_or_else(|| {
+        let elided =
+            openapp_text::TextLayoutEngine::new().elide_to_width(&key.0, &style, width, direction);
+        SHARED.with(|shared| shared.borrow_mut().elided.insert(key, elided.clone()));
+        elided
+    });
+    shared_paragraph(cascade, direction, &elided, size, color)
+}
+
 /// Labels kept by [`shared_label`].
 const SHARED_LABELS: usize = 512;
 
@@ -406,6 +442,8 @@ struct SharedLabels {
         (String, openapp_text::ShapingKey),
         std::rc::Rc<openapp_text::LaidOutParagraph>,
     >,
+    /// What [`fitted_paragraph`] cut each long label to, at each width.
+    elided: openapp_paint::cache::SoftCache<(String, openapp_text::ShapingKey, u32), String>,
     /// The font install the kept paragraphs were shaped under: which face a
     /// family resolves to is not part of the key.
     install_generation: u64,
@@ -416,6 +454,7 @@ struct SharedLabels {
 std::thread_local! {
     static SHARED: std::cell::RefCell<SharedLabels> = std::cell::RefCell::new(SharedLabels {
         table: openapp_paint::cache::SoftCache::new(SHARED_LABELS),
+        elided: openapp_paint::cache::SoftCache::new(SHARED_LABELS),
         install_generation: openapp_text::font_install_generation(),
         #[cfg(test)]
         shaped: 0,
@@ -451,6 +490,7 @@ fn shared_label(
         let mut shared = shared.borrow_mut();
         if shared.install_generation != generation {
             shared.table = openapp_paint::cache::SoftCache::new(SHARED_LABELS);
+            shared.elided = openapp_paint::cache::SoftCache::new(SHARED_LABELS);
             shared.install_generation = generation;
         }
         shared.table.get(&key).cloned()
@@ -604,6 +644,7 @@ std::thread_local! {
     static SHARED_CONTENT_TABLE: std::cell::RefCell<SharedLabels> =
         std::cell::RefCell::new(SharedLabels {
             table: openapp_paint::cache::SoftCache::new(SHARED_CONTENT),
+            elided: openapp_paint::cache::SoftCache::new(SHARED_LABELS),
             install_generation: openapp_text::font_install_generation(),
             #[cfg(test)]
             shaped: 0,

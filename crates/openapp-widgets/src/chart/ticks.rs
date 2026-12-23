@@ -116,9 +116,10 @@ impl ChartAxis {
     }
 }
 
-/// A value a log axis cannot show (at or below zero) reads as missing: a
-/// line breaks there, a bar or a dot is not drawn. A category axis (a bar
-/// chart's x) takes no log.
+/// A value its own log axis cannot show (at or below zero) reads as missing: a
+/// line breaks there, a bar or a dot is not drawn. A series on the secondary
+/// axis answers to that axis alone. A category axis (a bar chart's x) takes no
+/// log.
 pub(crate) fn off_log_axes(points: &mut [DataPoint], chart: &Chart) {
     if matches!(
         chart.kind,
@@ -126,11 +127,19 @@ pub(crate) fn off_log_axes(points: &mut [DataPoint], chart: &Chart) {
     ) {
         return;
     }
-    let y_log = chart.cartesian.y_axis.log_base().is_some();
+    let (y_log, y2_log) = (
+        chart.cartesian.y_axis.log_base().is_some(),
+        chart.cartesian.y2_axis.log_base().is_some(),
+    );
     let x_log =
         chart.cartesian.x_axis.log_base().is_some() && !matches!(chart.kind, ChartKind::Bar { .. });
     for p in points {
-        if (y_log && p.y.is_some_and(|y| y <= 0.0))
+        let log = if super::legend::on_secondary(chart, &p.series) {
+            y2_log
+        } else {
+            y_log
+        };
+        if (log && p.y.is_some_and(|y| y <= 0.0))
             || (x_log && matches!(p.x, XValue::Number(v) if v <= 0.0))
         {
             p.y = None;
@@ -192,7 +201,7 @@ pub(crate) fn value_domain(
             } else {
                 (lo.min(0.0), hi.max(0.0) + step)
             };
-            ((lo / step).floor() * step, (hi / step).ceil() * step)
+            (steps_below(lo, step) * step, steps_above(hi, step) * step)
         }
         None if nice => nice_domain(lo, hi, length, vertical),
         None => (lo, hi),
@@ -667,16 +676,41 @@ pub(crate) fn nice_domain(min: f64, max: f64, length: f32, vertical: bool) -> (f
     let step = nice_step(share(min, max, target));
     let end = |v: f64| v.clamp(f64::MIN, f64::MAX);
     (
-        end((min / step).floor() * step),
-        end((max / step).ceil() * step),
+        end(steps_below(min, step) * step),
+        end(steps_above(max, step) * step),
     )
 }
 
-/// Whether `v` is a whole multiple of `step`.
+/// `v / step`, a whole number when it is one but for the rounding of the
+/// division (`0.07 / 0.01` is `7.000000000000001`).
+fn steps(v: f64, step: f64) -> f64 {
+    let q = v / step;
+    if (q - q.round()).abs() <= 1e-9 * q.abs().max(1.0) {
+        q.round()
+    } else {
+        q
+    }
+}
+
+/// How many whole steps reach `v` from below.
+fn steps_below(v: f64, step: f64) -> f64 {
+    steps(v, step).floor()
+}
+
+/// How many whole steps reach `v` from above.
+fn steps_above(v: f64, step: f64) -> f64 {
+    steps(v, step).ceil()
+}
+
+/// Whether `v` is a whole multiple of `step` (a value far smaller than the step
+/// is none, unless it is zero).
 fn multiple(v: f64, step: f64) -> bool {
     let q = v / step;
-    (q - q.round()).abs() < 1e-6
+    (q - q.round()).abs() <= 1e-6 * q.abs().min(1.0)
 }
+
+/// The most fraction digits a tick label takes.
+const MAX_DIGITS: u8 = 20;
 
 /// The tick values of a linear domain, with the fraction digits their step
 /// needs. `snap_ends`: the domain was niced (a value axis), so both ends are ticks.
@@ -694,11 +728,11 @@ fn linear_values(min: f64, max: f64, target: f64, snap_ends: bool) -> Vec<(f64, 
             .find(|s| multiple(min, *s) && multiple(max, *s))
             .unwrap_or(step);
     }
-    let digits = (0u8..=10)
+    let digits = (0..=MAX_DIGITS)
         .find(|d| multiple(step * 10f64.powi(i32::from(*d)), 1.0))
-        .unwrap_or(10);
-    let first = (min / step).ceil() as i64;
-    let last = (max / step).floor() as i64;
+        .unwrap_or(MAX_DIGITS);
+    let first = steps_above(min, step) as i64;
+    let last = steps_below(max, step) as i64;
     (first..=last)
         .map(|i| (if i == 0 { 0.0 } else { i as f64 * step }, digits))
         .collect()
@@ -709,7 +743,11 @@ fn stepped_values(min: f64, max: f64, step: f64) -> Vec<(f64, u8)> {
     let digits = digits_of(step).max(digits_of(min));
     let count = ((max - min) / step + 1e-9).floor() as i64;
     (0..=count)
-        .map(|i| (min + i as f64 * step, digits))
+        .map(|i| {
+            let v = min + i as f64 * step;
+            // Zero, but for the rounding of the sum.
+            (if v.abs() < step * 1e-9 { 0.0 } else { v }, digits)
+        })
         .collect()
 }
 
@@ -725,11 +763,28 @@ fn log_values(min: f64, max: f64, base: f64) -> Vec<(f64, u8)> {
         .collect()
 }
 
-/// The fraction digits `v` needs (two for one that never ends, a power of e).
+/// The fraction digits `v` needs ([`plain_digits`] for one that never ends, a
+/// power of e).
 fn digits_of(v: f64) -> u8 {
-    (0u8..=10)
+    (0..=MAX_DIGITS)
         .find(|d| multiple(v * 10f64.powi(i32::from(*d)), 1.0))
-        .unwrap_or(2)
+        .unwrap_or_else(|| plain_digits(v))
+}
+
+/// The fraction digits a value with no format of its own is read to: two, and
+/// past them as many as keep two digits of a small one (`0.0042`, not `0`).
+/// Below `1e-12` a value is the noise of a sum, and reads as zero.
+fn plain_digits(v: f64) -> u8 {
+    let v = v.abs();
+    if !(1e-12..0.1).contains(&v) {
+        return 2;
+    }
+    (1 - v.log10().floor() as i32).clamp(2, 13) as u8
+}
+
+/// A number with no format of its own ([`plain_digits`]).
+fn plain(v: f64) -> Value {
+    Value::number(v, NumberOptions::frac(0, plain_digits(v)))
 }
 
 /// A time domain's ticks in its largest fitting unit: (seconds, the x value, the default label).
@@ -887,11 +942,12 @@ pub(crate) fn x_label(labels: &Labels<'_>, x: &XValue) -> String {
         .unwrap_or_else(|| default_x_text(x, &labels.locale))
 }
 
-/// An x value's default text: a number to two fraction digits, a date or
+/// An x value's default text: a number to two fraction digits (a small one to
+/// two of its own), a date or
 /// date-time at the medium length, a category's own label.
 pub(crate) fn default_x_text(x: &XValue, locale: &Locale) -> String {
     match x {
-        XValue::Number(v) => text(&Value::number(*v, NumberOptions::frac(0, 2)), locale),
+        XValue::Number(v) => text(&plain(*v), locale),
         XValue::Date(date) => text(&Value::date(*date, DateStyle::Medium), locale),
         XValue::DateTime(date_time) => {
             text(&Value::date_time(*date_time, DateStyle::Medium), locale)
@@ -928,6 +984,12 @@ pub(crate) fn format_y(chart: &Chart, y: f64) -> String {
     format_with(chart, chart.cartesian.y_format.as_ref(), y)
 }
 
+/// The text of a bubble's size: a plain number, for the value axis' format (a
+/// percentage, a currency) is not the size's.
+pub(crate) fn format_size(chart: &Chart, size: f64) -> String {
+    format_with(chart, None, size)
+}
+
 /// The text of `series`' value `y`: its axis' format (`.y2_format` for a
 /// series on the secondary axis).
 pub(crate) fn format_series_y(chart: &Chart, series: &super::model::SeriesKey, y: f64) -> String {
@@ -942,7 +1004,7 @@ fn format_with(chart: &Chart, format: Option<&AxisFormat>, y: f64) -> String {
     let locale = locale(chart);
     format
         .and_then(|f| f.number_text(y, None, &locale))
-        .unwrap_or_else(|| text(&Value::number(y, NumberOptions::frac(0, 2)), &locale))
+        .unwrap_or_else(|| text(&plain(y), &locale))
 }
 
 impl Chart {

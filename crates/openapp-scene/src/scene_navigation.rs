@@ -262,6 +262,10 @@ impl<N: SceneNode> SceneView<N> {
                     "0" => {
                         h.actual_size(unit(modifiers.shift));
                     }
+                    // `Shift+0` as a US keyboard types it.
+                    ")" if modifiers.shift => {
+                        h.actual_size(ScenePixelUnit::Device);
+                    }
                     _ => return EventResult::Ignored,
                 },
                 Key::Home if self.control.viewing_keys.get() => {
