@@ -48,7 +48,7 @@ fn region_less(id: &LanguageIdentifier) -> Locale {
 }
 
 /// Whether two identifiers are in the same group (same language and script).
-fn same_group(a: &LanguageIdentifier, b: &LanguageIdentifier) -> bool {
+pub(crate) fn same_group(a: &LanguageIdentifier, b: &LanguageIdentifier) -> bool {
     a.language == b.language && a.script == b.script
 }
 

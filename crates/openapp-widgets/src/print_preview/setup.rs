@@ -1,12 +1,10 @@
 //! One existing Property session for the complete native PageSetup.
 use super::*;
+use crate::bundled_i18n::live_message;
 use crate::{Accessible, Property, PropertyError, PropertyValueState};
 use openapp_signals::SignalBinding;
 use openapp_widget::Sizable;
 
-pub(super) fn tr(key: &str) -> String {
-    crate::canvas_editor::tr(key)
-}
 pub(super) fn validate(s: &PageSetup) -> Result<(), PrintPreviewError> {
     let dimensions = [s.page_width, s.page_height];
     let margins = [s.margin_top, s.margin_right, s.margin_bottom, s.margin_left];
@@ -39,7 +37,7 @@ pub(super) fn build(handle: Preview) -> crate::Column {
     let apply = handle.clone();
     let property = Property::new(
         "print-page-setup",
-        crate::bundled_i18n::tr!("preview-page-setup").into_owned(),
+        crate::bundled_i18n::live_tr!("preview-page-setup"),
         PageSetup::default(),
         move || {
             if !read.is_live() || read.is_printing() {
@@ -123,40 +121,29 @@ pub(super) fn build(handle: Preview) -> crate::Column {
             );
             let mut fields = crate::column()
                 .child(crate::labeled(
-                    crate::bundled_i18n::tr!("preview-paper").into_owned(),
+                    crate::bundled_i18n::live_tr!("preview-paper"),
                     crate::dropdown(paper).options(vec![
                         (
                             Paper::Letter,
-                            crate::bundled_i18n::tr!("preview-letter")
-                                .into_owned()
-                                .into(),
+                            crate::bundled_i18n::live_tr!("preview-letter"),
                         ),
-                        (
-                            Paper::A4,
-                            crate::bundled_i18n::tr!("preview-a4").into_owned().into(),
-                        ),
+                        (Paper::A4, crate::bundled_i18n::live_tr!("preview-a4")),
                         (
                             Paper::Custom,
-                            crate::bundled_i18n::tr!("preview-custom")
-                                .into_owned()
-                                .into(),
+                            crate::bundled_i18n::live_tr!("preview-custom"),
                         ),
                     ]),
                 ))
                 .child(crate::labeled(
-                    crate::bundled_i18n::tr!("preview-orientation").into_owned(),
+                    crate::bundled_i18n::live_tr!("preview-orientation"),
                     crate::dropdown(orientation).options(vec![
                         (
                             Orientation::Portrait,
-                            crate::bundled_i18n::tr!("preview-portrait")
-                                .into_owned()
-                                .into(),
+                            crate::bundled_i18n::live_tr!("preview-portrait"),
                         ),
                         (
                             Orientation::Landscape,
-                            crate::bundled_i18n::tr!("preview-landscape")
-                                .into_owned()
-                                .into(),
+                            crate::bundled_i18n::live_tr!("preview-landscape"),
                         ),
                     ]),
                 ));
@@ -192,16 +179,14 @@ pub(super) fn build(handle: Preview) -> crate::Column {
                     .step(1.)
                     .precision(2)
                     .scroll_to_step(false)
-                    .accessibility_label(tr(key))
+                    .accessibility_label(live_message(key))
                     .width(130.);
                 preparations.push(field.preparation());
-                fields = fields.child(crate::labeled(tr(key), field));
+                fields = fields.child(crate::labeled(live_message(key), field));
             }
             let preparation = crate::EditorPreparation::all(preparations);
             p.editor(
-                fields.child(crate::text(
-                    crate::bundled_i18n::tr!("preview-units").into_owned(),
-                )),
+                fields.child(crate::text(crate::bundled_i18n::live_tr!("preview-units"))),
                 Some(preparation),
             )
         })

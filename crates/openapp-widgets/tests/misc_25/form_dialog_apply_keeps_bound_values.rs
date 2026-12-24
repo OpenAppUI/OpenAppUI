@@ -136,3 +136,45 @@ fn reset_on_apply_is_an_opt_in_builder() {
         "the public baseline has no `FormDialog::reset_on_apply(bool)` builder"
     );
 }
+
+struct Subscribe(Signal<bool>);
+
+impl FormFields for Subscribe {
+    type Values = bool;
+    fn values(&self) -> bool {
+        self.0.peek()
+    }
+    fn fields(&self) -> Vec<FormField> {
+        vec![FormField::new(
+            "Send me news",
+            FormFieldKind::toggle(self.0.clone()),
+            false,
+        )]
+    }
+    fn validate(&self) -> Result<(), FormError> {
+        Ok(())
+    }
+}
+
+/// `reset_on_apply(true)` resets EVERY field: a toggle goes back to its value
+/// at construction, as a number and a select do. Without it a toggle keeps the
+/// applied value.
+#[test]
+fn reset_on_apply_resets_a_toggle() {
+    on_main(|| {
+        for (reset, initial, after) in [
+            (true, false, false),
+            (true, true, true),
+            (false, false, true),
+        ] {
+            let on = Signal::new(initial);
+            let dialog = openapp_widget::build_arena::paint_build(|| {
+                FormDialog::new(Signal::new(true), Subscribe(on.clone())).reset_on_apply(reset)
+            });
+            on.set(!initial);
+            dialog.try_apply();
+            openapp_signals::SignalRuntime::flush();
+            assert_eq!(on.peek(), after, "reset {reset}, initial {initial}");
+        }
+    });
+}

@@ -49,10 +49,10 @@
 //!
 //! An entry is AUTO-evictable iff it has **zero widget subscribers**
 //! ([`SignalRuntime::signal_widget_subscriber_count`] `== 0`) **and** is not a
-//! genuinely in-flight fetch (`!in_flight`). Because a terminal `Ready`/`Failed`
-//! entry always carries `in_flight == false` (both are set together in
+//! genuinely in-flight fetch (`in_flight` is `None`). Because a terminal `Ready`/`Failed`
+//! entry always carries `in_flight: None` (both are set together in
 //! `arrive`), this is exactly the amendment's *"zero-widget-subscriber AND
-//! (terminal OR !in_flight)"* with the redundant `terminal` disjunct folded out.
+//! (terminal OR not in flight)"* with the redundant `terminal` disjunct folded out.
 //! Consequences:
 //!
 //! - a live-subscribed entry (a painting widget holds the signal-side edge) is
@@ -227,12 +227,12 @@ struct Entry {
     /// request and every state transition — the min-`last_touch` entry is the
     /// eviction victim.
     last_touch: u64,
-    /// `true` only while a fetch is genuinely in flight for this key
-    /// ([`spawn_kick`] returned `true` and no `arrive` has resolved it yet). An
+    /// The fetch this entry waits for ([`spawn_kick`]), until [`arrive`]
+    /// resolves it; the result of any other fetch is not this entry's. An
     /// in-flight entry is exempt from AUTO eviction so fetched bytes are not
-    /// wasted. `false` for terminal (`Ready`/`Failed`) entries and for
+    /// wasted. `None` for terminal (`Ready`/`Failed`) entries and for
     /// never-kicked `Loading` entries (spawner-absent / non-`Url`).
-    in_flight: bool,
+    in_flight: Option<u64>,
     /// Cached decoded footprint of the entry's current state
     /// ([`UrlImageState::decoded_bytes`]). Maintained at every transition so the
     /// budget total is a pure map fold with no signal reads.
@@ -245,6 +245,9 @@ struct Registry {
     /// Monotone recency clock; incremented on every touch, stamped into
     /// [`Entry::last_touch`].
     clock: u64,
+    /// Fetches started so far. A key can have several running at once (a
+    /// reload starts one while an older one runs), told apart by this number.
+    fetches: u64,
     /// Decoded-byte budget; eviction drives the total under this.
     byte_budget: usize,
 }
@@ -254,6 +257,7 @@ impl Default for Registry {
         Registry {
             map: HashMap::new(),
             clock: 0,
+            fetches: 0,
             byte_budget: URL_IMAGE_DEFAULT_BYTE_BUDGET,
         }
     }
@@ -309,12 +313,12 @@ fn source_entry(src: &ImageSource, retain: bool) -> (Signal<UrlImageState>, Opti
     // per-URL leak this bounded registry removes.
     let owner = Signal::new(UrlImageState::Loading);
     let sig = owner.clone();
-    // Kick the fetch (spawner-gated); `in_flight` is true iff a fetch actually
+    // Kick the fetch (spawner-gated); `in_flight` is `Some` iff a fetch actually
     // spawned, gating this entry out of AUTO eviction while it is in flight.
     // An Image binding observes metadata during construction, but the app
     // chooses its executor after building the tree. Its first layout starts
     // the request. Ordinary public loader reads retain their eager behavior.
-    let in_flight = !retain && spawn_kick(key, src);
+    let in_flight = if retain { None } else { spawn_kick(key, src) };
     let live_readers = std::rc::Rc::new(());
     let lease = retain.then(|| UrlImageLease {
         _live: live_readers.clone(),
@@ -370,39 +374,40 @@ pub(crate) fn request_url_image(src: &ImageSource) {
     }
     let key = ImageHash::from_source(src);
     let kick = URL_IMAGE_REGISTRY.with(|r| {
-        let mut registry = r.borrow_mut();
-        let Some(entry) = registry.map.get_mut(&key) else {
-            return false;
-        };
-        if entry.in_flight || !matches!(entry.signal.peek(), UrlImageState::Loading) {
-            return false;
-        }
-        entry.in_flight = true;
-        true
+        r.borrow().map.get(&key).is_some_and(|entry| {
+            entry.in_flight.is_none() && matches!(entry.signal.peek(), UrlImageState::Loading)
+        })
     });
-    if kick && !spawn_kick(key, src) {
+    if kick {
+        let in_flight = spawn_kick(key, src);
         URL_IMAGE_REGISTRY.with(|r| {
             if let Some(entry) = r.borrow_mut().map.get_mut(&key) {
-                entry.in_flight = false;
+                entry.in_flight = in_flight;
             }
         });
     }
 }
 
 /// Spawner-gated worker kick: fetch `src`'s bytes off the main thread and land
-/// them through [`arrive`]`(key, ..)` on the SAME registered cell (resolved by
+/// them through [`arrive`]`(key, fetch, ..)` on the SAME registered cell (resolved by
 /// `key`, never a captured handle). Shared by the first-load path and
 /// [`invalidate`]'s re-kick.
 ///
-/// Returns `true` iff a fetch was actually spawned (a spawner is installed AND
-/// `src` is a `Url`). A `false` return leaves the entry `Loading` with
-/// `in_flight == false` — the R8 sync fallback, and eligible for eviction as a
+/// Returns the fetch's number iff one was actually spawned (a spawner is
+/// installed AND `src` is a `Url`). `None` leaves the entry `Loading` with no
+/// fetch in flight — the R8 sync fallback, and eligible for eviction as a
 /// dead entry (never a wasted in-flight fetch, because none was kicked).
-fn spawn_kick(key: ImageHash, src: &ImageSource) -> bool {
+#[cfg_attr(debug_assertions, inline(never))]
+fn spawn_kick(key: ImageHash, src: &ImageSource) -> Option<u64> {
     // R8 guard: only kick when a spawner is installed on this thread.
     if openapp_async::spawner_installed() {
         if let Some(url) = url_str(src) {
             let req = openapp_net::Request::get(url);
+            let fetch = URL_IMAGE_REGISTRY.with(|r| {
+                let mut reg = r.borrow_mut();
+                reg.fetches += 1;
+                reg.fetches
+            });
             openapp_async::spawn_blocking(move || {
                 // WORKER (or synchronous under `noop_spawner`). `fetch_blocking`
                 // is the spec's entry for callers already on a worker: `file://`
@@ -422,12 +427,12 @@ fn spawn_kick(key: ImageHash, src: &ImageSource) -> bool {
                 // Marshal home carrying ONLY `Send` values: the key (`[u8; 32]`)
                 // and the `Result<Vec<u8>, String>`. The `!Send` `Signal` is
                 // never captured — it is resolved on the main thread in `arrive`.
-                openapp_async::main_thread_post(move || arrive(key, out));
+                openapp_async::main_thread_post(move || arrive(key, fetch, out));
             });
-            return true;
+            return Some(fetch);
         }
     }
-    false
+    None
 }
 
 /// Explicitly reload a URL image: reset the registered cell to `Loading` and
@@ -437,7 +442,8 @@ fn spawn_kick(key: ImageHash, src: &ImageSource) -> bool {
 /// - **Present key** — reset the EXISTING cell to `Loading` (live subscribers
 ///   see the `Failed` → `Loading` transition), re-kick, and record the new
 ///   `in_flight` + `last_touch`. The re-kick's `arrive` resolves the cell by
-///   `key`, so it lands on the SAME cell.
+///   `key`, so it lands on the SAME cell. A fetch that was already running is
+///   superseded: its result is dropped, also when it finishes last.
 /// - **Absent key** — behave like a first request (mint `Loading` + kick) by
 ///   delegating to `signal_for`, so `invalidate` is total and never silently
 ///   no-ops on an unseen source (or a source evicted under budget pressure).
@@ -538,7 +544,7 @@ fn entry_budget_cost(e: &Entry) -> usize {
 /// disjunct fires only if the spawner was later torn down). The zero-subscriber
 /// half of the predicate is applied separately by the caller.
 fn in_flight_evictable(e: &Entry, now: u64, spawner_installed: bool) -> bool {
-    if !e.in_flight {
+    if e.in_flight.is_none() {
         return true;
     }
     !spawner_installed || now.saturating_sub(e.last_touch) >= URL_IMAGE_IN_FLIGHT_EVICT_AGE
@@ -655,14 +661,18 @@ fn url_str(src: &ImageSource) -> Option<String> {
 /// resurrection. Only a present key is decoded and set — so an evicted key never
 /// re-materialises, and a wasted main-thread decode under eviction is avoided.
 #[cfg_attr(debug_assertions, inline(never))]
-fn arrive(key: ImageHash, out: Result<Vec<u8>, String>) {
+fn arrive(key: ImageHash, fetch: u64, out: Result<Vec<u8>, String>) {
     // REORDER: resolve the cell by key BEFORE decoding. Absent → the entry was
-    // evicted; drop the bytes on the floor.
-    let sig = match URL_IMAGE_REGISTRY.with(|r| r.borrow().map.get(&key).map(|e| e.signal.clone()))
-    {
-        Some(sig) => sig,
-        None => return,
-    };
+    // evicted; waiting for another fetch → a reload replaced this one. Either
+    // way, drop the bytes on the floor.
+    let waiting = URL_IMAGE_REGISTRY.with(|r| {
+        r.borrow()
+            .map
+            .get(&key)
+            .filter(|entry| entry.in_flight == Some(fetch))
+            .map(|entry| entry.signal.clone())
+    });
+    let Some(sig) = waiting else { return };
     // Present: decode exactly once.
     let state = match out {
         Ok(bytes) => match Image::from_encoded_bytes(&bytes) {
@@ -680,7 +690,7 @@ fn arrive(key: ImageHash, out: Result<Vec<u8>, String>) {
         reg.clock += 1;
         let now = reg.clock;
         if let Some(entry) = reg.map.get_mut(&key) {
-            entry.in_flight = false;
+            entry.in_flight = None;
             entry.last_touch = now;
             entry.bytes = bytes;
         }

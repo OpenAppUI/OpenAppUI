@@ -46,7 +46,8 @@ use super::Chart;
 /// The points as the chart reads them: each numbered by how often its series
 /// has had its x before, in data order ([`DataPoint::occurrence`] — a repeated
 /// category label is a position of its own, a repeated x a point of its own),
-/// and a NaN or infinite value read as missing.
+/// and a NaN or infinite value (or x, which has no place on an axis) read as
+/// missing.
 pub(crate) fn numbered(mut points: Vec<DataPoint>) -> Vec<DataPoint> {
     let mut seen: std::collections::HashMap<(SeriesKey, XValue), u32> =
         std::collections::HashMap::new();
@@ -54,9 +55,14 @@ pub(crate) fn numbered(mut points: Vec<DataPoint>) -> Vec<DataPoint> {
         let n = seen.entry((p.series.clone(), p.x.clone())).or_insert(0);
         p.occurrence = *n;
         *n += 1;
-        p.y = p.y.filter(|v| v.is_finite());
+        p.y = p.y.filter(|v| v.is_finite() && has_place(&p.x));
     }
     points
+}
+
+/// Whether an axis has a place for `x`: a number only when it is finite.
+pub(crate) fn has_place(x: &XValue) -> bool {
+    !matches!(x, XValue::Number(v) if !v.is_finite())
 }
 
 /// The series in key insertion order, each with its palette slot (insertion

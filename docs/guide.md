@@ -5790,7 +5790,7 @@ The dialog calls `fields()` once, when you make it. Each field binds its value t
 
 Apply first makes each text and number field ready, as *Forms, editing and validation*, section "Make editors ready before Apply", describes. A refusal shows at its field. Then Apply runs `validate()`. On `Err`, the dialog stays open and shows the message in the form. On `Ok`, `applied()` fires with `values()`, and the dialog closes. Cancel, Escape and an outside click fire `cancelled()`.
 
-After Apply, the bound signals keep the applied values. This suits a settings form. For an "add item" form, call `reset_on_apply(true)`. Then, after `applied()` fires, text and password fields become empty. Number and select fields go back to their values at construction.
+After Apply, the bound signals keep the applied values. This suits a settings form. For an "add item" form, call `reset_on_apply(true)`. Then, after `applied()` fires, text and password fields become empty. Number, select and toggle fields go back to their values at construction.
 
 `last_error_signal()` reads the last validation error. `try_apply()` and `trigger_cancel()` run Apply and Cancel from code. `actions(apply, cancel)` replaces the two stock buttons. *Controls* describes the single controls and the `labeled` and `form` layouts.
 
@@ -15715,7 +15715,7 @@ fn main() -> Result<(), PlatformError> {
 
 `set_locale` does nothing for the locale that is already active. For a new locale it sets the signals and flushes them, so every subscriber has run again when the call returns. `set_locale` does not negotiate: it accepts any `Locale`, and the translator falls back key by key. A later change of the system language list or region negotiates again and replaces the choice of the user.
 
-The fallback chain for one key is: the requested locale, its language without the region, the other catalogs in table order, and last `en-US`.
+The fallback chain for one key is: the requested locale, its language without the region, the other catalogs of its language, the rest in table order, and last `en-US`.
 
 ### Code without a WidgetApp
 

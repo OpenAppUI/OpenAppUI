@@ -548,6 +548,12 @@ impl<T: Number> CommitEngine<T> {
             self.step_value(false);
         }
     }
+    /// Commit what is being typed, so a step starts from the number on screen.
+    fn commit_typed_text(&self) {
+        if self.text.peek() != *self.last_valid.borrow() {
+            self.commit_text(false);
+        }
+    }
     fn refresh_valid_text(&self) {
         self.input_error.set_if_changed(None);
         let text = self.format_current();
@@ -2132,9 +2138,7 @@ impl<T: Number> Widget for NumberField<T> {
                 modifiers: openapp_platform::Modifiers::NONE,
                 ..
             } => {
-                if self.engine.text.peek() != *self.engine.last_valid.borrow() {
-                    self.engine.commit_text(false);
-                }
+                self.engine.commit_typed_text();
                 if *key == Key::ArrowUp {
                     self.apply_step_up_impl();
                 } else {
@@ -2142,7 +2146,11 @@ impl<T: Number> Widget for NumberField<T> {
                 }
                 EventResult::Handled
             }
-            UiEvent::Scroll { delta_y, .. } => {
+            // A field that does not step on the wheel leaves it to the page.
+            UiEvent::Scroll { delta_y, .. } if self.scroll_to_step => {
+                if *delta_y != 0.0 {
+                    self.engine.commit_typed_text();
+                }
                 self.apply_scroll_tick_impl(*delta_y);
                 EventResult::Handled
             }
@@ -2172,8 +2180,10 @@ impl<T: Number> Widget for NumberField<T> {
                     .expect(openapp_widget::UNPREPARED_GEOMETRY_MSG)
                     .rects;
                 if self.geometry_bounds.visual_contains(up_rect, local) {
+                    self.engine.commit_typed_text();
                     self.apply_step_up_impl();
                 } else if self.geometry_bounds.visual_contains(down_rect, local) {
+                    self.engine.commit_typed_text();
                     self.apply_step_down_impl();
                 } else {
                     return EventResult::Ignored;

@@ -218,4 +218,3 @@ impl<N: SceneNode + 'static> EdgePan<N> {
         *slot = Some(timer);
     }
 }
-pub(crate) use crate::bundled_i18n::message as tr;

@@ -200,7 +200,9 @@ pub(crate) fn build(
             }
         })
         .collect();
-    // Series by series, each in x order (the index's storage contract).
+    // Series by series, each in x order (the index's storage contract). By the
+    // series' place, not its slot: every series past the palette shares one.
+    let place = |m: &Mark| series.iter().position(|s| s.key == m.key.series);
     marks.sort_by(|a, b| {
         let x = |m: &Mark| {
             if let XValue::Number(v) = m.key.x {
@@ -210,8 +212,8 @@ pub(crate) fn build(
             }
         };
         // A repeated x keeps its points in data order.
-        a.slot
-            .cmp(&b.slot)
+        place(a)
+            .cmp(&place(b))
             .then(x(a).total_cmp(&x(b)))
             .then(a.key.occurrence.cmp(&b.key.occurrence))
     });

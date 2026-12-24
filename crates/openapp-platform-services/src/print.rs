@@ -57,7 +57,7 @@ pub enum PrintFailure {
     /// there; macOS, Linux and Windows have native backends), or the Linux
     /// backend found nothing to take the job when it ran: inside a Flatpak or
     /// Snap sandbox without a print portal, or outside one with neither a
-    /// portal nor the CUPS `lp` command. `is_available` stays `true` in the
+    /// portal that prints nor the CUPS `lp` command. `is_available` stays `true` in the
     /// second case: it reports the backend, and does not probe the session.
     Unsupported,
     /// The bytes handed to [`PrintService::print_pdf`] could not be decoded into

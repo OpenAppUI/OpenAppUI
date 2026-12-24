@@ -21,6 +21,7 @@ mod behav_react_two_window_no_cross_rebuild;
 mod behav_register_children_trace_span_emitted;
 mod behav_selection_highlight_pixels;
 mod behav_td_ime_settle_crossfade_teardown;
+mod behav_url_image_reload_wins_over_an_older_fetch;
 mod behav_w311_image_frames;
 mod behav_w311_image_sizing;
 mod behav_w311_image_source;

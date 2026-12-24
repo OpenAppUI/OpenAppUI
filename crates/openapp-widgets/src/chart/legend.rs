@@ -7,7 +7,9 @@ use openapp_geo::space::{Local, Rect};
 use openapp_style::ComputedStyle;
 use openapp_widget::{InkSurfaceStyle, LocalPaintCtx};
 
-use super::model::{ChartKind, ChartModel, HiddenSeries, LegendPlacement, SeriesInfo, SeriesKey};
+use super::model::{
+    ChartKind, ChartModel, ChartState, HiddenSeries, LegendPlacement, SeriesInfo, SeriesKey,
+};
 use super::Chart;
 
 /// One legend entry: a swatch in its series' palette slot and its label.
@@ -35,6 +37,8 @@ pub(crate) struct LegendLayout {
     pub(crate) entries: Vec<LegendEntry>,
     /// The label size the entries were measured at.
     pub(crate) font_size: f32,
+    /// What the legend leaves the chart, widget-local.
+    pub(crate) rest: Rect<Local>,
 }
 
 /// Where the legend goes for `series`: `Auto` shows one only for more than
@@ -61,6 +65,17 @@ fn font_size(chart: &Chart, cascade: &ComputedStyle) -> f32 {
         .and_then(|part| part.font_size.as_ref())
         .map(|size| size.get());
     crate::typography::font_size(cascade, cascade.type_scale.small, explicit)
+}
+
+/// Whether the legend of `model` is drawn: with the marks, and where there are
+/// none because a series is hidden (its entry is what brings it back). A
+/// loading or failed chart draws its state alone.
+pub(crate) fn shown(model: &ChartModel) -> bool {
+    match model.state {
+        ChartState::Ready => true,
+        ChartState::Empty => model.series.iter().any(|s| s.hidden),
+        _ => false,
+    }
 }
 
 /// Whether `key` is drawn on a secondary value axis (a line or vertical bar
@@ -114,7 +129,12 @@ pub(crate) fn plot_area(
         .iter()
         .map(|label| {
             let label = crate::typography::label_size(cascade, label, size);
-            (size + spacing.sm + label.width, label.height.max(size))
+            // An entry as wide as the chart is the most a row holds; paint cuts
+            // the label there.
+            (
+                (size + spacing.sm + label.width).min(area.size.width),
+                label.height.max(size),
+            )
         })
         .collect();
     let row = measured.iter().map(|m| m.1).fold(size, f32::max);
@@ -223,6 +243,7 @@ pub(crate) fn plot_area(
     *chart.interact.legend.borrow_mut() = Some(Rc::new(LegendLayout {
         entries,
         font_size: size,
+        rest: plot,
     }));
     plot
 }
@@ -284,13 +305,6 @@ pub(crate) fn paint(
     let radius = (layout.font_size / 4.0).min(theme.radius.sm);
     for entry in &layout.entries {
         let color = super::palette::series_color(&theme, entry.slot);
-        let paragraph = crate::typography::shared_paragraph(
-            cascade,
-            ctx.direction,
-            &entry.label,
-            layout.font_size,
-            ink,
-        );
         // The label sits `sm` past the swatch on the reading side (the gap
         // plot_area measured into the entry).
         let gap = cascade.spacing.sm;
@@ -310,6 +324,14 @@ pub(crate) fn paint(
                 entry.rect.size.height,
             )
         };
+        let paragraph = crate::typography::fitted_paragraph(
+            cascade,
+            ctx.direction,
+            &entry.label,
+            layout.font_size,
+            ink,
+            label_box.size.width,
+        );
         let align = if model.rtl {
             openapp_geo::Alignment::CenterRight
         } else {

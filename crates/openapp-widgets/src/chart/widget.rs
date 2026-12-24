@@ -147,6 +147,10 @@ fn paint_ink_shown(
     cartesian::paint_title(chart, model, ctx, bounds);
     if model.state != ChartState::Ready {
         states::paint(chart, &model.state, ctx, bounds);
+        // Nothing left to show because it is hidden: the legend brings it back.
+        if legend::shown(model) {
+            legend::paint(chart, model, ctx, bounds);
+        }
         return;
     }
     match chart.kind {
@@ -216,6 +220,7 @@ impl Renderable for Chart {
         let model = model_for(self, local, &ctx.theme, ctx.direction.is_rtl());
         if self.cartesian.generation.get() != before {
             tween::retarget(self, &model, &ctx.theme.motion);
+            interact::follow_data(self, &model);
         }
         let shown = tween::displayed(self, &model);
         let geometry = interact::geometry_bounds(self);

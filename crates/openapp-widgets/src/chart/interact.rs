@@ -26,6 +26,8 @@ use super::Chart;
 const HIT_SLOP: f32 = 4.0;
 /// The smallest hit target across, px: a 2 px bar or dot is still this wide to aim at.
 const MIN_TARGET: f32 = 16.0;
+/// How far a line's point is drawn around its vertex, px (its hover dot).
+const VERTEX_RADIUS: f32 = 4.0;
 
 /// The interaction's private chart state (hovered / focused mark, ...).
 pub(crate) struct InteractState {
@@ -80,31 +82,15 @@ impl Default for InteractState {
 }
 
 impl MarkIndex {
-    /// The mark under `p` (hit targets are larger than the marks).
+    /// The mark under `p` (hit targets are larger than the marks): the one
+    /// drawn on top where several lie under it.
     pub fn hit(&self, p: Point<Local>) -> Option<&Mark> {
-        // Targets overlap where marks sit closer than their slop; the closest
-        // mark (distance to its shape, 0 inside it) wins, the first on a tie.
-        let mut best: Option<(f32, &Mark)> = None;
-        for mark in &self.marks {
-            if let Some(d) = target_distance(&mark.shape, p) {
-                if best.is_none_or(|(b, _)| d < b) {
-                    best = Some((d, mark));
-                }
-            }
-        }
-        best.map(|(_, mark)| mark)
+        topmost(self.marks.iter(), p)
     }
 
     /// The mark nearest `p` (the line crosshair's snap).
     pub fn nearest(&self, p: Point<Local>) -> Option<&Mark> {
-        // The crosshair's column first (horizontal distance), then the
-        // closest series in it (vertical distance).
-        self.marks.iter().min_by(|a, b| {
-            let (pa, pb) = (anchor(&a.shape), anchor(&b.shape));
-            let ka = ((pa.x - p.x).abs(), (pa.y - p.y).abs());
-            let kb = ((pb.x - p.x).abs(), (pb.y - p.y).abs());
-            ka.0.total_cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
-        })
+        nearest(self.marks.iter(), p)
     }
 
     /// The mark one keyboard step from `from`.
@@ -155,6 +141,66 @@ impl MarkIndex {
                 })
             })
     }
+}
+
+/// [`MarkIndex::hit`] among `marks`. Targets overlap where marks sit closer
+/// than their slop, and marks themselves do where a line runs over the bars or
+/// a small bubble lies on a big one: the closest mark (distance to what is
+/// drawn of it, 0 inside it) wins, then the one painted later (a line's point
+/// over a bar, a small circle over a big one), then the first.
+fn topmost<'m>(marks: impl Iterator<Item = &'m Mark>, p: Point<Local>) -> Option<&'m Mark> {
+    let rank = |mark: &Mark, d: f32| match mark.shape {
+        MarkShape::Vertex(_) => ((d - VERTEX_RADIUS).max(0.0), 0, d),
+        MarkShape::Circle { radius, .. } => (d, 1, radius),
+        _ => (d, 1, 0.0),
+    };
+    marks
+        .filter_map(|mark| Some((rank(mark, target_distance(&mark.shape, p)?), mark)))
+        .min_by(|((a, over_a, size_a), _), ((b, over_b, size_b), _)| {
+            a.total_cmp(b)
+                .then(over_a.cmp(over_b))
+                .then(size_a.total_cmp(size_b))
+        })
+        .map(|(_, mark)| mark)
+}
+
+/// [`MarkIndex::nearest`] among `marks`: the crosshair's column first
+/// (horizontal distance), then the closest series in it (vertical distance).
+fn nearest<'m>(marks: impl Iterator<Item = &'m Mark>, p: Point<Local>) -> Option<&'m Mark> {
+    marks.min_by(|a, b| {
+        let (pa, pb) = (anchor(&a.shape), anchor(&b.shape));
+        let ka = ((pa.x - p.x).abs(), (pa.y - p.y).abs());
+        let kb = ((pb.x - p.x).abs(), (pb.y - p.y).abs());
+        ka.0.total_cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
+    })
+}
+
+/// Whether any of `mark` is drawn: a point an axis end cuts off has a place in
+/// the model, past the plot's edge, and no ink. A slice is always drawn.
+fn drawn(model: &ChartModel, mark: &Mark) -> bool {
+    // Rounding leaves a point ON the edge a hair past it.
+    const EDGE: f32 = 0.5;
+    let reach = match mark.shape {
+        MarkShape::Vertex(_) => 0.0,
+        MarkShape::Circle { radius, .. } => radius,
+        // A bar stops at the plot's edge; a slice has no axes.
+        _ => return true,
+    };
+    contains(model.plot.inset(-(reach + EDGE)), anchor(&mark.shape))
+}
+
+/// The marks the pointer can reach ([`drawn`]).
+fn reachable(model: &ChartModel) -> impl Iterator<Item = &Mark> {
+    model.marks.marks.iter().filter(|m| drawn(model, m))
+}
+
+/// The drawn mark under `p`; none past the plot's edge, beyond a target's
+/// slop, where a big circle is cut off.
+fn hit_at(model: &ChartModel, p: Point<Local>) -> Option<&Mark> {
+    let mark = topmost(reachable(model), p)?;
+    let within = !matches!(mark.shape, MarkShape::Circle { .. })
+        || contains(model.plot.inset(-MIN_TARGET / 2.0), p);
+    within.then_some(mark)
 }
 
 /// Where a mark sits for snapping and stepping: a bar's or dot's centre, a
@@ -285,11 +331,30 @@ pub(crate) fn handle(
 /// The pointer now hovers `mark`: the hover, the tooltip's anchor and (when
 /// a mount declared the tooltip) its text follow.
 fn hover(chart: &Chart, model: &ChartModel, mark: Option<&Mark>) {
-    let state = &chart.interact;
     let key = mark.map(|m| m.key.clone());
-    if !state.hovered.set_if_changed(key) {
-        return;
+    if chart.interact.hovered.set_if_changed(key) {
+        describe(chart, model, mark);
     }
+}
+
+/// `model` replaced the one the pointer last moved over: the hovered mark's
+/// tooltip follows its new value and place, and goes when the mark is gone.
+pub(crate) fn follow_data(chart: &Chart, model: &ChartModel) {
+    let Some(key) = chart.interact.hovered.peek() else {
+        return;
+    };
+    let mark = (model.state == ChartState::Ready)
+        .then(|| reachable(model).find(|m| m.key == key))
+        .flatten();
+    if mark.is_none() {
+        chart.interact.hovered.set_if_changed(None);
+    }
+    describe(chart, model, mark);
+}
+
+/// The tooltip's anchor and text say `mark`.
+fn describe(chart: &Chart, model: &ChartModel, mark: Option<&Mark>) {
+    let state = &chart.interact;
     state
         .tooltip_anchor
         .set_if_changed(mark.map(|m| shape_box(&m.shape)));
@@ -308,10 +373,10 @@ fn hover_at(model: &ChartModel, p: Point<Local>) -> Option<&Mark> {
     }
     if is_line(model.kind) {
         return contains(model.plot, p)
-            .then(|| model.marks.nearest(p))
+            .then(|| nearest(reachable(model), p))
             .flatten();
     }
-    model.marks.hit(p)
+    hit_at(model, p)
 }
 
 /// What a primary press at `p` goes down on: a legend entry, else a mark.
@@ -321,6 +386,7 @@ fn press_at(chart: &Chart, model: &ChartModel, p: Point<Local>) -> Option<Press>
         .legend
         .borrow()
         .as_ref()
+        .filter(|_| super::legend::shown(model))
         .and_then(|l| l.entries.iter().find(|e| contains(e.rect, p)))
     {
         return Some(Press::Legend(entry.key.clone()));
@@ -328,7 +394,7 @@ fn press_at(chart: &Chart, model: &ChartModel, p: Point<Local>) -> Option<Press>
     if model.state != ChartState::Ready {
         return None;
     }
-    model.marks.hit(p).map(|m| Press::Mark(m.key.clone()))
+    hit_at(model, p).map(|m| Press::Mark(m.key.clone()))
 }
 
 /// Inclusive containment (a point on a plot's or an entry's edge is in it).
@@ -455,7 +521,7 @@ pub(crate) fn paint_overlay(
     let ink = ctx.theme.ink(&theme);
     let find = |key: &Option<PointKey>| {
         key.as_ref()
-            .and_then(|k| model.marks.marks.iter().find(|m| &m.key == k))
+            .and_then(|k| reachable(model).find(|m| &m.key == k))
     };
     // Tracked reads: a hover, a cursor move or an app selection repaints.
     let hovered = chart.interact.hovered.get();
@@ -770,6 +836,16 @@ impl Chart {
     #[doc(hidden)]
     pub fn tooltip_for_test(&self) -> Option<PointKey> {
         self.interact.hovered.get()
+    }
+
+    /// The text the mounted chart's tooltip shows (empty: no bubble).
+    #[doc(hidden)]
+    pub fn tooltip_text_for_test(&self) -> String {
+        self.interact
+            .tooltip_text
+            .borrow()
+            .as_ref()
+            .map_or_else(String::new, Signal::peek)
     }
 
     /// The box the tooltip hangs under (node-local).

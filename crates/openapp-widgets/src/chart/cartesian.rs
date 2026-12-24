@@ -504,6 +504,7 @@ fn build_with(
     }
     let visible: Vec<&DataPoint> = points
         .iter()
+        .filter(|p| super::data::has_place(&p.x))
         .filter(|p| !series.iter().any(|s| s.hidden && s.key == p.series))
         .collect();
     match kind {
@@ -631,7 +632,7 @@ fn x_scale(points: &[DataPoint]) -> Scale {
         _ => {
             let xs = points.iter().filter_map(|p| {
                 if let XValue::Number(v) = p.x {
-                    Some(v)
+                    v.is_finite().then_some(v)
                 } else {
                     None
                 }
@@ -858,16 +859,17 @@ fn line_model(
                 .collect()
         })
         .collect();
-    // A 100% stack draws each value's share of its position.
-    let percent = stacked && options.stack_percent;
-    let values = if percent {
-        shares(&raw, positions.len())
-    } else {
-        raw.clone()
-    };
     // A series on the secondary axis (`.secondary_axis`) takes its own scale
     // (its own stack too).
     let on2 = |key: &SeriesKey| options.secondary.contains(key);
+    // A 100% stack draws each value's share of its position in its own stack.
+    let percent = stacked && options.stack_percent;
+    let values = if percent {
+        let second: Vec<bool> = groups.iter().map(|(k, _)| on2(k)).collect();
+        shares(&raw, &second, positions.len())
+    } else {
+        raw.clone()
+    };
     let two = groups.iter().any(|(k, _)| on2(k));
     let extent = |second: bool, log: bool| {
         let side: Vec<Vec<(usize, f64)>> = groups
@@ -1129,7 +1131,7 @@ fn x_range(plot: Rect<Local>, rtl: bool) -> (f32, f32) {
 /// repeated x a position of its own), labelled through the x format.
 fn bar_categories(all: &[DataPoint], faces: &Faces<'_>) -> (Vec<Position>, Vec<Rc<str>>) {
     let mut xs: Vec<Position> = Vec::new();
-    for p in all {
+    for p in all.iter().filter(|p| super::data::has_place(&p.x)) {
         if !xs.iter().any(|(x, n)| *x == p.x && *n == p.occurrence) {
             xs.push((p.x.clone(), p.occurrence));
         }
@@ -1213,22 +1215,26 @@ fn bar_model(
         pts.sort_by_key(|(p, _)| index(p));
         groups.push((&pts[0].0.series, pts));
     }
-    // A 100% stack draws each value's share of its category (of the sizes).
+    // A series on the secondary axis (`.secondary_axis`, a vertical chart's)
+    // takes its own scale (and its own stack).
+    let on2 = |key: &SeriesKey| !horizontal && options.secondary.contains(key);
+    // A 100% stack draws each value's share of its category (of the sizes) in
+    // its own stack.
     let percent = stacked && options.stack_percent;
-    let mut sizes = vec![0.0f64; xs.len()];
-    for (p, y) in groups.iter().flat_map(|(_, pts)| pts) {
-        sizes[index(p)] += y.abs();
+    let mut sizes = [vec![0.0f64; xs.len()], vec![0.0f64; xs.len()]];
+    for (key, pts) in &groups {
+        for (p, y) in pts {
+            sizes[usize::from(on2(key))][index(p)] += y.abs();
+        }
     }
     let drawn = |p: &DataPoint, y: f64| {
-        if percent && sizes[index(p)] > 0.0 {
-            y / sizes[index(p)]
+        let size = sizes[usize::from(on2(&p.series))][index(p)];
+        if percent && size > 0.0 {
+            y / size
         } else {
             y
         }
     };
-    // A series on the secondary axis (`.secondary_axis`, a vertical chart's)
-    // takes its own scale (and its own stack).
-    let on2 = |key: &SeriesKey| !horizontal && options.secondary.contains(key);
     let two = groups.iter().any(|(k, _)| on2(k)) || lines.iter().any(|(k, _)| on2(k));
     // Trendlines (not on a stack), fitted before the value scale so it holds
     // them: each series over its categories' positions from 1.
@@ -1273,6 +1279,10 @@ fn bar_model(
             },
             !log,
         );
+        // Shares are the stack's alone: a line over it, or an axis with no bar
+        // on it, keeps its own values.
+        let percent = percent && !values.is_empty();
+        let (lo, hi) = if percent { whole(lo, hi) } else { (lo, hi) };
         // The value axis holds the combo's lines on it too (an area's baseline).
         let line_values: Vec<Vec<(usize, f64)>> = lines
             .iter()
@@ -1290,7 +1300,7 @@ fn bar_model(
             }
         };
         let (lo, hi) = if percent {
-            whole(lo, hi)
+            (lo, hi)
         } else {
             super::trend::widen_y(&fits, lo, hi, log, |k| on2(k) == second)
         };
@@ -1398,14 +1408,16 @@ fn bar_model(
     let n = xs.len().max(1);
     let band = (band_to - band_from).abs() / n as f32;
     let dir = if band_to >= band_from { 1.0 } else { -1.0 };
-    let gap = 2.0;
     let s = groups.len().max(1) as f32;
-    let thickness = if stacked {
-        (band * BAND_FILL).min(MAX_BAR)
+    let fill = band * BAND_FILL;
+    let (thickness, gap) = if stacked || s == 1.0 {
+        (fill.clamp(1.0, MAX_BAR), 2.0)
     } else {
-        ((band * BAND_FILL - (s - 1.0) * gap) / s).min(MAX_BAR)
-    }
-    .max(1.0);
+        // Side by side inside the band: a band with no room for 1 px bars 2 px
+        // apart gives up the gaps, then the bars' width, never its neighbour's.
+        let gap = ((fill - s) / (s - 1.0)).clamp(0.0, 2.0);
+        (((fill - (s - 1.0) * gap) / s).min(MAX_BAR), gap)
+    };
     let scale_of = |key: &SeriesKey| {
         if on2(key) {
             &value_scale2
@@ -1546,15 +1558,24 @@ pub(crate) fn headroom(lo: f64, hi: f64, bars: bool) -> (f64, f64) {
 }
 
 /// Each value's share of its position: the value over the sum of the sizes
-/// of every series' value there (a 100% stack).
-fn shares(values: &[Vec<(usize, f64)>], positions: usize) -> Vec<Vec<(usize, f64)>> {
-    let mut sizes = vec![0.0f64; positions];
-    for (i, v) in values.iter().flatten() {
-        sizes[*i] += v.abs();
+/// of every value there in its stack (a 100% stack; `second`: which series
+/// stack on the secondary axis).
+fn shares(
+    values: &[Vec<(usize, f64)>],
+    second: &[bool],
+    positions: usize,
+) -> Vec<Vec<(usize, f64)>> {
+    let mut sizes = [vec![0.0f64; positions], vec![0.0f64; positions]];
+    for (series, second) in values.iter().zip(second) {
+        for (i, v) in series {
+            sizes[usize::from(*second)][*i] += v.abs();
+        }
     }
     values
         .iter()
-        .map(|series| {
+        .zip(second)
+        .map(|(series, second)| {
+            let sizes = &sizes[usize::from(*second)];
             series
                 .iter()
                 .map(|(i, v)| (*i, if sizes[*i] > 0.0 { v / sizes[*i] } else { 0.0 }))
@@ -1843,7 +1864,8 @@ enum End {
 }
 
 /// Draw a label in `area`, its cap band placed by the one helper
-/// (`Paragraph::origin_in`) at the physical `alignment`.
+/// (`Paragraph::origin_in`) at the physical `alignment`. A label wider than
+/// `area` is cut there, with an ellipsis.
 fn draw_label(
     ctx: &mut LocalPaintCtx<'_, '_>,
     text: &str,
@@ -1852,7 +1874,14 @@ fn draw_label(
     area: Rect<Local>,
     alignment: Alignment,
 ) {
-    let para = crate::typography::shared_paragraph(ctx.theme, ctx.direction, text, face, ink);
+    let para = crate::typography::fitted_paragraph(
+        ctx.theme,
+        ctx.direction,
+        text,
+        face,
+        ink,
+        area.size.width,
+    );
     let origin = para.origin_in(area, TextBox::CapBand, alignment);
     ctx.painter.draw_paragraph(&para.recorded(), origin);
 }
@@ -2632,15 +2661,17 @@ fn paint_marks(
         domain(if horizontal { &model.x } else { &model.y }),
         domain(&model.y2),
     );
+    let second =
+        |m: &Mark| chart.options.secondary.contains(&m.key.series) && model.y2 != Scale::None;
     let domain_of = |m: &Mark| {
-        if chart.options.secondary.contains(&m.key.series) && model.y2 != Scale::None {
+        if second(m) {
             secondary
         } else {
             primary
         }
     };
     // Each stack's running totals (above, below the baseline), in mark order.
-    type Totals<'a> = ((&'a XValue, u32), (f64, f64));
+    type Totals<'a> = ((&'a XValue, u32, bool), (f64, f64));
     let mut totals: Vec<Totals<'_>> = Vec::new();
     for (i, m) in marks.iter().enumerate() {
         let MarkShape::Rect(r) = m.shape else {
@@ -2652,13 +2683,14 @@ fn paint_marks(
             || !marks[i + 1..].iter().any(|n| {
                 n.key.x == m.key.x
                     && n.key.occurrence == m.key.occurrence
+                    && second(n) == second(m)
                     && (n.value >= 0.0) == (m.value >= 0.0)
                     && matches!(n.shape, MarkShape::Rect(_))
             });
         // A 100% stack's segment is drawn by its signed share.
         let drawn = m.share.map_or(m.value, |s| s.copysign(m.value));
         let reach = if stacked_bars {
-            let at = (&m.key.x, m.key.occurrence);
+            let at = (&m.key.x, m.key.occurrence, second(m));
             let i = totals
                 .iter()
                 .position(|(k, _)| *k == at)
@@ -2864,23 +2896,16 @@ fn line_paths(
         ChartKind::Line { area, stacked } => (area || stacked, stacked),
         _ => (false, false),
     };
-    let baseline = match model.y {
-        Scale::Linear { min, max } if min <= 0.0 && max >= 0.0 => model.y.map_value(
-            0.0,
-            model.plot.origin.y + model.plot.size.height,
-            model.plot.origin.y,
-        ),
-        _ => model.plot.origin.y + model.plot.size.height,
-    };
+    // An area fills to zero, or to the axis end nearest it (as a bar does).
+    let (y_from, y_to) = (
+        model.plot.origin.y + model.plot.size.height,
+        model.plot.origin.y,
+    );
+    let grows_from =
+        |scale: &Scale, from: f32, to: f32| scale.map_value(baseline_value(scale), from, to);
+    let baseline = grows_from(&model.y, y_from, y_to);
     // A secondary series' area fills to its own axis' zero.
-    let baseline2 = match model.y2 {
-        Scale::Linear { min, max } if min <= 0.0 && max >= 0.0 => model.y2.map_value(
-            0.0,
-            model.plot.origin.y + model.plot.size.height,
-            model.plot.origin.y,
-        ),
-        _ => model.plot.origin.y + model.plot.size.height,
-    };
+    let baseline2 = grows_from(&model.y2, y_from, y_to);
     // A horizontal bar chart's combo area fills across to its value axis' zero.
     let horizontal = matches!(
         model.kind,
@@ -2890,11 +2915,10 @@ fn line_paths(
         }
     );
     let (x_from, x_to) = x_range(model.plot, model.rtl);
-    let baseline_x = match model.x {
-        Scale::Linear { min, max } if min <= 0.0 && max >= 0.0 => {
-            model.x.map_value(0.0, x_from, x_to)
-        }
-        _ => x_from,
+    let baseline_x = if horizontal {
+        grows_from(&model.x, x_from, x_to)
+    } else {
+        x_from
     };
     // A combo's lines never stack (only its bars do).
     let stacked = stacked
@@ -2905,7 +2929,8 @@ fn line_paths(
             .any(|m| matches!(m.shape, MarkShape::Rect(_)));
     let threshold = (model.plot.size.width.round() as usize).max(3);
     let mut out = Vec::new();
-    let mut previous: Option<Vec<(f32, f32)>> = None;
+    // The edge each axis' next stacked band sits on (primary, secondary).
+    let mut previous: [Option<Vec<(f32, f32)>>; 2] = [None, None];
     let mut i = 0;
     let marks = &model.marks.marks;
     while i < marks.len() {
@@ -2944,6 +2969,7 @@ fn line_paths(
             .filter(|run| run.len() == 1)
             .map(|run| p(run[0]))
             .collect();
+        let previous = &mut previous[usize::from(on_secondary(key))];
         let area = (filled || area_of(key)).then(|| {
             let mut a = PathBuilder::new();
             match previous.as_ref().filter(|_| stacked) {
@@ -2997,7 +3023,7 @@ fn line_paths(
             end,
             lone,
         });
-        previous = Some(pts);
+        *previous = Some(pts);
     }
     out
 }
@@ -3013,23 +3039,32 @@ fn paint_labels(
     let plot = model.plot;
     let rtl = model.rtl;
     let line = crate::typography::label_size(ctx.theme, "0", inks.label_face).height;
+    let (title, title2) = value_titles(&chart.options, &model.series, model.y2 != Scale::None);
+    // What a legend beside the chart leaves it, across.
+    let (left, right) = chart
+        .interact
+        .legend
+        .borrow()
+        .as_ref()
+        .map_or((0.0, bounds.size.width), |l| {
+            (l.rest.origin.x, l.rest.origin.x + l.rest.size.width)
+        });
+    // A gutter's label room, from the plot edge out to the axis' title.
+    let room = |leading: bool, titled: bool| {
+        let title = if titled { line + PAD } else { 0.0 };
+        let (from, to) = if leading {
+            (left + PAD + title, plot.origin.x - LABEL_OFFSET)
+        } else {
+            (
+                plot.origin.x + plot.size.width + LABEL_OFFSET,
+                right - PAD - title,
+            )
+        };
+        Rect::<Local>::new(o.0 + from, 0.0, (to - from).max(0.0), 0.0)
+    };
     // The y ticks sit in the gutter (values, or a horizontal chart's
     // categories), set against the plot edge and centred on their tick.
-    let gutter = if rtl {
-        Rect::<Local>::new(
-            o.0 + plot.origin.x + plot.size.width + LABEL_OFFSET,
-            0.0,
-            (bounds.size.width - plot.origin.x - plot.size.width - LABEL_OFFSET - PAD).max(0.0),
-            0.0,
-        )
-    } else {
-        Rect::<Local>::new(
-            o.0 + PAD,
-            0.0,
-            (plot.origin.x - LABEL_OFFSET - PAD).max(0.0),
-            0.0,
-        )
-    };
+    let gutter = room(!rtl, title.is_some());
     let toward_plot = if rtl {
         Alignment::CenterLeft
     } else {
@@ -3055,7 +3090,8 @@ fn paint_labels(
     let below = plot.origin.y + plot.size.height + LABEL_OFFSET;
     for t in &model.x_ticks {
         let width = crate::typography::label_size(ctx.theme, &t.label, inks.label_face).width;
-        let x = (t.position - width * 0.5).clamp(0.0, (bounds.size.width - width).max(0.0));
+        let width = width.min(right - left);
+        let x = (t.position - width * 0.5).clamp(left, (right - width).max(left));
         draw_label(
             ctx,
             &t.label,
@@ -3082,21 +3118,7 @@ fn paint_labels(
         );
     }
     // The secondary axis' ticks in the trailing gutter, set against the plot.
-    let trailing = if rtl {
-        Rect::<Local>::new(
-            o.0 + PAD,
-            0.0,
-            (plot.origin.x - LABEL_OFFSET - PAD).max(0.0),
-            0.0,
-        )
-    } else {
-        Rect::<Local>::new(
-            o.0 + plot.origin.x + plot.size.width + LABEL_OFFSET,
-            0.0,
-            (bounds.size.width - plot.origin.x - plot.size.width - LABEL_OFFSET - PAD).max(0.0),
-            0.0,
-        )
-    };
+    let trailing = room(rtl, title2.is_some());
     let toward_plot2 = if rtl {
         Alignment::CenterRight
     } else {
@@ -3118,13 +3140,12 @@ fn paint_labels(
             toward_plot2,
         );
     }
-    let (title, title2) = value_titles(&chart.options, &model.series, model.y2 != Scale::None);
     if let Some(text) = &title2 {
         // Rotated a quarter turn the other way, along the trailing edge.
         let cx = if rtl {
-            PAD + line * 0.5
+            left + PAD + line * 0.5
         } else {
-            bounds.size.width - PAD - line * 0.5
+            right - PAD - line * 0.5
         };
         let cy = plot.origin.y + plot.size.height * 0.5;
         ctx.painter.save();
@@ -3148,9 +3169,9 @@ fn paint_labels(
     if let Some(text) = &title {
         // Rotated a quarter turn, set along the leading edge, centred on the plot.
         let cx = if rtl {
-            bounds.size.width - PAD - line * 0.5
+            right - PAD - line * 0.5
         } else {
-            PAD + line * 0.5
+            left + PAD + line * 0.5
         };
         let cy = plot.origin.y + plot.size.height * 0.5;
         ctx.painter.save();

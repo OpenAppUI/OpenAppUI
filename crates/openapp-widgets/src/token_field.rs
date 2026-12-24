@@ -449,9 +449,7 @@ impl<K: Clone + Eq + Send + 'static> TokenField<K> {
             options: options.into(),
             query: Signal::new(String::new()),
             gate: crate::editor::EditGate::new(),
-            label: RefCell::new(MaybeSignal::value(
-                crate::bundled_i18n::tr!("token-title").into_owned(),
-            )),
+            label: RefCell::new(crate::bundled_i18n::live_tr!("token-title")),
             maximum: Cell::new(None),
             resolver: RefCell::new(None),
             fallback: RefCell::new(Rc::new(|_| {
@@ -637,7 +635,7 @@ impl<K: Clone + Eq + Send + 'static> TokenField<K> {
             })
         };
         let handle = TokenFieldHandle::attached_to(&state);
-        let clear = crate::button(crate::bundled_i18n::tr!("token-clear").into_owned())
+        let clear = crate::button(crate::bundled_i18n::live_tr!("token-clear"))
             .variant(ButtonVariant::Toolbar)
             .disabled({
                 let weak = weak.clone();
@@ -659,7 +657,7 @@ impl<K: Clone + Eq + Send + 'static> TokenField<K> {
             .child(text(label))
             .child(chips)
             .child(form_field(
-                crate::bundled_i18n::tr!("token-query").into_owned(),
+                crate::bundled_i18n::live_tr!("token-query"),
                 None,
                 {
                     let error = state.shown_error();

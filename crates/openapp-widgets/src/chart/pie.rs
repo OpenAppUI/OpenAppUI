@@ -200,7 +200,8 @@ struct Slice {
 /// first series innermost) — each its slices in sweep order: entities
 /// aggregated in first-appearance order, sorted if asked, the tail folded
 /// into "Other". A category is one entity across the rings: one slot (its
-/// first appearance in any ring), one fold, one place in the sweep.
+/// first appearance in any ring, a hidden one too, so hiding a ring recolours
+/// nothing), one fold, one place in the sweep.
 fn rings(
     points: &[DataPoint],
     series: &[SeriesInfo],
@@ -210,15 +211,18 @@ fn rings(
     let mut keys: Vec<SeriesKey> = Vec::new();
     // Each category's x and its value in each ring (`None`: no value there).
     let mut cats: Vec<(XValue, Vec<Option<f64>>)> = Vec::new();
-    for p in points.iter().filter(|p| !hidden(p)) {
-        let r = keys.iter().position(|k| *k == p.series).unwrap_or_else(|| {
-            keys.push(p.series.clone());
-            keys.len() - 1
-        });
+    for p in points {
         // Rows with the same x key are one entity, summed.
         let c = cats.iter().position(|(x, _)| *x == p.x).unwrap_or_else(|| {
             cats.push((p.x.clone(), Vec::new()));
             cats.len() - 1
+        });
+        if hidden(p) {
+            continue;
+        }
+        let r = keys.iter().position(|k| *k == p.series).unwrap_or_else(|| {
+            keys.push(p.series.clone());
+            keys.len() - 1
         });
         let values = &mut cats[c].1;
         if values.len() <= r {
@@ -264,8 +268,8 @@ fn rings(
                     })
                 })
                 .collect();
-            if !folded.is_empty() {
-                let values: Vec<f64> = folded.iter().filter_map(|&c| at(c)).collect();
+            let values: Vec<f64> = folded.iter().filter_map(|&c| at(c)).collect();
+            if !values.is_empty() {
                 slices.push(Slice {
                     key: PointKey::new(key.clone(), XValue::Other),
                     value: values.iter().sum(),

@@ -598,7 +598,7 @@ impl SchedulerView {
         Self::from_property(
             Property::bound(
                 "schedule-document",
-                crate::bundled_i18n::message("schedule-title"),
+                crate::bundled_i18n::live_message("schedule-title"),
                 source,
             ),
             anchor,
@@ -713,7 +713,7 @@ impl SchedulerView {
         let body = column()
             .fill()
             .gap(8.)
-            .accessibility_label(crate::bundled_i18n::message("schedule-title"))
+            .accessibility_label(crate::bundled_i18n::live_message("schedule-title"))
             .child(controls);
         // The scroll area joins the body when the scheduler is inserted, so a
         // handle given with `with_handle` supplies its controller first.

@@ -35,4 +35,5 @@ mod ie4_object_spellcheck;
 mod image_decode_bytes_path_url_variants;
 mod image_url_file_paints_pixels_after_arrival;
 mod image_url_http_loopback_paints_pixels;
+mod image_url_reload_paints_the_new_picture;
 mod image_url_variant_direct_decode_warns_once;

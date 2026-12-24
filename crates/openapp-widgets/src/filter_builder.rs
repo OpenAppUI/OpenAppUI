@@ -766,12 +766,12 @@ impl FilterBuilder {
     }
     /// Compose real child controls. No canvas or scene widget is involved.
     pub fn build(self) -> Column {
-        let apply = button(crate::bundled_i18n::tr!("property-apply").into_owned());
+        let apply = button(crate::bundled_i18n::live_tr!("property-apply"));
         let h = self.handle.clone();
         apply.clicked().listen(move |_| {
             let _ = h.apply();
         });
-        let cancel = button(crate::bundled_i18n::tr!("property-cancel").into_owned());
+        let cancel = button(crate::bundled_i18n::live_tr!("property-cancel"));
         let h = self.handle.clone();
         cancel.clicked().listen(move |_| h.cancel());
         column()
@@ -817,11 +817,11 @@ fn render_group(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
     let select = crate::dropdown(logic.clone())
         .option(
             FilterLogic::And,
-            crate::bundled_i18n::tr!("filter-logic-and").into_owned(),
+            crate::bundled_i18n::live_tr!("filter-logic-and"),
         )
         .option(
             FilterLogic::Or,
-            crate::bundled_i18n::tr!("filter-logic-or").into_owned(),
+            crate::bundled_i18n::live_tr!("filter-logic-or"),
         );
     let edit = h.clone();
     effect(move || {
@@ -835,14 +835,14 @@ fn render_group(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
             }
         }
     });
-    let add = button(crate::bundled_i18n::tr!("filter-add-rule").into_owned());
+    let add = button(crate::bundled_i18n::live_tr!("filter-add-rule"));
     let edit = h.clone();
     add.clicked().listen(move |_| {
         if let Err(error) = edit.add_rule(id) {
             edit.0.error.set(error.to_string());
         }
     });
-    let add_group = button(crate::bundled_i18n::tr!("filter-add-group").into_owned());
+    let add_group = button(crate::bundled_i18n::live_tr!("filter-add-group"));
     let edit = h.clone();
     add_group.clicked().listen(move |_| {
         if let Err(error) = edit.add_group(id) {
@@ -866,12 +866,12 @@ fn render_group(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
                 Some(FilterNode::Rule(_)) => render_rule(render.clone(), child_id),
                 _ => column(),
             };
-            let delete = button(crate::bundled_i18n::tr!("filter-remove").into_owned());
+            let delete = button(crate::bundled_i18n::live_tr!("filter-remove"));
             let edit = render.clone();
             delete.clicked().listen(move |_| {
                 let _ = edit.remove(child_id);
             });
-            let up = button(crate::bundled_i18n::tr!("filter-move-up").into_owned());
+            let up = button(crate::bundled_i18n::live_tr!("filter-move-up"));
             let edit = render.clone();
             up.clicked().listen(move |_| {
                 let mut d = edit.draft();
@@ -883,7 +883,7 @@ fn render_group(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
                     }
                 }
             });
-            let down = button(crate::bundled_i18n::tr!("filter-move-down").into_owned());
+            let down = button(crate::bundled_i18n::live_tr!("filter-move-down"));
             let edit = render.clone();
             down.clicked().listen(move |_| {
                 let mut d = edit.draft();
@@ -915,17 +915,15 @@ fn render_group(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
                 let selected = destination.clone();
                 let picker = crate::dropdown(selected.clone()).options(
                     ids.iter()
-                        .map(|id| {
+                        .map(|&id| {
                             (
-                                *id,
-                                crate::bundled_i18n::tr!("filter-group-name", id = id.get())
-                                    .into_owned()
-                                    .into(),
+                                id,
+                                crate::bundled_i18n::live_tr!("filter-group-name", id = id.get()),
                             )
                         })
                         .collect(),
                 );
-                let action = button(crate::bundled_i18n::tr!("filter-move-to-group").into_owned());
+                let action = button(crate::bundled_i18n::live_tr!("filter-move-to-group"));
                 let edit = moving.clone();
                 action.clicked().listen(move |_| {
                     let parent = selected.peek();
@@ -947,7 +945,7 @@ fn render_group(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
     );
     column()
         .child(crate::labeled(
-            crate::bundled_i18n::tr!("filter-match").into_owned(),
+            crate::bundled_i18n::live_tr!("filter-match"),
             select,
         ))
         .child(rows)
@@ -989,7 +987,7 @@ fn render_rule(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
     });
     column()
         .child(crate::labeled(
-            crate::bundled_i18n::tr!("filter-field").into_owned(),
+            crate::bundled_i18n::live_tr!("filter-field"),
             selector,
         ))
         .child(openapp_widget::dynamic(
@@ -1004,7 +1002,7 @@ fn render_rule(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
                 let options = f
                     .operators()
                     .into_iter()
-                    .map(|o| (o, o.label().into()))
+                    .map(|o| (o, openapp_signals::MaybeSignal::computed(move || o.label())))
                     .collect();
                 let select = crate::dropdown(current.clone()).options(options);
                 let edit = h.clone();
@@ -1018,7 +1016,7 @@ fn render_rule(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
                     });
                 });
                 col = col.child(crate::labeled(
-                    crate::bundled_i18n::tr!("filter-operator").into_owned(),
+                    crate::bundled_i18n::live_tr!("filter-operator"),
                     select,
                 ));
                 if matches!(op, FilterOperator::IsNull | FilterOperator::IsNotNull) {
@@ -1042,11 +1040,10 @@ fn render_rule(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
                     // the filter draft, while the outer Apply validates the whole query.
                     let p = Property::new(
                         format!("{id}:{index}"),
-                        crate::bundled_i18n::tr!(
+                        crate::bundled_i18n::live_tr!(
                             "filter-value-numbered",
                             index = (index + 1) as u64
-                        )
-                        .into_owned(),
+                        ),
                         seed,
                         move || match node(&read.draft(), id) {
                             Some(FilterNode::Rule(r)) => r
@@ -1169,7 +1166,7 @@ fn render_rule(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
                         CellKind::Bool => {
                             let local = Signal::new(matches!(draft.peek(), CellValue::Bool(true)));
                             let field = crate::checkbox(
-                                crate::bundled_i18n::tr!("filter-value").into_owned(),
+                                crate::bundled_i18n::live_tr!("filter-value"),
                                 local.clone(),
                             );
                             effect(move || {
@@ -1180,7 +1177,7 @@ fn render_rule(h: FilterBuilderHandle, id: FilterNodeId) -> Column {
                     }
                 }
                 if *op == FilterOperator::In {
-                    let add = button(crate::bundled_i18n::tr!("filter-add-value").into_owned());
+                    let add = button(crate::bundled_i18n::live_tr!("filter-add-value"));
                     let edit = h.clone();
                     let kind = f.kind;
                     add.clicked().listen(move |_| {

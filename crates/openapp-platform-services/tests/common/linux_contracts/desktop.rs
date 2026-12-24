@@ -146,6 +146,9 @@ pub fn launcher() {
         openapp_platform_services::launcher_entry::LauncherEntry::new("com.example.Second")
             .unwrap();
     first.update(Some(0), Some(0.0), true).unwrap();
+    // Each entry has a connection of its own, and the bus keeps no order
+    // between two connections.
+    wait(|| updates.borrow().len() == 1);
     second.update(Some(i64::MAX), Some(1.0), false).unwrap();
     wait(|| updates.borrow().len() == 2);
     {
