@@ -13,15 +13,17 @@ import nightly_mutants as nightly
 
 
 class NightlyMutantsTests(unittest.TestCase):
-    def test_a_runner_covers_its_crates_in_consecutive_nights(self):
+    def test_a_runner_covers_its_crates_in_consecutive_runs(self):
         first = datetime.date(2027, 1, 1)
         for runner in range(len(nightly.RUNNERS)):
-            slices = nightly.nights(runner)
-            seen = [nightly.tonight(first + datetime.timedelta(days=night), runner) for night in range(len(slices))]
+            slices = nightly.slices(runner)
+            seen = [nightly.tonight(first + datetime.timedelta(days=run // nightly.PARTS), run % nightly.PARTS + 1, runner)
+                    for run in range(len(slices))]
             self.assertCountEqual(seen, slices)
 
     def test_the_workflow_starts_every_runner(self):
         workflow = (nightly.ROOT / ".github/workflows/mutants.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("- cron:"), nightly.PARTS)
         self.assertIn(f"runner: {list(range(len(nightly.RUNNERS)))}", workflow)
 
     def test_every_listed_crate_exists_once(self):

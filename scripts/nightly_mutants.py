@@ -6,12 +6,12 @@ A change that no test notices is a "missed" mutant: a place where the tests woul
 Only the crate's own tests run, so a test in another crate may still notice a missed mutant.
 
 The workspace has about 100,000 possible mutants, far more than one night can test. RUNNERS gives
-each runner its own crates, cut into slices of about one night each. A runner takes its next slice
-every night and starts again after its last one. Which slice is next comes from the date, so nothing
-has to be stored between nights.
+each runner its own crates, cut into slices of about one run each. There are two runs a night. A
+runner takes its next slice in every run and starts again after its last one. Which slice is next
+comes from the date and the run's number, so nothing has to be stored between runs.
 
-    scripts/nightly_mutants.py plan                      # every runner's nights
-    scripts/nightly_mutants.py run --runner 0            # tonight's slice
+    scripts/nightly_mutants.py plan                      # every runner's slices
+    scripts/nightly_mutants.py run --runner 0 --part 2   # its slice in tonight's second run
     scripts/nightly_mutants.py run --runner 0 --crate openapp-grid    # a fifth of one crate
 """
 import argparse
@@ -27,12 +27,12 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# One list per runner, of (crates, nights). Crates listed together are small and share a night.
+# One list per runner, of (crates, slices). Crates listed together are small and share a slice.
 # Not listed: test support crates, xtask, and the procedural macro crates, whose code runs inside
 # the compiler and is tested through other crates.
-# The nights come from trial runs on GitHub's runners, at about 12 seconds per mutant for
+# The slice counts come from trial runs on GitHub's runners, at about 12 seconds per mutant for
 # openapp-platform, 30 for openapp-text and openapp-paint, and 80 for openapp-widget. The full tests
-# of openapp-widgets take most of an hour, so its nights are small, even samples of the whole crate.
+# of openapp-widgets take most of an hour, so its slices are small, even samples of the whole crate.
 RUNNERS = [
     [(["openapp-a11y", "openapp-async", "openapp-clock", "openapp-env", "openapp-icons",
        "openapp-layout", "openapp-trace"], 1),
@@ -52,6 +52,9 @@ RUNNERS = [
     [(["openapp-widgets"], 1600)],
 ]
 
+# Runs a night; .github/workflows/mutants.yml has one schedule for each.
+PARTS = 2
+
 # Code this Linux run never compiles: every mutant in it would be reported as missed. A few
 # functions elsewhere are also behind a macOS or Windows `cfg`, and do show up as missed.
 OTHER_HOSTS = [
@@ -62,14 +65,15 @@ OTHER_HOSTS = [
 ]
 
 
-def nights(runner):
-    """The runner's (crates, slice index, slice count), one per night."""
+def slices(runner):
+    """The runner's (crates, slice index, slice count), one per run."""
     return [(crates, index, count) for crates, count in RUNNERS[runner] for index in range(count)]
 
 
-def tonight(day, runner):
-    slices = nights(runner)
-    return slices[day.toordinal() % len(slices)]
+def tonight(day, part, runner):
+    """The slice for run `part` (1 to PARTS) of `day`: consecutive runs take consecutive slices."""
+    turns = slices(runner)
+    return turns[(day.toordinal() * PARTS + part - 1) % len(turns)]
 
 
 def command(crates, index, count, output, listing=False):
@@ -147,7 +151,7 @@ def run(args):
     if args.crate:
         crates, index, count = [args.crate], args.runner, len(RUNNERS) * args.sample
     else:
-        crates, index, count = tonight(args.date, args.runner)
+        crates, index, count = tonight(args.date, args.part, args.runner)
         count *= args.sample
     label = f"{', '.join(crates)}, slice {index + 1} of {count}"
     print(label, flush=True)
@@ -179,6 +183,7 @@ def main(argv=None):
     commands.add_parser("plan")
     one = commands.add_parser("run")
     one.add_argument("--runner", type=int, required=True, choices=range(len(RUNNERS)))
+    one.add_argument("--part", type=int, choices=range(1, PARTS + 1), default=1, help="which of tonight's runs")
     one.add_argument("--crate", help="split this crate over the runners instead of taking tonight's slices")
     one.add_argument("--minutes", type=float, default=300, help="stop after this long and report")
     one.add_argument("--sample", type=int, default=1, help="test one mutant in this many")
@@ -188,7 +193,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.do == "plan":
         for runner in range(len(RUNNERS)):
-            print(f"runner {runner}: {len(nights(runner))} nights")
+            print(f"runner {runner}: {len(slices(runner))} runs")
             for crates, count in RUNNERS[runner]:
                 print(f"  {count:4} {', '.join(crates)}")
         return 0

@@ -1,18 +1,20 @@
 name: mutation tests
 
-# Five runners change the code a little at a time and check that a test notices. Every night each
-# runner takes the next part of its crates (scripts/nightly_mutants.py says how they are divided). Missed changes are
-# the result, not a failure: they are listed on the run's summary page and in its artifacts. A run
-# started by hand can take one crate instead. A pull request that changes this workflow gets a
-# short trial.
+# Five runners change the code a little at a time and check that a test notices. There are two runs a
+# night, and in each one a runner takes the next part of its crates (scripts/nightly_mutants.py says
+# how they are divided). Missed changes are the result, not a failure: they are listed on the run's
+# summary page and in its artifacts. A run started by hand can take one crate instead. A pull request
+# that changes this workflow gets a short trial.
 
 on:
   schedule:
-    - cron: "47 3 * * *"
+    # Six hours apart, so the first run has ended: a job stops at 5 h 55 min.
+    - cron: "47 1 * * *"
+    - cron: "47 7 * * *"
   workflow_dispatch:
     inputs:
       crate:
-        description: "Crate to split over the five runners (empty: tonight's parts)"
+        description: "Crate to split over the five runners (empty: the parts of tonight's first run)"
         type: string
         default: ""
       minutes:
@@ -66,11 +68,12 @@ jobs:
           # setup-rust turns incremental builds off; here one crate is rebuilt hundreds of times.
           CARGO_INCREMENTAL: "1"
           RUNNER_NUMBER: ${{ matrix.runner }}
+          PART: ${{ github.event.schedule == '47 7 * * *' && '2' || '1' }}
           CRATE: ${{ inputs.crate }}
           MINUTES: ${{ inputs.minutes || '300' }}
           TRIAL: ${{ github.event_name == 'pull_request' }}
         run: |
-          options=(--runner "$RUNNER_NUMBER" --minutes "$MINUTES")
+          options=(--runner "$RUNNER_NUMBER" --part "$PART" --minutes "$MINUTES")
           if [ -n "$CRATE" ]; then options+=(--crate "$CRATE"); fi
           if [ "$TRIAL" = true ]; then options+=(--crate openapp-grid --sample 20); fi
           scripts/with_linux_test_fonts.sh xvfb-run -a -s "-screen 0 1280x800x24" \

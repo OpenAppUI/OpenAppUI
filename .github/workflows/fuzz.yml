@@ -1,13 +1,15 @@
 name: fuzz
 
 # The ci workflow runs every fuzz target for 30 seconds on each push. This workflow gives one runner
-# to fuzzing every night: it runs each target in turn, keeps the inputs it learned for the next
-# night, and keeps the input of any crash it finds. It can also be started by hand. A pull request
+# to fuzzing, twice a night: it runs each target in turn, keeps the inputs it learned for the next
+# run, and keeps the input of any crash it finds. It can also be started by hand. A pull request
 # that changes this file gets a short trial.
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    # Six hours apart, so the second run starts from what the first one learned.
+    - cron: "17 1 * * *"
+    - cron: "17 7 * * *"
   workflow_dispatch:
     inputs:
       seconds:
@@ -48,7 +50,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
-      - name: Inputs learned on earlier nights
+      - name: Inputs learned in earlier runs
         uses: actions/cache/restore@v4
         with:
           path: fuzz/corpus
