@@ -1,0 +1,87 @@
+name: mutation tests
+
+# Five runners change the code a little at a time and check that a test notices. Every night each
+# runner takes the next part of its crates (scripts/nightly_mutants.py says how they are divided). Missed changes are
+# the result, not a failure: they are listed on the run's summary page and in its artifacts. A run
+# started by hand can take one crate instead. A pull request that changes this workflow gets a
+# short trial.
+
+on:
+  schedule:
+    - cron: "47 3 * * *"
+  workflow_dispatch:
+    inputs:
+      crate:
+        description: "Crate to split over the five runners (empty: tonight's parts)"
+        type: string
+        default: ""
+      minutes:
+        description: "Minutes of testing per runner (at most 300)"
+        type: string
+        default: "300"
+  pull_request:
+    paths:
+      - .github/workflows/mutants.yml
+      - scripts/nightly_mutants.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutants-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: "always"
+  CARGO_TARGET_DIR: "${{ github.workspace }}/target"
+  OPENAPP_CACHE_PREFIX: "openappui-v1"
+  NEXTEST_PROFILE: ci-linux
+
+jobs:
+  mutants:
+    name: "mutation tests, runner ${{ matrix.runner }}"
+    # A schedule also fires in forks that turned it on; only the main repository needs it.
+    if: github.event_name != 'schedule' || github.repository == 'OpenAppUI/OpenAppUI'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-rust
+        with:
+          nextest: "true"
+          cache-target: "false"
+          free-disk: "true"
+          xvfb: "true"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Self-test of the nightly script
+        run: python3 scripts/test_nightly_mutants.py
+      - name: Mutation tests
+        env:
+          # setup-rust turns incremental builds off; here one crate is rebuilt hundreds of times.
+          CARGO_INCREMENTAL: "1"
+          RUNNER_NUMBER: ${{ matrix.runner }}
+          CRATE: ${{ inputs.crate }}
+          MINUTES: ${{ inputs.minutes || '300' }}
+          TRIAL: ${{ github.event_name == 'pull_request' }}
+        run: |
+          options=(--runner "$RUNNER_NUMBER" --minutes "$MINUTES")
+          if [ -n "$CRATE" ]; then options+=(--crate "$CRATE"); fi
+          if [ "$TRIAL" = true ]; then options+=(--crate openapp-grid --sample 20); fi
+          scripts/with_linux_test_fonts.sh xvfb-run -a -s "-screen 0 1280x800x24" \
+            python3 scripts/nightly_mutants.py run "${options[@]}"
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-${{ matrix.runner }}
+          path: |
+            target/nightly-mutants/mutants.out/*.txt
+            target/nightly-mutants/mutants.out/outcomes.json
+          if-no-files-found: ignore
+          retention-days: 30

@@ -1,20 +1,29 @@
 name: fuzz
 
-# The ci workflow runs every fuzz target for 30 seconds on each push. This workflow runs each target
-# for longer, on request, and keeps the input of any crash it finds. To run it every night, add:
-#   schedule:
-#     - cron: "0 3 * * *"
+# The ci workflow runs every fuzz target for 30 seconds on each push. This workflow gives one runner
+# to fuzzing every night: it runs each target in turn, keeps the inputs it learned for the next
+# night, and keeps the input of any crash it finds. It can also be started by hand. A pull request
+# that changes this file gets a short trial.
 
 on:
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       seconds:
         description: "Seconds per target"
         type: string
-        default: "600"
+        default: "2400"
+  pull_request:
+    paths:
+      - .github/workflows/fuzz.yml
 
 permissions:
   contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: "always"
@@ -23,20 +32,11 @@ env:
 
 jobs:
   fuzz:
-    name: "fuzz ${{ matrix.target }}"
+    name: "fuzz every target"
+    # A schedule also fires in forks that turned it on; only the main repository needs it.
+    if: github.event_name != 'schedule' || github.repository == 'OpenAppUI/OpenAppUI'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - text_model_composition
-          - text_model_replace
-          - grapheme_boundary
-          - ime_state_machine
-          - clipboard_html_paste
-          - fuzz_i18n_negotiate
-          - fuzz_i18n_bridges
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-rust
@@ -48,15 +48,51 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
+      - name: Inputs learned on earlier nights
+        uses: actions/cache/restore@v4
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-
       - name: Fuzz
         env:
-          SECONDS_PER_TARGET: ${{ inputs.seconds || '600' }}
-        run: cargo +nightly fuzz run --target x86_64-unknown-linux-gnu "${{ matrix.target }}" -- -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=4096
-      - name: Keep the crashing input
+          # Seven targets at 40 minutes each are 4 h 40 min of a job's 6 hour limit.
+          SECONDS_PER_TARGET: ${{ github.event_name == 'pull_request' && '30' || inputs.seconds || '2400' }}
+        run: |
+          failed=()
+          targets=$(cargo +nightly fuzz list)
+          {
+            echo "### Fuzzing, $SECONDS_PER_TARGET seconds per target"
+            echo "| target | result | inputs kept |"
+            echo "| --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for target in $targets; do
+            echo "::group::$target"
+            result=ok
+            cargo +nightly fuzz run --target x86_64-unknown-linux-gnu "$target" -- \
+              -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=4096 -print_final_stats=1 || result=FAILED
+            echo "::endgroup::"
+            if [ "$result" = FAILED ]; then
+              failed+=("$target")
+              echo "::error::fuzz target $target failed"
+            fi
+            echo "| $target | $result | $(find "fuzz/corpus/$target" -type f 2>/dev/null | wc -l) |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "Failed targets: ${failed[*]}"
+            exit 1
+          fi
+      - name: Keep the learned inputs
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Keep the crashing inputs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: fuzz-crash-${{ matrix.target }}
-          path: fuzz/artifacts/${{ matrix.target }}/
+          name: fuzz-crashes
+          path: fuzz/artifacts/
           if-no-files-found: ignore
           retention-days: 30
