@@ -4,6 +4,7 @@ from collections import Counter
 import datetime
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import time
@@ -23,7 +24,9 @@ class NightlyMutantsTests(unittest.TestCase):
 
     def test_the_workflow_starts_every_runner(self):
         workflow = (nightly.ROOT / ".github/workflows/mutants.yml").read_text(encoding="utf-8")
-        self.assertEqual(workflow.count("- cron:"), nightly.PARTS)
+        starts = [datetime.datetime(2027, 1, 1, int(hour), int(minute))
+                  for minute, hour in re.findall(r'- cron: "(\d+) (\d+) \* \* \*"', workflow)]
+        self.assertEqual([nightly.part_at(start) for start in starts], [1, 2])
         self.assertIn(f"runner: {list(range(len(nightly.RUNNERS)))}", workflow)
 
     def test_every_listed_crate_exists_once(self):
@@ -31,6 +34,13 @@ class NightlyMutantsTests(unittest.TestCase):
         self.assertEqual(len(crates), len(set(crates)))
         for crate in crates:
             self.assertTrue((nightly.ROOT / "crates" / crate / "Cargo.toml").is_file(), crate)
+
+    def test_the_sources_a_build_read_come_from_its_dep_info(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "a.d").write_text(f"{root}/liba.rmeta: src/a.rs {root}/src/b\\ c.rs /registry/x.rs\n\n"
+                                      f"{root}/src/a.rs:\n")
+            self.assertEqual(nightly.sources_read(root, root), {"src/a.rs", "src/b c.rs"})
 
     def test_outcomes_are_counted_and_an_interrupted_run_is_reported(self):
         def mutant(name, summary):
@@ -56,6 +66,15 @@ class NightlyMutantsTests(unittest.TestCase):
         self.assertTrue(stopped)
         self.assertNotEqual(code, 0)
         self.assertLess(time.monotonic() - started, 30)
+
+    @unittest.skipUnless(sys.platform == "linux", "prlimit is a Linux tool")
+    def test_a_test_that_collects_without_end_fails(self):
+        script = ("import os, subprocess, sys; runner = os.environ['CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER'];"
+                  "sys.exit(subprocess.run([*runner.split(), sys.executable, '-c', 'bytearray(7 * 1024**3)'],"
+                  "stderr=subprocess.DEVNULL).returncode)")
+        self.assertEqual(nightly.run_for([sys.executable, "-c", script], 30), (1, False))
+
+    def test_the_exit_code_is_passed_on(self):
         self.assertEqual(nightly.run_for([sys.executable, "-c", "raise SystemExit(2)"], 30), (2, False))
 
 
