@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 """Self-test of scripts/nightly_mutants.py; needs no cargo."""
-from collections import Counter
-import datetime
 import json
 from pathlib import Path
 import sys
@@ -11,44 +9,93 @@ import unittest
 
 import nightly_mutants as nightly
 
+GRID, TEXT = "openapp-grid", "openapp-text"
 
-class NightlyMutantsTests(unittest.TestCase):
-    def test_a_runner_covers_its_crates_in_consecutive_runs(self):
-        first = datetime.date(2027, 1, 1)
-        for runner in range(len(nightly.RUNNERS)):
-            slices = nightly.slices(runner)
-            seen = [nightly.tonight(first + datetime.timedelta(days=run // nightly.PARTS), run % nightly.PARTS + 1, runner)
-                    for run in range(len(slices))]
-            self.assertCountEqual(seen, slices)
 
-    def test_the_workflow_starts_every_runner(self):
-        workflow = (nightly.ROOT / ".github/workflows/mutants.yml").read_text(encoding="utf-8")
-        self.assertEqual(workflow.count("- cron:"), nightly.PARTS)
-        self.assertIn(f"runner: {list(range(len(nightly.RUNNERS)))}", workflow)
+def mutant(start, end, line, replacement="0"):
+    return {"file": "crates/openapp-grid/src/a.rs", "genre": "FnValue", "replacement": replacement,
+            "function": {"function_name": "f", "span": {"start": {"line": start, "column": 1}, "end": {"line": end, "column": 2}}},
+            "span": {"start": {"line": line, "column": 5}, "end": {"line": line, "column": 9}}}
 
-    def test_every_listed_crate_exists_once(self):
-        crates = [crate for runner in nightly.RUNNERS for group, _ in runner for crate in group]
-        self.assertEqual(len(crates), len(set(crates)))
-        for crate in crates:
+
+def named(crate, *keys):
+    return {key: f"crates/{crate}/src/a.rs:1:1: {key}" for key in keys}
+
+
+class KeyTests(unittest.TestCase):
+    def test_a_moved_function_keeps_its_key_and_an_edited_one_does_not(self):
+        lines = ["fn f() {", "    1234", "}"]
+        key = nightly.mutant_key(mutant(1, 3, 2), lines)
+        self.assertEqual(nightly.mutant_key(mutant(3, 5, 4), ["// new", "", *lines]), key)
+        self.assertNotEqual(nightly.mutant_key(mutant(1, 3, 2), ["fn f() {", "    1235", "}"]), key)
+        self.assertNotEqual(nightly.mutant_key(mutant(1, 3, 2, "1"), lines), key)
+
+
+class PlanTests(unittest.TestCase):
+    def test_new_code_comes_first_and_missed_mutants_wait_for_a_change_of_their_crate(self):
+        current = {GRID: named(GRID, "caught", "missed", "waiting", "new")}
+        state = {"results": {"caught": ["caught", 1, "v1", current[GRID]["caught"]],
+                             "missed": ["missed", 1, "v1", current[GRID]["missed"]]},
+                 "crates": {}, "first": {GRID: ["waiting"]}}
+        self.assertEqual(nightly.to_test(current, {GRID: "v1"}, state), ({GRID: ["new"]}, {GRID: ["waiting"]}, {GRID: []}))
+        self.assertEqual(nightly.to_test(current, {GRID: "v2"}, state)[2], {GRID: ["missed"]})
+        empty = nightly.to_test(current, {GRID: "v1"}, nightly.empty_state())
+        self.assertEqual(empty, ({GRID: []}, {GRID: list(current[GRID])}, {GRID: []}))
+
+    def test_shares_hold_every_mutant_once_and_fit_the_time(self):
+        work = {GRID: [f"g{n}" for n in range(500)], TEXT: [f"t{n}" for n in range(300)]}
+        cost = {GRID: (4, 100), TEXT: (30, 400)}
+        shares = nightly.share_out([work], cost, 3600, 10, "salt")
+        self.assertCountEqual([key for share in shares for keys in share.values() for key in keys], work[GRID] + work[TEXT])
+        for share in shares:
+            seconds = sum(cost[crate][1] + len(keys) * cost[crate][0] for crate, keys in share.items())
+            self.assertLessEqual(seconds, 3600 * nightly.FILL)
+        self.assertNotEqual(shares, nightly.share_out([work], cost, 3600, 10, "other salt"))
+
+    def test_there_are_never_more_shares_than_runners(self):
+        work = {GRID: [f"g{n}" for n in range(5000)], TEXT: [f"t{n}" for n in range(5000)]}
+        shares = nightly.share_out([work], {GRID: (4, 100), TEXT: (30, 400)}, 600, 3, "")
+        self.assertEqual(len(shares), 3)
+        limited = nightly.share_out([work], {GRID: (4, 100), TEXT: (30, 400)}, 600, 3, "", limit=2)
+        self.assertEqual([sum(map(len, share.values())) for share in limited], [2, 2, 2])
+
+    def test_a_crate_slower_than_a_whole_run_still_gets_one_mutant(self):
+        self.assertEqual(nightly.share_out([{GRID: ["a", "b"]}], {GRID: (900, 900)}, 600, 5, ""),
+                         [{GRID: [key]} for key in sorted("ab", key=lambda key: nightly.hashlib.sha256(f" {key}".encode()).digest())])
+
+    def test_measured_times_replace_the_starting_values(self):
+        state = nightly.empty_state()
+        state["results"] = {str(n): ["caught", 9, "v", f"crates/{GRID}/src/a.rs:{n}"] for n in range(20)}
+        state["crates"] = {GRID: {"start": 77, "unbuilt": []}}
+        self.assertEqual(nightly.costs(state)[GRID], (9, 77))
+        self.assertEqual(nightly.costs(nightly.empty_state()), nightly.CRATES)
+
+    def test_every_listed_crate_exists(self):
+        for crate in nightly.CRATES:
             self.assertTrue((nightly.ROOT / "crates" / crate / "Cargo.toml").is_file(), crate)
 
-    def test_outcomes_are_counted_and_an_interrupted_run_is_reported(self):
-        def mutant(name, summary):
-            return {"scenario": {"Mutant": {"name": name}}, "summary": summary}
+
+class RunTests(unittest.TestCase):
+    def test_the_sources_a_build_read_come_from_its_dep_info(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "a.d").write_text(f"{root}/liba.rmeta: src/a.rs {root}/src/b\\ c.rs /registry/x.rs\n\n"
+                                      f"{root}/src/a.rs:\n")
+            self.assertEqual(nightly.sources_read(root, root), {"src/a.rs", "src/b c.rs"})
+
+    def test_outcomes_need_a_passing_baseline(self):
+        def outcome(scenario, summary):
+            return {"scenario": scenario, "summary": summary, "phase_results": [{"duration": 1.5}, {"duration": 2}]}
 
         with tempfile.TemporaryDirectory() as folder:
-            self.assertFalse(nightly.read_outcomes(Path(folder))[3])
-            (Path(folder) / "mutants.out").mkdir()
-            (Path(folder) / "mutants.out/outcomes.json").write_text(json.dumps({"outcomes": [
-                {"scenario": "Baseline", "summary": "Success"}, mutant("a", "CaughtMutant"),
-                mutant("b", "MissedMutant"), mutant("c", "Timeout"), mutant("d", "Unviable")]}))
-            counts, missed, timeouts, baseline = nightly.read_outcomes(Path(folder))
-        self.assertTrue(baseline)
-        self.assertEqual((missed, timeouts, sum(counts.values())), (["b"], ["c"], 4))
-        text = nightly.report("grid", 10, counts, missed, timeouts, True)
-        self.assertIn("**2 of 3** changes (66.7%)", text)
-        self.assertIn("with 6 mutants left", text)
-        self.assertNotIn("%", nightly.report("grid", 10, Counter(), [], [], True))
+            self.assertEqual(nightly.read_outcomes(Path(folder)), ({}, None))
+            path = Path(folder) / "mutants.out/outcomes.json"
+            path.parent.mkdir()
+            path.write_text(json.dumps({"outcomes": [outcome("Baseline", "Success"),
+                                                     outcome({"Mutant": {"name": "a"}}, "MissedMutant")]}))
+            self.assertEqual(nightly.read_outcomes(Path(folder)), ({"a": ("missed", 3.5)}, 3.5))
+            path.write_text(json.dumps({"outcomes": [outcome("Baseline", "Failure")]}))
+            self.assertEqual(nightly.read_outcomes(Path(folder)), ({}, None))
 
     def test_the_time_limit_interrupts_the_command(self):
         started = time.monotonic()
@@ -57,6 +104,29 @@ class NightlyMutantsTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(nightly.run_for([sys.executable, "-c", "raise SystemExit(2)"], 30), (2, False))
+
+    @unittest.skipUnless(sys.platform == "linux", "prlimit is a Linux tool")
+    def test_a_test_that_collects_without_end_fails(self):
+        script = ("import os, subprocess, sys; runner = os.environ['CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER'];"
+                  "sys.exit(subprocess.run([*runner.split(), sys.executable, '-c', 'bytearray(7 * 1024**3)'],"
+                  "stderr=subprocess.DEVNULL).returncode)")
+        self.assertEqual(nightly.run_for([sys.executable, "-c", script], 30), (1, False))
+
+
+class RememberTests(unittest.TestCase):
+    def test_results_are_added_and_those_of_deleted_code_dropped(self):
+        state = nightly.empty_state()
+        state["results"] = {"gone": ["caught", 1, "v1", f"crates/{GRID}/src/a.rs:1:1: gone"],
+                            "other": ["caught", 1, "v1", f"crates/{TEXT}/src/a.rs:1:1: other"]}
+        current = {GRID: named(GRID, "tested", "waiting")}
+        nightly.merge(state, {"results": {"tested": ["missed", 2, "v2", current[GRID]["tested"]]},
+                              "crates": {GRID: {"start": 5, "unbuilt": []}}}, current)
+        self.assertEqual(set(state["results"]), {"other", "tested"})
+        self.assertEqual(state["first"], {GRID: ["waiting"]})
+        # A mutant that turns up later is new code, not part of the first pass.
+        current[GRID] |= named(GRID, "new")
+        nightly.merge(state, {"results": {}, "crates": {}}, current)
+        self.assertEqual(nightly.to_test(current, {GRID: "v2"}, state)[:2], ({GRID: ["new"]}, {GRID: ["waiting"]}))
 
 
 if __name__ == "__main__":
