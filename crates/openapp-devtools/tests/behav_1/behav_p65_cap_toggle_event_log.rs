@@ -120,8 +120,8 @@ fn read_or_empty(path: &PathBuf) -> String {
 /// full tokenizer — sufficient for these guards (no comment markers appear
 /// inside string literals in the targeted source).
 fn strip_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

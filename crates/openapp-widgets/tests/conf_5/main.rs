@@ -18,6 +18,4 @@ mod conf_w570_menu_button_open_wash;
 mod conf_w604c_shared_reveal_spell;
 #[path = "../../../openapp-style/tests/support/style_schema_source.rs"]
 mod style_schema_source;
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
+use openapp_widgets_style_support as style_support;

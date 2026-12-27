@@ -42,8 +42,8 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 /// Drop `//` line comments (doc comments included) so prose naming the old
 /// literal shape never reads as code.
 fn code(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()
@@ -90,7 +90,7 @@ fn definition(cascade: &str) -> (Vec<String>, String) {
     // `at` is a line start, so the last line of the prefix is the one directly
     // above the declaration. Comments (docs included) are blank in the one
     // lexer's view, so the walk passes them and keeps the attributes.
-    let lexed = xtask::walk::lex(cascade).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(cascade).expect("source-presence input must lex");
     let attrs = lexed.without_comments()[..at]
         .lines()
         .rev()
@@ -171,6 +171,10 @@ fn no_pseudo_states_literal_outside_openapp_style() {
         let Ok(src) = fs::read_to_string(file) else {
             continue;
         };
+        // A file that never spells the name has no literal to read the comments out for.
+        if !src.contains("PseudoStates") {
+            continue;
+        }
         for line in literal_lines(&src) {
             offenders.push(format!(
                 "{}:{line}",

@@ -86,11 +86,11 @@ impl Fixture {
         let applied = Rc::new(RefCell::new(Vec::new()));
         let sink = applied.clone();
         runtime.bind_window_sink(std::rc::Rc::new(
-            openapp_widgets_testkit::RecordingWindowSink::with_observer({
+            openapp_widget::test_support::RecordingWindowSink::with_observer({
                 let callback: std::rc::Rc<dyn Fn(openapp_geo::CursorIcon)> =
                     Rc::new(move |icon| sink.borrow_mut().push(icon));
                 std::rc::Rc::new(move |event| match event {
-                    openapp_widgets_testkit::WindowSinkEvent::CursorIcon(value) => {
+                    openapp_widget::test_support::WindowSinkEvent::CursorIcon(value) => {
                         callback(value);
                         true
                     }
@@ -209,11 +209,11 @@ fn replacement_sink_control_receives_a_different_icon() {
         let replacement = Rc::new(RefCell::new(Vec::new()));
         let sink = replacement.clone();
         f.runtime.bind_window_sink(std::rc::Rc::new(
-            openapp_widgets_testkit::RecordingWindowSink::with_observer({
+            openapp_widget::test_support::RecordingWindowSink::with_observer({
                 let callback: std::rc::Rc<dyn Fn(openapp_geo::CursorIcon)> =
                     Rc::new(move |icon| sink.borrow_mut().push(icon));
                 std::rc::Rc::new(move |event| match event {
-                    openapp_widgets_testkit::WindowSinkEvent::CursorIcon(value) => {
+                    openapp_widget::test_support::WindowSinkEvent::CursorIcon(value) => {
                         callback(value);
                         true
                     }
@@ -297,11 +297,11 @@ fn replacement_sink_reapplies_same_icon_at_safe_update_boundary() {
         let replacement = Rc::new(RefCell::new(Vec::new()));
         let sink = replacement.clone();
         f.runtime.bind_window_sink(std::rc::Rc::new(
-            openapp_widgets_testkit::RecordingWindowSink::with_observer({
+            openapp_widget::test_support::RecordingWindowSink::with_observer({
                 let callback: std::rc::Rc<dyn Fn(openapp_geo::CursorIcon)> =
                     Rc::new(move |icon| sink.borrow_mut().push(icon));
                 std::rc::Rc::new(move |event| match event {
-                    openapp_widgets_testkit::WindowSinkEvent::CursorIcon(value) => {
+                    openapp_widget::test_support::WindowSinkEvent::CursorIcon(value) => {
                         callback(value);
                         true
                     }

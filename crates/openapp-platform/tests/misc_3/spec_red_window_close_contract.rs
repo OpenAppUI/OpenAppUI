@@ -59,7 +59,7 @@ fn stripped_source(rel: &str) -> String {
     let path = crate_path(rel);
     let src = fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} must be readable: {e}", path.display()));
-    xtask::walk::lex(&src)
+    openapp_test_source::walk::lex(&src)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()

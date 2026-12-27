@@ -5,7 +5,7 @@ use openapp_paint::test_support::{build_test_painter, drain_test_painter};
 use openapp_paint::Painter;
 
 #[derive(Default)]
-pub(super) struct GoldenBatch {
+pub struct GoldenBatch {
     errors: Vec<String>,
 }
 
@@ -14,7 +14,7 @@ impl GoldenBatch {
     /// its goldens (the CPU golden and, where the build has the compositor, its
     /// GPU twin). `paint` runs once per renderer, plus once more for the CPU
     /// capture under `OPENAPP_W405_CAPTURE_DIR`.
-    pub(super) fn check(
+    pub fn check(
         &mut self,
         name: &str,
         (width, height): (u32, u32),
@@ -35,7 +35,7 @@ impl GoldenBatch {
         }
     }
 
-    pub(super) fn finish(self) {
+    pub fn finish(self) {
         assert!(
             self.errors.is_empty(),
             "golden verdicts failed:\n{}",

@@ -89,8 +89,8 @@ fn read_crate_source_or_empty(relative_path: &str) -> String {
 /// the asserted signatures below are distinctive param lists unlikely to recur
 /// verbatim in prose.
 fn normalize_code(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .split_whitespace()

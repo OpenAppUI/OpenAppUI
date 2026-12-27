@@ -83,7 +83,7 @@ pub mod property;
 pub mod random_walk;
 /// Composed fixture-state reset ownership.
 pub mod reset;
-pub mod runtime_input;
+pub use openapp_widget::test_support::runtime_input;
 pub mod runtime_probe;
 pub use reset::reset_process_state;
 

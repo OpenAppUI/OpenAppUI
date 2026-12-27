@@ -826,7 +826,11 @@ pub use findable_registry::{FindableId, FindableRegistry};
 ///   `pub(crate)`; the runtime calls it through a crate-internal path.
 #[cfg(any(test, feature = "__test-support"))]
 pub mod test_support {
+    pub mod mount;
+    pub mod runtime_input;
+
     pub use crate::recording_window_sink::{RecordingWindowSink, WindowSinkEvent};
+    pub use mount::{Capture, MountSpec};
     use openapp_geo::{Point, Rect, WidgetId};
     use openapp_platform::event::{EventResult, UiEvent};
 

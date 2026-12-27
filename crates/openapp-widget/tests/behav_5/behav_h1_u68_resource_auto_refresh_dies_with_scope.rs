@@ -77,7 +77,7 @@ const VIEWPORT: Size = Size {
 const PERIOD: Duration = Duration::from_millis(100);
 
 fn harness() -> HeadlessHarness<WidgetApp> {
-    openapp_widgets_testkit::MountSpec::new(VIEWPORT)
+    openapp_widget::test_support::MountSpec::new(VIEWPORT)
         .unpainted()
         .install(WidgetApp::new(|| WidgetApp::root(InertBody)))
 }

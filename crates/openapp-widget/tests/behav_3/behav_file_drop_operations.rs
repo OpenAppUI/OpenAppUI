@@ -47,7 +47,7 @@ type Harness = openapp_platform::headless::HeadlessHarness<WidgetApp>;
 
 fn mounted(decl: DropDecl<DroppedFiles>) -> Harness {
     let probe = Probe(decl);
-    let mut h = openapp_widgets_testkit::MountSpec::new(Size {
+    let mut h = openapp_widget::test_support::MountSpec::new(Size {
         width: 200.0,
         height: 120.0,
     })

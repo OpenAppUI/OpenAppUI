@@ -12,9 +12,9 @@ mod behav_p66_style_eq_and_image_conservatism;
 mod behav_p66_theme_eq_per_class_inequality;
 mod behav_theme_accessibility_adapt;
 mod cascade_proptest;
+mod conf_any_explicit_reads_every_slot;
 mod conf_p57_authoritative_theme_mode;
 mod conf_p66_no_builtin_theme_has_image_background;
-mod conf_styleable_builders_materialize_slots;
 mod field_tag_exhaustive;
 mod harden_accessibility_callback_fire_after_reset;
 #[cfg(feature = "__test-support")]

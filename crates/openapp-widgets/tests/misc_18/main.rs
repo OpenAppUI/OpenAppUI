@@ -6,6 +6,7 @@
 #[allow(unused_imports)]
 pub use openapp_widgets_testkit as common;
 
+mod scene_embedded_caret_dispatch_seam;
 mod switch_behavior;
 mod text_area_multi_cursor_edit;
 mod text_area_soft_wrap_caret_nav;

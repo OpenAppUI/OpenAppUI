@@ -362,7 +362,7 @@ fn click_and_focus_reach_the_target() {
                     width: 200.0,
                     height: 120.0,
                 };
-                openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+                openapp_widget::test_support::MountSpec::new(__w606_mount_size)
                     .unpainted()
                     .install(__w606_mount_app)
             };
@@ -452,7 +452,7 @@ fn expand_and_collapse_reach_the_hook_and_republish_the_flipped_state() {
                     width: 200.0,
                     height: 120.0,
                 };
-                openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+                openapp_widget::test_support::MountSpec::new(__w606_mount_size)
                     .unpainted()
                     .install(__w606_mount_app)
             };
@@ -571,7 +571,7 @@ fn numeric_actions_reach_the_hook_and_nondeclared_is_a_noop() {
                     width: 200.0,
                     height: 120.0,
                 };
-                openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+                openapp_widget::test_support::MountSpec::new(__w606_mount_size)
                     .unpainted()
                     .install(__w606_mount_app)
             };

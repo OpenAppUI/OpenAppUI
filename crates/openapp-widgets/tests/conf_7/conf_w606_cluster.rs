@@ -212,7 +212,7 @@ fn census_controls_separate_widget_mounts_from_raw_platform_subjects() {
         1
     );
     assert!(census::allowed_mount(
-        "crates/openapp-widgets-testkit/src/mount.rs"
+        "crates/openapp-widget/src/test_support/mount.rs"
     ));
     assert!(
         !census::allowed_mount("crates/demo/tests/arbitrary.rs"),
@@ -544,8 +544,8 @@ fn w606b7_global_reset_implementations_are_not_independent_public_doors() {
 fn w606b7_widget_mount_implementation_has_one_home() {
     census::require_definitions(
         "w6-06b7",
-        "crates/openapp-widgets-testkit/src/mount.rs",
-        &["mount"],
+        "crates/openapp-widget/src/test_support/mount.rs",
+        &["install", "install_root"],
     );
 }
 

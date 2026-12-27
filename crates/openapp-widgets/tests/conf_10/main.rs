@@ -8,9 +8,6 @@
 #[path = "../support/source_tree.rs"]
 mod rda_source;
 pub use openapp_widgets_testkit as common;
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
 #[path = "../style_support/glyph_capture.rs"]
 mod w405_glyph_capture;
 // w5-198: the w6-06b4 census, loaded here for its uncapped control arm (conf_7 is at its line cap).

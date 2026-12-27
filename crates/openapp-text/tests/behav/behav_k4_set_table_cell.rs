@@ -245,7 +245,7 @@ fn no_public_raw_grid_write_door_remains() {
     let path = format!("{}/src/rich_doc.rs", env!("CARGO_MANIFEST_DIR"));
     let src = std::fs::read_to_string(&path).expect("rich_doc.rs readable");
     // Strip line/doc comments so a `//! ... pub fn grid ...` mention can't match.
-    let lexed = xtask::walk::lex(&src).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&src).expect("source-presence input must lex");
     let code: String = lexed
         .without_comments()
         .lines()

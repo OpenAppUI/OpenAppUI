@@ -6,7 +6,6 @@
 #[path = "../support/source_tree.rs"]
 mod rda_source;
 
-use behav_style_target_soundness::census_identities;
 pub use openapp_widgets_testkit as common;
 
 mod behav_calendar_rtl_mirrors_columns;

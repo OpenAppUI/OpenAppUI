@@ -89,7 +89,7 @@
 //! Tracked in `docs/build/phase6.6/INDEX.md` (Stream A — sizing, card A1).
 
 // Heat 3 / U5-4: `strip_line_comment` (a per-line `//` cutter) is retired — the
-// guard reads the one lexer's comment-blanked view (`xtask::walk`), so a doc
+// guard reads the one lexer's comment-blanked view (`openapp_test_source::walk`), so a doc
 // example cannot false-green it.
 
 /// Collapse all ASCII whitespace runs to a single space so the presence
@@ -116,7 +116,7 @@ fn from_impls_present_in_source() {
 
     // Blank comments (the one lexer) so a documented example inside a doc
     // comment cannot satisfy the presence check.
-    let lexed = xtask::walk::lex(&source).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&source).expect("source-presence input must lex");
     let normalized = normalize_ws(lexed.without_comments());
 
     assert!(

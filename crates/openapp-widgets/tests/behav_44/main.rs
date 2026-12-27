@@ -27,6 +27,4 @@ mod conf_w601_transient_templates_a;
 mod conf_w601b_chip_source;
 #[path = "../style_support/findbar_fixture.rs"]
 mod findbar_fixture;
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
+use openapp_widgets_style_support as style_support;

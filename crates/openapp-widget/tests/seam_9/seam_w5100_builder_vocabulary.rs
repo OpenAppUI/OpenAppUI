@@ -132,8 +132,15 @@ fn sweep(
         if path.is_dir() {
             sweep(&path, failures, anchors, count);
         } else if path.extension().is_some_and(|e| e == "rs") {
-            let parsed = syn::parse_file(&fs::read_to_string(&path).unwrap())
-                .expect("all builder sources must parse");
+            let source = fs::read_to_string(&path).unwrap();
+            // Every rule below is about a method or a type with one of these names.
+            if !["ButtonVariant", "PressVariant", "value", "anchor_target"]
+                .iter()
+                .any(|word| xtask::walk::has_word(&source, word))
+            {
+                continue;
+            }
+            let parsed = syn::parse_file(&source).expect("all builder sources must parse");
             builders(&parsed.items, &path, failures, anchors, count);
         }
     }

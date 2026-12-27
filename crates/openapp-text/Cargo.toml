@@ -149,7 +149,7 @@ libc = { workspace = true }
 [dev-dependencies]
 openapp-layout = { path = "../openapp-layout", features = ["default", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
-xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-test-source = { workspace = true }  # heat 3 / U5-4: the test lane reads source through the one lexer (`openapp_test_source::walk`)
 # Native-layout source guard follows actual module attributes and method calls.
 syn = { workspace = true }
 openapp-clock = { workspace = true, features = ["__test-support"] }

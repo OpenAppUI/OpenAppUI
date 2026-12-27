@@ -33,8 +33,8 @@ fn read_src(rel: &str) -> String {
 /// source (the doc-comment on the enum already mentions `taffy::TaffyError`
 /// etc. — for paint this is defensive but keeps all S14 tests uniform).
 fn strip_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()
@@ -115,7 +115,8 @@ fn paint_error_used_in_a_result_signature() {
             } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
                 let raw = fs::read_to_string(&p).unwrap_or_default();
                 // Strip comments inline to avoid matching the doc-comment.
-                let lexed = xtask::walk::lex(&raw).expect("source-presence input must lex");
+                let lexed =
+                    openapp_test_source::walk::lex(&raw).expect("source-presence input must lex");
                 let cleaned: String = lexed
                     .without_comments()
                     .lines()

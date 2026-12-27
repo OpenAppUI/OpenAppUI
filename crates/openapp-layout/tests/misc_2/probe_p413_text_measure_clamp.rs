@@ -42,7 +42,7 @@ fn measure_text_preserves_shaped_height_above_tight_max_height() {
     // single definite reflowed size of (width-ish) x SHAPED_HEIGHT. The
     // height does NOT depend on the height budget — it is the true shaped
     // height, the thing the whole pipeline must preserve.
-    let measure: TextMeasure = Box::new(move |input: openapp_widget::MeasureInput| {
+    let measure: TextMeasure = Box::new(move |input: openapp_geo::MeasureInput| {
         let w = input.width;
         let size = {
             {
@@ -53,7 +53,7 @@ fn measure_text_preserves_shaped_height_above_tight_max_height() {
                 }
             }
         };
-        openapp_widget::Measured::new(size)
+        openapp_geo::Measured::new(size)
     });
 
     // TIGHT height budget: max.height (4.0) is far below the shaped height

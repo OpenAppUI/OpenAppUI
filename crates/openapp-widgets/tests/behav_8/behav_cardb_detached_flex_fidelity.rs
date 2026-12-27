@@ -424,18 +424,16 @@ fn composite_fixture_paints_registered_children() {
 #[test]
 fn recursive_detached_paint_protocol_is_retired() {
     use syn::visit::Visit;
+    const RETIRED: [&str; 3] = [
+        "paint_detached",
+        "in_detached_scope",
+        "prepare_detached_geometry",
+    ];
     #[derive(Default)]
     struct Retired(Vec<String>);
     impl<'a> Visit<'a> for Retired {
         fn visit_impl_item_fn(&mut self, f: &'a syn::ImplItemFn) {
-            if [
-                "paint_detached",
-                "in_detached_scope",
-                "prepare_detached_geometry",
-            ]
-            .iter()
-            .any(|name| f.sig.ident == *name)
-            {
+            if RETIRED.iter().any(|name| f.sig.ident == *name) {
                 self.0.push(f.sig.ident.to_string());
             }
             syn::visit::visit_impl_item_fn(self, f);
@@ -459,10 +457,13 @@ fn recursive_detached_paint_protocol_is_retired() {
             if path.is_dir() {
                 walk(&path, hits);
             } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let source = std::fs::read_to_string(&path).unwrap();
+                // Parsing is slow, and a file without the names has none of them.
+                if !RETIRED.iter().any(|name| source.contains(name)) {
+                    continue;
+                }
                 let mut found = Retired::default();
-                found.visit_file(
-                    &syn::parse_file(&std::fs::read_to_string(&path).unwrap()).unwrap(),
-                );
+                found.visit_file(&syn::parse_file(&source).unwrap());
                 if !found.0.is_empty() {
                     hits.push(format!("{}: {:?}", path.display(), found.0));
                 }

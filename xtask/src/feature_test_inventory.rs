@@ -200,6 +200,61 @@ struct Walker<'a> {
     stack: Vec<PathBuf>,
     test_macros: BTreeSet<String>,
 }
+/// The source without what is inside the braces of its items, except modules and
+/// macro calls.
+///
+/// The inventory reads attributes, `mod` items, item macros and the names of test
+/// functions, never a function's body, and parsing bodies is nearly all of its time.
+fn without_bodies(source: &crate::walk::Lexed) -> String {
+    let (text, code) = (source.original(), source.code());
+    let mut out = String::new();
+    // The end of the part already dealt with, and the start of the current item's text.
+    let (mut copied, mut item) = (0, 0);
+    // Open braces inside the group being left out, or kept whole when it is a macro's.
+    let (mut depth, mut kept) = (0_usize, false);
+    // Open parentheses and brackets of the current item, outside any such group.
+    let mut nested = 0_usize;
+    for (at, byte) in code.bytes().enumerate() {
+        match byte {
+            b'{' if depth > 0 => depth += 1,
+            b'{' if opens_module(&code[item..at]) => item = at + 1,
+            b'{' => {
+                depth = 1;
+                kept = opens_macro(&code[item..at]);
+                if !kept {
+                    out.push_str(&text[copied..=at]);
+                }
+            }
+            b'}' if depth > 1 => depth -= 1,
+            b'}' => {
+                if depth == 1 && !kept {
+                    copied = at;
+                }
+                depth = 0;
+                if nested == 0 {
+                    item = at + 1;
+                }
+            }
+            b'(' | b'[' if depth == 0 => nested += 1,
+            b')' | b']' if depth == 0 => nested = nested.saturating_sub(1),
+            b';' if depth == 0 && nested == 0 => item = at + 1,
+            _ => {}
+        }
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+/// Whether the code before a brace ends in `mod name`.
+fn opens_module(code: &str) -> bool {
+    let mut words = code.split_whitespace().rev();
+    words.next().is_some() && words.next() == Some("mod")
+}
+/// Whether the item before a brace may be a macro call or a `macro_rules!`. A `!`
+/// that is something else only keeps a body that could have been left out.
+fn opens_macro(code: &str) -> bool {
+    code.match_indices('!')
+        .any(|(at, _)| !code[..at].trim_end().ends_with('#'))
+}
 impl Walker<'_> {
     fn emit(&mut self, source: &Path, test: &str, cfg: &[Value], ignored: &[Value], kind: &str) {
         let requires = json!({"all": cfg});
@@ -237,8 +292,8 @@ impl Walker<'_> {
         self.stack.push(file.clone());
         self.sources.insert(file.clone());
         let input = crate::walk::read_source(&file).map_err(|e| e.to_string())?;
-        let text = input.original();
-        let parsed = syn::parse_file(text).map_err(|e| format!("{}: {e}", file.display()))?;
+        let parsed = syn::parse_file(&without_bodies(&input))
+            .map_err(|e| format!("{}: {e}", file.display()))?;
         let info = attributes(&parsed.attrs)?;
         let mut needs = cfg.to_vec();
         needs.extend(info.cfg);
@@ -662,6 +717,61 @@ mod module_path_tests {
             actual, expected,
             "one common graph must retain every actual module"
         );
+    }
+    #[test]
+    fn an_inventory_reads_the_items_and_not_their_bodies() {
+        for (text, expected) in [
+            ("fn f() { if a { b } }\nmod x;", "fn f() {}\nmod x;"),
+            ("struct S { a: u8 } mod x;", "struct S {} mod x;"),
+            (
+                "#[cfg(test)] mod a { fn f() { 1 } mod b\n{ mod c; } } mod d;",
+                "#[cfg(test)] mod a { fn f() {} mod b\n{ mod c; } } mod d;",
+            ),
+            ("use a::{b, c}; mod x;", "use a::{}; mod x;"),
+            (
+                "proptest! { #[test] fn f() { 1 } } fn g() { 1 }",
+                "proptest! { #[test] fn f() { 1 } } fn g() {}",
+            ),
+            (
+                "macro_rules! m { () => { #[test] fn f() {} } } fn g() { 1 }",
+                "macro_rules! m { () => { #[test] fn f() {} } } fn g() {}",
+            ),
+            (
+                "#![allow(dead_code)] thread_local! { static A: u8 = { 1 }; }",
+                "#![allow(dead_code)] thread_local! { static A: u8 = { 1 }; }",
+            ),
+            (
+                "fn f(a: [u8; 2]) { mod_x; } mod x;",
+                "fn f(a: [u8; 2]) {} mod x;",
+            ),
+            (
+                "cases!(#[test] fn f() { 1 }, { 2 }); fn g() { 1 }",
+                "cases!(#[test] fn f() { 1 }, { 2 }); fn g() {}",
+            ),
+            (
+                "const A: &str = \"{ mod \"; // {\n#[path = \"{.rs\"] mod x;",
+                "const A: &str = \"{ mod \"; // {\n#[path = \"{.rs\"] mod x;",
+            ),
+        ] {
+            assert_eq!(without_bodies(&crate::walk::lex(text).unwrap()), expected);
+        }
+        // A gate holds for the files below it, and a file can gate itself.
+        let f = Fixture::new();
+        f.write(
+            "lib.rs",
+            "fn body() { 1 } #[cfg(test)] mod gated; mod leaf; mod own_gate;",
+        );
+        f.write("gated.rs", "impl S { fn f() {} } mod below;");
+        f.write("gated/below.rs", "fn leaf() {}");
+        f.write("leaf.rs", "mod inline { fn leaf() {} }");
+        f.write("own_gate.rs", "#![cfg(test)]\nfn leaf() {}");
+        let excluded = test_only_module_sources(&f.0, &f.0.join("lib.rs")).unwrap();
+        let root = f.0.canonicalize().unwrap();
+        assert_eq!(
+            excluded,
+            ["gated/below.rs", "gated.rs", "own_gate.rs"].map(|path| root.join(path))
+        );
+        assert_eq!(f.sources().unwrap().len(), 5);
     }
     #[test]
     fn missing_and_ambiguous_modules_fail_with_the_actual_path() {

@@ -12,8 +12,8 @@
 fn source(rel: &str) -> String {
     let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), rel);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
-    // The one source view (`xtask::walk`): a doc mention never satisfies the door.
-    xtask::walk::lex(&text)
+    // The one source view (`openapp_test_source::walk`): a doc mention never satisfies the door.
+    openapp_test_source::walk::lex(&text)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

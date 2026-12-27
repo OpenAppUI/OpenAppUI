@@ -6,7 +6,7 @@
 
 #[test]
 fn run_pending_is_off_the_public_surface() {
-    let lexed = xtask::walk::lex(include_str!("../../src/effect.rs"))
+    let lexed = openapp_test_source::walk::lex(include_str!("../../src/effect.rs"))
         .expect("source-presence input must lex");
     // The code view: comments and literals blanked at their offsets, so the
     // lines above the item are its attributes and blank lines.

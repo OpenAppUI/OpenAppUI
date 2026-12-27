@@ -301,12 +301,8 @@ pub fn roster_table() -> openapp_widgets::TableView<RosterTable> {
     .cell_template(|_, _, s: &String| text(s.clone()))
 }
 
-use crate::census_identities;
+use super::{canvas_editor_fixtures, census_identities};
 use openapp_widget::build_arena::detached_build;
-
-/// The populated document-editor instances the slot census mounts too.
-#[path = "canvas_editor_fixtures.rs"]
-mod canvas_editor_fixtures;
 
 pub fn roster() -> Vec<Case> {
     let identities = census_identities::styleable();

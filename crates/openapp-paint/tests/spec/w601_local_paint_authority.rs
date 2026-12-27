@@ -12,7 +12,7 @@ fn source(name: &str) -> String {
 // Narrow declaration scanner: ignores comment lines and whitespace; controls
 // below ensure docs and ordinary default-space declarations cannot satisfy it.
 fn declaration(source: &str, kind: &str, name: &str) -> bool {
-    xtask::walk::lex(source)
+    openapp_test_source::walk::lex(source)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()
@@ -78,7 +78,7 @@ fn declaration_scanner_rejects_documentation_and_untyped_control() {
 // Paragraph is an explicit low-level backend extension; a closed callback may
 // submit immutable recorded data, but may not activate that extension itself.
 fn restricted_paragraph_signature(source: &str) -> bool {
-    xtask::walk::lex(source)
+    openapp_test_source::walk::lex(source)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()

@@ -88,7 +88,7 @@ fn openapp_text_sources() -> Vec<(String, String)> {
 
 /// Non-comment lines of `text` containing `needle`, as `file:line`.
 fn code_lines(file: &str, text: &str, needle: &str) -> Vec<String> {
-    xtask::walk::lex(text)
+    openapp_test_source::walk::lex(text)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()

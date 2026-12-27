@@ -134,7 +134,7 @@ fn push_after_registration_appends_to_live_node_set() {
 /// registering a populated SceneView contributes ZERO arena nodes and
 /// `Widget::children` stays empty — scene nodes are canvas content, not
 /// arena citizens. (An embedded-interactive-widget host is the widget
-/// tree's job — see `scene_embedded_caret_dispatch_seam.rs` for the
+/// tree's job — see `openapp-widgets`' `scene_embedded_caret_dispatch_seam.rs` for the
 /// container-mounted witness of that capability.)
 #[test]
 fn registration_is_leaf_shaped_children_stay_empty() {

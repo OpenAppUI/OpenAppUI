@@ -13,9 +13,7 @@ mod url_widget_support;
 // The production-source reader the style families share (`tests/style_support`,
 // w3-00) — this family's source arms read `openapp-widgets/src` through it, so
 // there is ONE walker.
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/scan.rs"]
-mod scan;
+use openapp_widgets_style_support::scan;
 
 mod avatar_initials_fallback_on_decode_failure;
 mod ax_widget_round_through_translation;

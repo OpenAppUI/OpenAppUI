@@ -52,7 +52,7 @@ const WRAPPED_HEIGHT: f32 = 20.0;
 /// `None` (max-content / single-line query) also returns the single-line
 /// size — that is what makes the two branches comparable.
 fn reflowing_oracle() -> TextMeasure {
-    Box::new(move |input: openapp_widget::MeasureInput| {
+    Box::new(move |input: openapp_geo::MeasureInput| {
         let w = input.width;
         let size = {
             match w {
@@ -71,7 +71,7 @@ fn reflowing_oracle() -> TextMeasure {
                 },
             }
         };
-        openapp_widget::Measured::new(size)
+        openapp_geo::Measured::new(size)
     })
 }
 

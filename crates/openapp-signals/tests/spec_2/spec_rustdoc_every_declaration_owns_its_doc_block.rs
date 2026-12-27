@@ -186,9 +186,9 @@ fn fn_name(trimmed: &str) -> Option<String> {
 /// precisely the relationship rustdoc itself uses to attach a block, so the
 /// check cannot drift away from what rustdoc renders.
 fn declarations(src: &str) -> Vec<(Kind, String, bool)> {
-    // The one lexer (`xtask::walk`): declarations are found in its
+    // The one lexer (`openapp_test_source::walk`): declarations are found in its
     // comment-blanked view, and a doc block is the one rustdoc attaches.
-    let lexed = xtask::walk::lex(src).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(src).expect("source-presence input must lex");
     let lines: Vec<&str> = lexed.without_comments().lines().collect();
     let starts: Vec<usize> = std::iter::once(0)
         .chain(src.match_indices('\n').map(|(at, _)| at + 1))

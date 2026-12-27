@@ -52,7 +52,7 @@ optional  = true
 [dev-dependencies]
 # The hot-reload engine's unit tests build with its feature on.
 openapp-async = { path = ".", features = ["hot-reload"] }
-xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-test-source = { workspace = true }  # the source checks read the workspace through its one lexer
 openapp-clock = { workspace = true, features = ["__test-support"] }
 openapp-env = { workspace = true }
 openapp-test-worker = { workspace = true }

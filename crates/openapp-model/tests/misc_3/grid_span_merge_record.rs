@@ -121,8 +121,8 @@ fn lib_source() -> String {
 /// Drop every trimmed-`//` line so a signature appearing only inside a doc- or
 /// line-comment is not counted as a real declaration.
 fn strip_line_comments(s: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(s)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(s)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

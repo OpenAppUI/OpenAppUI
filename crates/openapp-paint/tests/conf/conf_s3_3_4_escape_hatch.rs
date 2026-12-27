@@ -2,7 +2,7 @@
 //! native state fixtures stay test-only, with balance and unwind controls.
 #![forbid(unsafe_code)]
 fn code(path: &str) -> String {
-    xtask::walk::lex(
+    openapp_test_source::walk::lex(
         &std::fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR"))).unwrap(),
     )
     .expect("source-presence input must lex")

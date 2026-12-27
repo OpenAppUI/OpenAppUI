@@ -196,7 +196,7 @@ fn the_as_authored_view_masks_only_a_tinted_icon() {
 fn the_two_field_shape_and_the_intent_free_constructors_are_gone() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/icon.rs");
     let src = std::fs::read_to_string(path).expect("read src/icon.rs");
-    let lexed = xtask::walk::lex(&src).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&src).expect("source-presence input must lex");
     let code: String = lexed
         .without_comments()
         .lines()

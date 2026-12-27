@@ -33,7 +33,7 @@ fn field_line(source: &str, name: &str) -> String {
     let start = source
         .find(head)
         .expect("`pub struct ComputedStyle {` is in computed.rs");
-    for line in xtask::walk::lex(&source[start + head.len()..])
+    for line in openapp_test_source::walk::lex(&source[start + head.len()..])
         .expect("source-presence input must lex")
         .without_comments()
         .lines()
@@ -115,7 +115,7 @@ fn computed_fields(source: &str) -> Vec<(String, String, bool)> {
         .find(head)
         .expect("`pub struct ComputedStyle {` is in the source");
     let mut out = Vec::new();
-    for line in xtask::walk::lex(&source[start + head.len()..])
+    for line in openapp_test_source::walk::lex(&source[start + head.len()..])
         .expect("source-presence input must lex")
         .without_comments()
         .lines()
@@ -198,7 +198,7 @@ fn computed_methods(source: &str) -> Vec<Method> {
     for (at, _) in source.match_indices(head) {
         let block = brace_body(source, at + head.len() - 1);
         // A method's rustdoc is the doc block the one lexer attaches to it.
-        let lexed = xtask::walk::lex(block).expect("source-presence input must lex");
+        let lexed = openapp_test_source::walk::lex(block).expect("source-presence input must lex");
         let mut offset = 0usize;
         for line in block.split_inclusive('\n') {
             let t = line.trim();

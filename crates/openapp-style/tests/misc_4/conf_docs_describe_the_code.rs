@@ -13,12 +13,12 @@ fn read(rel: &str) -> String {
         .expect("source file is readable")
 }
 
-fn lexed(source: &str) -> xtask::walk::Lexed {
-    xtask::walk::lex(source).expect("source lexes")
+fn lexed(source: &str) -> openapp_test_source::walk::Lexed {
+    openapp_test_source::walk::lex(source).expect("source lexes")
 }
 
 /// The outer doc block of the item on the line at byte `at` of the code view.
-fn doc_block_at(lexed: &xtask::walk::Lexed, at: usize) -> String {
+fn doc_block_at(lexed: &openapp_test_source::walk::Lexed, at: usize) -> String {
     let line_start = lexed.code()[..at].rfind('\n').map_or(0, |n| n + 1);
     lexed
         .doc_before(line_start)
@@ -42,7 +42,7 @@ fn doc_above(source: &str, item: &str) -> String {
 fn module_doc(source: &str) -> String {
     lexed(source)
         .comments()
-        .filter(|c| c.kind == xtask::walk::CommentKind::InnerDoc)
+        .filter(|c| c.kind == openapp_test_source::walk::CommentKind::InnerDoc)
         .map(|c| c.text.trim().to_owned())
         .collect::<Vec<_>>()
         .join("\n")

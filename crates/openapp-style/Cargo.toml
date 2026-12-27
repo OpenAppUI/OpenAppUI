@@ -83,19 +83,16 @@ __test-support = ["openapp-trace/__test-support"]
 __runtime-internal = []
 
 [dev-dependencies]
-openapp-scene = { path = "../openapp-scene", default-features = false, features = ["default", "skia"] } # Match the workspace scene feature set reached by bundled catalogs.
-openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
-xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
-openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] } # Match workspace test resolution.
-# w6-06b7: canonical widget fixture installation (development only).
-openapp-widgets-testkit = { workspace = true }
+# No openapp-widget and nothing above it: a test that needs a widget lives in
+# openapp-widget. Otherwise every edit here rebuilds those crates before the tests run.
+openapp-test-source = { workspace = true }  # the source checks read the workspace through its one lexer
 # Private source pins follow the style schema through real Rust syntax.
 syn = { workspace = true }
 proc-macro2 = { workspace = true }
 openapp-test-worker = { workspace = true }
-# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
-openapp-platform-services = { path = "../openapp-platform-services", default-features = false, features = ["serde", "default", "fs-watch", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-civil = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 # P4-theme-fix5 (AP#15-grade flake closure for
 # `seam_theme_system_signal_macos_appearance_kvo` + sibling
@@ -175,31 +172,6 @@ openapp-signals  = { workspace = true }
 # the openapp-paint in the `cargo test -p openapp-style` graph so
 # `Font::from_bytes` / `Image::from_encoded_bytes` actually decode.
 openapp-paint    = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
-
-# P3.5-fix1 (SA75) cross-card closure seam test
-# (`tests/seam_reduce_motion_disables_animation.rs`) exercises the
-# producer/consumer wiring between this crate's
-# `AccessibilityPreferences::system_signal` and openapp-widget's
-# `Animated<T>::animate_to`. The dev-dep cycle (openapp-widget regular-
-# deps openapp-style; openapp-style dev-deps openapp-widget) is
-# permitted by Cargo because dev-deps do not propagate to downstream
-# consumers of openapp-style — the cycle exists only for
-# `cargo test -p openapp-style`, not for any production build graph.
-# Mirrors the openapp-platform dev-dep cycle precedent above (the P3.1
-# seam test) — same rationale, same atomic Wave-A closure shape.
-#
-# The `__test-support` feature on openapp-widget activates this crate's
-# `__test_support_install_backend` + `__test_support_reset` symbols
-# transitively (per the widget crate's `__test-support =
-# [..., "openapp-style/__test-support"]` propagation), which the seam
-# test uses to install a fixed mock backend with `reduce_motion=true`.
-#
-# P3.10: `hot-reload` builds `WidgetApp::about_to_wait` WITH the
-# `openapp_style::pump_pending_reloads()` drain compiled in, so the
-# `seam_hot_reload_about_to_wait_auto_pump` witness can prove the drain
-# runs automatically (dev-only — scoped to `cargo test -p openapp-style`).
-# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
-openapp-widget   = { path = "../openapp-widget", default-features = false, features = ["devtools-bridge", "default", "hot-reload", "skia", "__test-support"] }
 
 [lints]
 workspace = true

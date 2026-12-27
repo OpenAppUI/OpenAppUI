@@ -8,7 +8,7 @@ use openapp_paint::test_support::{build_test_painter, drain_test_painter, MockPa
 use openapp_paint::{Color, Image, Paint, Painter, Paragraph, Path, Shadow, Stroke};
 
 #[derive(Debug)]
-pub(crate) struct ImageRecord {
+pub struct ImageRecord {
     pub rect: Rect,
     pub local_quad: [(f32, f32); 4],
     pub width: u32,
@@ -16,7 +16,7 @@ pub(crate) struct ImageRecord {
     pub rgba: Vec<u8>,
 }
 
-pub(crate) fn image_bytes(image: &Image) -> Vec<u8> {
+pub fn image_bytes(image: &Image) -> Vec<u8> {
     let (w, h) = (image.width() as i32, image.height() as i32);
     assert!(w > 0 && h > 0, "glyph image must have decoded dimensions");
     let info = skia_safe::ImageInfo::new_n32_premul((w, h), None);
@@ -43,7 +43,7 @@ pub(crate) fn image_bytes(image: &Image) -> Vec<u8> {
     rgba
 }
 
-pub(crate) fn canonical_bytes(glyph: OpenIcon, side: f32, scale: f32, ink: Color) -> Vec<u8> {
+pub fn canonical_bytes(glyph: OpenIcon, side: f32, scale: f32, ink: Color) -> Vec<u8> {
     let image = openapp_icons::shared_icon(glyph)
         .rasterized_image_or_tinted(side, side, scale, openapp_paint::IconInk::inherited(ink))
         .expect("canonical glyph rasterizes");
@@ -75,7 +75,7 @@ impl ImageRecord {
     /// The drawn glyph is the canonical asset, in the resolved ink, rasterized
     /// at its device-aligned box (see [`Self::assert_device_aligned`]), so it
     /// lands 1:1 on the device pixels.
-    pub(crate) fn assert_canonical(&self, glyph: OpenIcon, side: f32, scale: f32, ink: Color) {
+    pub fn assert_canonical(&self, glyph: OpenIcon, side: f32, scale: f32, ink: Color) {
         self.assert_device_aligned(side, scale);
         let drawn = self.rect.size.width;
         let image = openapp_icons::shared_icon(glyph)
@@ -94,7 +94,7 @@ impl ImageRecord {
     }
     /// The device-aligned glyph box is centred on `center` to within half a
     /// device pixel.
-    pub(crate) fn assert_centered(&self, center: Point, side: f32, scale: f32) {
+    pub fn assert_centered(&self, center: Point, side: f32, scale: f32) {
         self.assert_device_aligned(side, scale);
         let r = self.rect;
         let half_pixel = 0.5 / scale + 1e-4;
@@ -110,7 +110,7 @@ impl ImageRecord {
     }
 }
 
-pub(crate) struct GlyphCapture {
+pub struct GlyphCapture {
     pub mock: MockPainter,
     pub images: Vec<ImageRecord>,
     pub image_resources: Vec<Image>,
@@ -119,7 +119,7 @@ pub(crate) struct GlyphCapture {
     stack: Vec<skia_safe::Matrix>,
 }
 impl GlyphCapture {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             mock: MockPainter::new(),
             images: Vec::new(),
@@ -265,7 +265,7 @@ impl Painter for GlyphCapture {
     }
 }
 
-pub(crate) fn paint_into_capture(
+pub fn paint_into_capture(
     w: &dyn openapp_widget::Widget,
     bounds: openapp_geo::space::Rect<openapp_geo::space::Committed>,
 ) -> GlyphCapture {

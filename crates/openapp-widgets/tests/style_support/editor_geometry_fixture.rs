@@ -6,13 +6,13 @@ use openapp_geo::{
 use openapp_widget::{GeometryCtx, PaintCtx, Widget};
 use openapp_widgets_testkit::FixtureGeometry;
 
-pub(crate) struct EditorFixture<W> {
+pub struct EditorFixture<W> {
     widget: W,
     // Drop with the editor, never at the end of its first paint helper.
     _geometry: FixtureGeometry,
 }
 impl<W> EditorFixture<W> {
-    pub(crate) fn new(widget: W, geometry: FixtureGeometry) -> Self {
+    pub fn new(widget: W, geometry: FixtureGeometry) -> Self {
         Self {
             widget,
             _geometry: geometry,
@@ -31,7 +31,7 @@ impl<W> std::ops::DerefMut for EditorFixture<W> {
     }
 }
 
-pub(crate) fn prepare_and_paint(
+pub fn prepare_and_paint(
     widget: &dyn Widget,
     owner: &mut FixtureGeometry,
     ctx: &mut PaintCtx<'_>,

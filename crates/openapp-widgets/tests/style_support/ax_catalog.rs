@@ -1,6 +1,6 @@
 //! Shared constructor facet metadata; assertions remain in the AX suite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     /// Activatable leaf control — publishes an interactive role, a
     /// name (from content or intrinsic), and declares `Click` + `Focus`.
     Interactive,
@@ -54,7 +54,7 @@ pub(crate) enum Kind {
 /// in the crate-root census appears here EXACTLY ONCE — enforced by
 /// [`catalog_is_an_exact_bijection_with_the_source_census`], so a new widget
 /// FAILS the build until it is enrolled with a facet classification.
-pub(crate) const CATALOG: &[(&str, Kind, &str)] = &[
+pub const CATALOG: &[(&str, Kind, &str)] = &[
     ("action_button", Kind::Interactive, "native Button with title, enabled state and activation projected from one action handle"),
     ("action_toggle", Kind::Interactive, "native ToggleButton with checked state and activation projected from one action handle"),
     ("action_palette_in", Kind::Collection, "window-owned command ListBox overlay; same semantics as action_palette"),
@@ -251,4 +251,4 @@ pub(crate) const CATALOG: &[(&str, Kind, &str)] = &[
 /// form_validation_summary/focus_first_invalid, resource_content_status/content_panel
 /// and shortcut_help. +1 from PR #230: announcement. +1 for `shortcut_help_in`, the
 /// explicit-window twin of `shortcut_help`.
-pub(crate) const EXPECTED_CATALOG_LEN: usize = 161;
+pub const EXPECTED_CATALOG_LEN: usize = 161;

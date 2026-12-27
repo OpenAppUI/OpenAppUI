@@ -3,25 +3,25 @@
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Identity {
-    pub(crate) production: &'static str,
-    pub(crate) mounted: &'static str,
+pub struct Identity {
+    pub production: &'static str,
+    pub mounted: &'static str,
 }
 
-pub(crate) struct Adapter<T> {
-    pub(crate) identity: Identity,
-    pub(crate) variant: &'static str,
-    pub(crate) fixture: T,
+pub struct Adapter<T> {
+    pub identity: Identity,
+    pub variant: &'static str,
+    pub fixture: T,
 }
 
-pub(crate) struct Observations {
+pub struct Observations {
     expected: BTreeSet<(Identity, &'static str)>,
     observed: BTreeSet<(Identity, &'static str)>,
     errors: Vec<String>,
 }
 
 impl Observations {
-    pub(crate) fn new<T>(cases: &[Adapter<T>]) -> Self {
+    pub fn new<T>(cases: &[Adapter<T>]) -> Self {
         let expected: BTreeSet<_> = cases.iter().map(|c| (c.identity, c.variant)).collect();
         let mut errors = Vec::new();
         if expected.is_empty() {
@@ -38,7 +38,7 @@ impl Observations {
     }
     /// Called after the probe returns its real observation, including failures;
     /// merely mounting or retrieving the fixture is not an observation.
-    pub(crate) fn record<T>(&mut self, case: &Adapter<T>, findings: Vec<String>) {
+    pub fn record<T>(&mut self, case: &Adapter<T>, findings: Vec<String>) {
         let key = (case.identity, case.variant);
         if !self.expected.contains(&key) {
             self.errors
@@ -53,7 +53,7 @@ impl Observations {
             }),
         );
     }
-    pub(crate) fn finish(mut self) -> Vec<String> {
+    pub fn finish(mut self) -> Vec<String> {
         self.errors.extend(
             self.expected
                 .difference(&self.observed)
@@ -65,7 +65,7 @@ impl Observations {
 
 /// Construct all required adapters or return the named missing fixtures. No
 /// successful subset can escape from a partially populated census.
-pub(crate) fn require_all<T>(
+pub fn require_all<T>(
     rows: impl IntoIterator<Item = (Identity, &'static str, Result<T, String>)>,
 ) -> Result<Vec<Adapter<T>>, Vec<String>> {
     let mut adapters = Vec::new();

@@ -127,7 +127,7 @@
 //! Tracked in `docs/build/phase6.6/INDEX.md` (Stream C — theme-eq, cards C1+C2).
 
 // Heat 3 / U5-4: `strip_line_comment` (a per-line `//` cutter) is retired — the
-// guards read the one lexer's comment-blanked view (`xtask::walk`), so neither a
+// guards read the one lexer's comment-blanked view (`openapp_test_source::walk`), so neither a
 // doc example nor a block comment can false-green them.
 
 /// Collapse all ASCII whitespace runs to a single space so presence assertions
@@ -143,7 +143,7 @@ fn read_stripped_normalized(rel: &str) -> String {
     let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), rel);
     let source =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("could not read {path}: {e}"));
-    let lexed = xtask::walk::lex(&source).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&source).expect("source-presence input must lex");
     normalize_ws(lexed.without_comments())
 }
 

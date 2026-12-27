@@ -4,7 +4,7 @@
 /// The attribute lines above `item`, read in the code view (comments and
 /// literals blanked at their offsets), so rustdoc lines read as blank.
 fn attrs_before(source: &str, item: &str) -> Vec<String> {
-    let lexed = xtask::walk::lex(source).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(source).expect("source-presence input must lex");
     let code = lexed.code();
     let at = code
         .find(item)

@@ -499,6 +499,23 @@ impl Workspace {
     }
 }
 
+/// The one test module of a target that starts Cargo, when `spawning` is a
+/// module file beside the target's `main.rs` and no other source names it. Its
+/// tests alone need the serial group; the rest of the target runs in parallel.
+fn lone_spawning_module(root: &Path, spawning: &[PathBuf], sources: &[PathBuf]) -> Option<String> {
+    let [module] = spawning else { return None };
+    if root.file_name()? != "main.rs" || root.parent()? != module.parent()? || module == root {
+        return None;
+    }
+    let name = module.file_stem()?.to_str()?.to_owned();
+    let call = format!("{name}::");
+    let shared = sources
+        .iter()
+        .filter(|source| *source != module)
+        .any(|source| !fs::read_to_string(source).is_ok_and(|text| !text.contains(&call)));
+    (!shared).then_some(name)
+}
+
 /// Whether a source contains a real Cargo/trybuild subprocess constructor.
 /// Syn sees code, so comments and quoted fixture programs cannot enroll a binary.
 pub fn cargo_subprocess_source(source: &str) -> io::Result<bool> {
@@ -576,25 +593,38 @@ impl Workspace {
                 let sources = crate::feature_test_inventory::target_sources(&self.root, target)
                     .map_err(invalid)?;
                 let mut spawning = Vec::new();
-                for source in sources {
-                    let found = if let Some(found) = classified.get(&source) {
+                for source in &sources {
+                    let found = if let Some(found) = classified.get(source) {
                         *found
                     } else {
-                        let input = crate::walk::read_source(&source)?;
+                        let input = crate::walk::read_source(source)?;
                         let found = cargo_subprocess_source(input.original())?;
                         classified.insert(source.clone(), found);
                         found
                     };
                     if found {
-                        spawning.push(crate::rel_posix(
-                            source
-                                .strip_prefix(&self.root)
-                                .map_err(|error| invalid(error.to_string()))?,
-                        ));
+                        spawning.push(source.clone());
                     }
                 }
                 if !spawning.is_empty() {
-                    out.push(json!({"package":member.name,"target":target["name"],"kind":target["kind"],"sources":spawning}));
+                    let module = target["src_path"].as_str().and_then(|path| {
+                        lone_spawning_module(
+                            &Path::new(path).canonicalize().ok()?,
+                            &spawning,
+                            &sources,
+                        )
+                    });
+                    let spawning = spawning
+                        .iter()
+                        .map(|source| {
+                            Ok(crate::rel_posix(
+                                source
+                                    .strip_prefix(&self.root)
+                                    .map_err(|error| invalid(error.to_string()))?,
+                            ))
+                        })
+                        .collect::<io::Result<Vec<_>>>()?;
+                    out.push(json!({"package":member.name,"target":target["name"],"kind":target["kind"],"sources":spawning,"serial_module":module}));
                 }
             }
         }
@@ -607,8 +637,12 @@ impl Workspace {
         let filters = targets
             .iter()
             .map(|target| {
+                let module = target["serial_module"]
+                    .as_str()
+                    .map(|name| format!(" and test(/^{name}::/)"))
+                    .unwrap_or_default();
                 format!(
-                    "(package(={}) and binary(={}))",
+                    "(package(={}) and binary(={}){module})",
                     target["package"].as_str().expect("package name"),
                     target["target"].as_str().expect("target name")
                 )
@@ -845,6 +879,40 @@ mod tests {
             expected,
             "cargo-subprocess scheduling must be generated from the live Cargo target graph"
         );
+    }
+    // SEAM-TEST-TAXONOMY: cell=D14 × L8; kind=mechanism-witness; mechanism=only a spawning module no other source of its target calls narrows the serial group to its own tests
+    #[test]
+    fn only_a_private_module_beside_main_narrows_the_serial_group() {
+        let root = std::env::temp_dir().join(format!("openapp-serial-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let file = |name: &str, text: &str| {
+            let path = root.join(name);
+            fs::write(&path, text).unwrap();
+            path
+        };
+        let main = file("main.rs", "mod spawns; mod other;");
+        let spawns = file("spawns.rs", "fn run() {}");
+        let other = file("other.rs", "fn quiet() {}");
+        let all = [main.clone(), spawns.clone(), other.clone()];
+        let one = [spawns.clone()];
+        assert_eq!(
+            lone_spawning_module(&main, &one, &all).as_deref(),
+            Some("spawns")
+        );
+        // Two spawning modules, a spawning root, and another kind of root.
+        assert_eq!(
+            lone_spawning_module(&main, &[spawns.clone(), other.clone()], &all),
+            None
+        );
+        assert_eq!(
+            lone_spawning_module(&main, std::slice::from_ref(&main), &all),
+            None
+        );
+        assert_eq!(lone_spawning_module(&other, &one, &all), None);
+        // A caller elsewhere in the target starts Cargo too.
+        file("other.rs", "fn loud() { crate::spawns::run() }");
+        assert_eq!(lone_spawning_module(&main, &one, &all), None);
+        fs::remove_dir_all(root).unwrap();
     }
     // SEAM-TEST-TAXONOMY: cell=D14 × L8; kind=mechanism-witness; mechanism=only real Cargo and trybuild constructors enroll a source; escaped/raw string fixtures and comments cannot forge a scheduling member
     #[test]

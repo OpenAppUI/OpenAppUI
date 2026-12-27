@@ -280,7 +280,7 @@ fn z2_animated_value_unperturbed_by_theme_and_scale_swap_mid_flight() {
 
         // Start at scale 1x.
         runtime.bind_window_sink(std::rc::Rc::new(
-            openapp_widgets_testkit::RecordingWindowSink::with_scale_provider(Rc::new(|| 1.0)),
+            openapp_widget::test_support::RecordingWindowSink::with_scale_provider(Rc::new(|| 1.0)),
         ));
         assert_eq!(runtime.scale_factor(), 1.0, "precondition: 1x scale");
 
@@ -307,7 +307,7 @@ fn z2_animated_value_unperturbed_by_theme_and_scale_swap_mid_flight() {
         theme.set(Theme::dark());
         SignalRuntime::flush(); // deliver the theme flip (marks window paint-dirty)
         runtime.bind_window_sink(std::rc::Rc::new(
-            openapp_widgets_testkit::RecordingWindowSink::with_scale_provider(Rc::new(|| 2.0)),
+            openapp_widget::test_support::RecordingWindowSink::with_scale_provider(Rc::new(|| 2.0)),
         ));
         assert_eq!(
             runtime.scale_factor(),

@@ -278,7 +278,7 @@ def test_command(crates, output):
     # does not always cut off the same files. Caught mutants are printed too, so the log still tells
     # the result if the runner is lost.
     return line + ["--iterate", "--shuffle", "--caught", "--unviable", "--in-place", "--test-tool", "nextest",
-                   "--timeout-multiplier", "3", "--minimum-test-timeout", "60", "--output", str(output), "--", "--fail-fast"]
+                   "--timeout-multiplier", "3", "--minimum-test-timeout", "60", "--output", str(output), "--", "--max-fail=1:immediate"]
 
 
 def skip_all_but(names, current, output):

@@ -1,7 +1,7 @@
 //! Keyboard, stable semantics and reveal use the same production scene paths.
 use openapp_geo::{
     space::{Committed, Local, Rect},
-    Affine,
+    Affine, Size, WidgetId,
 };
 use openapp_platform::{input_recipe, EventResult, Key, UiEvent};
 use openapp_scene::{SceneNode, SceneNodeId, SceneNodeSemantics, SceneView, Viewport};
@@ -63,6 +63,92 @@ impl SceneNode for Node {
         self.activated.set(self.activated.get() + 1);
     }
 }
+
+/// A native control in a node: it takes a press and the focus.
+struct Control;
+impl Renderable for Control {
+    fn paint(&self, _: &mut PaintCtx<'_>, _: Rect<Committed>) {}
+}
+impl Widget for Control {
+    fn style_properties(&self) -> Option<&openapp_widget::StyleProps> {
+        None
+    }
+    fn taffy_style_contribution(&self) -> Option<openapp_widget::TaffyStyleContribution> {
+        Some(openapp_widget::TaffyStyleContribution::IntrinsicFill)
+    }
+    fn is_focusable(&self) -> bool {
+        true
+    }
+    fn handle(&self, _: &mut EventCtx<'_>, event: &UiEvent<Committed>) -> EventResult {
+        if matches!(event, UiEvent::MouseDown { .. }) {
+            EventResult::Handled
+        } else {
+            EventResult::Ignored
+        }
+    }
+}
+
+/// Widgets next to each other, each as wide as given and [`SideBySide::HEIGHT`] high.
+struct SideBySide {
+    waiting: Vec<(f32, Box<dyn Widget>)>,
+    placed: Vec<(f32, WidgetId)>,
+}
+impl SideBySide {
+    const HEIGHT: f32 = 150.0;
+
+    fn new(waiting: Vec<(f32, Box<dyn Widget>)>) -> Self {
+        Self {
+            waiting,
+            placed: Vec::new(),
+        }
+    }
+    fn size(&self) -> Size {
+        Size {
+            width: self.placed.iter().map(|(width, _)| width).sum(),
+            height: Self::HEIGHT,
+        }
+    }
+}
+impl Renderable for SideBySide {
+    fn paint(&self, _: &mut PaintCtx<'_>, _: Rect<Committed>) {}
+}
+impl Widget for SideBySide {
+    fn style_properties(&self) -> Option<&openapp_widget::StyleProps> {
+        None
+    }
+    fn children(&self, out: &mut Vec<WidgetId>) {
+        out.extend(self.placed.iter().map(|(_, id)| id));
+    }
+    fn register_children(&mut self, arena: &mut openapp_widget::WidgetArena) {
+        for (width, child) in self.waiting.drain(..) {
+            self.placed.push((width, arena.insert_dyn(child).0));
+        }
+    }
+    fn taffy_style_contribution(&self) -> Option<openapp_widget::TaffyStyleContribution> {
+        Some(openapp_widget::TaffyStyleContribution::structural(
+            openapp_widget::OwnSize::Fixed(self.size()),
+            Vec::new(),
+        ))
+    }
+    fn structural_placement(
+        &self,
+        _: openapp_geo::LayoutDirection,
+        _: &openapp_style::ComputedStyle,
+        _: Size,
+        _: &[openapp_widget::SolvedChild],
+    ) -> Option<openapp_widget::StructuralPlacement> {
+        let mut x = 0.0;
+        let children = self.placed.iter().map(|&(width, id)| {
+            let bounds = Rect::new(x, 0.0, width, Self::HEIGHT);
+            x += width;
+            openapp_widget::StructuralChildPlacement::new(id, bounds)
+        });
+        Some(
+            openapp_widget::StructuralPlacement::new(children.collect()).with_own_size(self.size()),
+        )
+    }
+}
+
 fn run(test: impl FnOnce(&SignalScope) + Send + 'static) {
     openapp_test_worker::on_main(move || {
         let scope = SignalScope::new();
@@ -390,9 +476,8 @@ fn oversized_reveal_preserves_overlap_then_aligns_a_fully_offscreen_object() {
 #[test]
 fn pointer_focus_redirected_from_another_widget_still_reveals_the_graph_object() {
     run(|_| {
-        use openapp_geo::{Size, WidgetId};
         use openapp_platform::{Modifiers, MouseButton, WindowId};
-        use openapp_widget::{FocusArrival, Runtime, Sizable, WidgetHandle};
+        use openapp_widget::{FocusArrival, Runtime, WidgetHandle};
 
         struct Redirect(Rc<Cell<Option<WidgetId>>>);
         impl Renderable for Redirect {
@@ -455,23 +540,17 @@ fn pointer_focus_redirected_from_another_widget_still_reveals_the_graph_object()
         let mut runtime = Runtime::new(WindowId::MAIN);
         let root_id = runtime
             .scope_run(|| {
-                let root = openapp_widgets::row()
-                    .child(
-                        openapp_widgets::container()
-                            .width(100.0)
-                            .height(150.0)
-                            .body(Redirect(target.clone())),
-                    )
-                    .child(
-                        openapp_widgets::container()
-                            .width(200.0)
-                            .height(150.0)
-                            .body(Capture {
-                                view,
-                                id: target.clone(),
-                                cause: cause.clone(),
-                            }),
-                    );
+                let root = SideBySide::new(vec![
+                    (100.0, Box::new(Redirect(target.clone()))),
+                    (
+                        200.0,
+                        Box::new(Capture {
+                            view,
+                            id: target.clone(),
+                            cause: cause.clone(),
+                        }),
+                    ),
+                ]);
                 openapp_widget::WidgetApp::root(root)
             })
             .id();
@@ -513,8 +592,7 @@ fn embedded_press_uses_native_row_identity_not_canvas_hit_shape() {
         let mut second = Node::new(20, 120.0);
         second.broad_hit = true;
         let second_activated = second.activated.clone();
-        let view = SceneView::with_nodes(vec![first, second])
-            .with_widget_nodes(|_| openapp_widgets::button("Edit"));
+        let view = SceneView::with_nodes(vec![first, second]).with_widget_nodes(|_| Control);
         let mut runtime = openapp_widget::Runtime::new(openapp_platform::WindowId::MAIN);
         let (id, _) = runtime.insert_dyn_scoped(Box::new(view));
         runtime.set_root(id);

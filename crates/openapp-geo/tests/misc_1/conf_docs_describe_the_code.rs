@@ -15,7 +15,7 @@ fn read(rel: &str) -> String {
 /// The outer doc block of the first item whose code contains `item`, read
 /// through the one source lexer.
 fn doc_above(source: &str, item: &str) -> String {
-    let lexed = xtask::walk::lex(source).expect("source lexes");
+    let lexed = openapp_test_source::walk::lex(source).expect("source lexes");
     let code = lexed.code();
     let at = code
         .find(item)
@@ -31,10 +31,10 @@ fn doc_above(source: &str, item: &str) -> String {
 
 /// Every inner doc comment of the file, joined.
 fn module_doc(source: &str) -> String {
-    let lexed = xtask::walk::lex(source).expect("source lexes");
+    let lexed = openapp_test_source::walk::lex(source).expect("source lexes");
     lexed
         .comments()
-        .filter(|c| c.kind == xtask::walk::CommentKind::InnerDoc)
+        .filter(|c| c.kind == openapp_test_source::walk::CommentKind::InnerDoc)
         .map(|c| c.text.to_owned())
         .collect::<Vec<_>>()
         .join("\n")

@@ -112,8 +112,10 @@ pub struct Lexed {
     original: String,
     comments_blank: String,
     code: String,
+    /// In source order, as are the comments.
     literals: Vec<Range<usize>>,
-    comments: Vec<Range<usize>>,
+    /// Each comment's byte range and the 1-based line it opens on.
+    comments: Vec<(Range<usize>, usize)>,
 }
 impl Lexed {
     /// Original UTF-8 source, including its prose.
@@ -130,14 +132,23 @@ impl Lexed {
     }
     /// Whether a byte position belongs to an actual comment.
     pub fn comment_at(&self, byte: usize) -> bool {
-        self.comments.iter().any(|range| range.contains(&byte))
+        self.comment_around(byte).is_some()
+    }
+    /// The range of the comment that holds a byte position.
+    fn comment_around(&self, byte: usize) -> Option<&Range<usize>> {
+        let after = self
+            .comments
+            .partition_point(|(range, _)| range.end <= byte);
+        self.comments
+            .get(after)
+            .map(|(range, _)| range)
+            .filter(|range| range.contains(&byte))
     }
     /// Whether this position belongs to an actual line comment, not a block
     /// comment or a literal containing an annotation-looking string.
     pub fn line_comment_at(&self, byte: usize) -> bool {
-        self.comments
-            .iter()
-            .any(|range| range.contains(&byte) && self.original[range.start..].starts_with("//"))
+        self.comment_around(byte)
+            .is_some_and(|range| self.original[range.start..].starts_with("//"))
     }
     /// The line-start literal flags used by taxonomy's fixture-scope API.
     pub fn line_starts_in_literal(&self) -> Vec<bool> {
@@ -145,10 +156,11 @@ impl Lexed {
         self.original
             .split_inclusive('\n')
             .map(|line| {
+                let after = self.literals.partition_point(|range| range.end <= at);
                 let inside = self
                     .literals
-                    .iter()
-                    .any(|range| range.start < at && range.contains(&at));
+                    .get(after)
+                    .is_some_and(|range| range.start < at);
                 at += line.len();
                 inside
             })
@@ -159,34 +171,36 @@ impl Lexed {
     /// view instead of scanning lines for an opener, which a literal or a
     /// block comment fools.
     pub fn comments(&self) -> impl Iterator<Item = Comment<'_>> + '_ {
-        self.comments.iter().map(|range| {
-            let raw = &self.original[range.clone()];
-            let line = self.original[..range.start].matches('\n').count() + 1;
-            let block = raw.starts_with("/*");
-            let (kind, text) = if let Some(body) = raw.strip_prefix("//") {
-                match body.as_bytes().first() {
-                    Some(b'/') if !body.starts_with("//") => (CommentKind::OuterDoc, &body[1..]),
-                    Some(b'!') => (CommentKind::InnerDoc, &body[1..]),
-                    _ => (CommentKind::Plain, body),
-                }
-            } else {
-                let body = &raw[2..raw.len() - 2];
-                match body.as_bytes().first() {
-                    Some(b'*') if !body.starts_with("**") && body.len() > 1 => {
-                        (CommentKind::OuterDoc, &body[1..])
-                    }
-                    Some(b'!') => (CommentKind::InnerDoc, &body[1..]),
-                    _ => (CommentKind::Plain, body),
-                }
-            };
-            Comment {
-                kind,
-                block,
-                line,
-                range: range.clone(),
-                text,
+        (0..self.comments.len()).map(|index| self.comment(index))
+    }
+    /// The comment at `index` in source order.
+    fn comment(&self, index: usize) -> Comment<'_> {
+        let (range, line) = &self.comments[index];
+        let raw = &self.original[range.clone()];
+        let block = raw.starts_with("/*");
+        let (kind, text) = if let Some(body) = raw.strip_prefix("//") {
+            match body.as_bytes().first() {
+                Some(b'/') if !body.starts_with("//") => (CommentKind::OuterDoc, &body[1..]),
+                Some(b'!') => (CommentKind::InnerDoc, &body[1..]),
+                _ => (CommentKind::Plain, body),
             }
-        })
+        } else {
+            let body = &raw[2..raw.len() - 2];
+            match body.as_bytes().first() {
+                Some(b'*') if !body.starts_with("**") && body.len() > 1 => {
+                    (CommentKind::OuterDoc, &body[1..])
+                }
+                Some(b'!') => (CommentKind::InnerDoc, &body[1..]),
+                _ => (CommentKind::Plain, body),
+            }
+        };
+        Comment {
+            kind,
+            block,
+            line: *line,
+            range: range.clone(),
+            text,
+        }
     }
     /// The original with every comment's delimiters dropped and its prose kept
     /// (each comment reads as ` prose`), so a probe for a claim can span code,
@@ -222,11 +236,10 @@ impl Lexed {
     pub fn doc_before(&self, byte: usize) -> Vec<Comment<'_>> {
         let mut block = Vec::new();
         let mut cursor = byte;
-        let mut above: Vec<Comment<'_>> = self
-            .comments()
-            .filter(|comment| comment.range.end <= byte)
-            .collect();
-        while let Some(comment) = above.pop() {
+        let above = self
+            .comments
+            .partition_point(|(range, _)| range.end <= byte);
+        for comment in (0..above).rev().map(|index| self.comment(index)) {
             if !only_attributes(&self.code[comment.range.end..cursor]) {
                 break;
             }
@@ -342,10 +355,25 @@ pub fn lex(source: &str) -> Result<Lexed, String> {
     let mut comments_blank = bytes.to_vec();
     let mut code = bytes.to_vec();
     let mut literals = Vec::new();
-    let mut comments = Vec::new();
+    let mut comments: Vec<(Range<usize>, usize)> = Vec::new();
+    // The line of each comment, counted on from the comment before it.
+    let line_at = |comments: &[(Range<usize>, usize)], start: usize| {
+        let (from, line) = comments
+            .last()
+            .map_or((0, 1), |(range, line)| (range.start, *line));
+        line + bytes[from..start]
+            .iter()
+            .filter(|byte| **byte == b'\n')
+            .count()
+    };
     let mut at = 0;
     while at < bytes.len() {
         let start = at;
+        // Nothing below starts with any other byte, and most of a file is other bytes.
+        if !matches!(bytes[at], b'/' | b'b' | b'c' | b'r' | b'"' | b'\'') {
+            at += 1;
+            continue;
+        }
         if bytes[at..].starts_with(b"//") {
             at += 2;
             while at < bytes.len() && bytes[at] != b'\n' {
@@ -354,7 +382,8 @@ pub fn lex(source: &str) -> Result<Lexed, String> {
             let range = start..at;
             blank(&mut comments_blank, range.clone());
             blank(&mut code, range.clone());
-            comments.push(range);
+            let line = line_at(&comments, start);
+            comments.push((range, line));
             continue;
         }
         if bytes[at..].starts_with(b"/*") {
@@ -377,7 +406,8 @@ pub fn lex(source: &str) -> Result<Lexed, String> {
             let range = start..at;
             blank(&mut comments_blank, range.clone());
             blank(&mut code, range.clone());
-            comments.push(range);
+            let line = line_at(&comments, start);
+            comments.push((range, line));
             continue;
         }
         let mut prefix = at;
@@ -466,6 +496,21 @@ pub fn read_source(path: &Path) -> io::Result<Lexed> {
             io::ErrorKind::InvalidData,
             format!("{}: {error}", path.display()),
         )
+    })
+}
+
+/// Whether `source` holds `word` as a whole identifier, in code or in prose.
+///
+/// A source audit asks this before it parses a file: parsing is nearly all of its
+/// time, and a file without the identifier cannot hold the item it looks for.
+pub fn has_word(source: &str, word: &str) -> bool {
+    let bytes = source.as_bytes();
+    let joins = |byte: Option<&u8>| {
+        byte.is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_' || !b.is_ascii())
+    };
+    source.match_indices(word).any(|(at, _)| {
+        !joins(at.checked_sub(1).and_then(|before| bytes.get(before)))
+            && !joins(bytes.get(at + word.len()))
     })
 }
 
@@ -589,6 +634,28 @@ mod tests {
                 .inner_docs_as_plain(),
             "//  m\n/*  b */\n/// d\nfn f() {}\n"
         );
+    }
+    // SEAM-TEST-TAXONOMY: cell=D14 × L8; kind=mechanism-witness; mechanism=a word is a whole identifier: at the ends of the text and next to punctuation it counts, inside a longer identifier it does not
+    #[test]
+    fn a_word_is_a_whole_identifier() {
+        for text in [
+            "env",
+            "use std::env;",
+            "r#env",
+            "std::{env, fs}",
+            "environment env",
+        ] {
+            assert!(has_word(text, "env"), "{text}");
+        }
+        for text in [
+            "",
+            "environment",
+            "openapp_env::var",
+            "env_flag",
+            "environnement",
+        ] {
+            assert!(!has_word(text, "env"), "{text}");
+        }
     }
     // SEAM-TEST-TAXONOMY: cell=D14 × L8; kind=mechanism-witness; mechanism=source walking errors and symlinks fail closed; sorted real Rust inputs remain enrolled while build outputs are excluded
     #[test]

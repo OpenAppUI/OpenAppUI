@@ -73,7 +73,7 @@ fn measure_text_checked_ok_matches_infallible() {
         },
     };
     let make_measure = || -> TextMeasure {
-        Box::new(move |input: openapp_widget::MeasureInput| {
+        Box::new(move |input: openapp_geo::MeasureInput| {
             let w = input.width;
             let size = {
                 match w {
@@ -87,7 +87,7 @@ fn measure_text_checked_ok_matches_infallible() {
                     },
                 }
             };
-            openapp_widget::Measured::new(size)
+            openapp_geo::Measured::new(size)
         })
     };
     let infallible = measure_text(constraints, make_measure());
@@ -122,7 +122,7 @@ fn measure_text_checked_rejects_non_finite_min() {
             height: 100.0,
         },
     };
-    let measure: TextMeasure = Box::new(move |input: openapp_widget::MeasureInput| {
+    let measure: TextMeasure = Box::new(move |input: openapp_geo::MeasureInput| {
         let _w = input.width;
         let size = {
             Size {
@@ -130,7 +130,7 @@ fn measure_text_checked_rejects_non_finite_min() {
                 height: 10.0,
             }
         };
-        openapp_widget::Measured::new(size)
+        openapp_geo::Measured::new(size)
     });
     match measure_text_checked(bad, measure) {
         Err(LayoutError::ConstraintViolation(msg)) => {
@@ -160,7 +160,7 @@ fn measure_text_swallows_non_finite_min_to_constrained_default() {
             height: 100.0,
         },
     };
-    let measure: TextMeasure = Box::new(move |input: openapp_widget::MeasureInput| {
+    let measure: TextMeasure = Box::new(move |input: openapp_geo::MeasureInput| {
         let _w = input.width;
         let size = {
             Size {
@@ -168,7 +168,7 @@ fn measure_text_swallows_non_finite_min_to_constrained_default() {
                 height: 10.0,
             }
         };
-        openapp_widget::Measured::new(size)
+        openapp_geo::Measured::new(size)
     });
     let got = measure_text(bad, measure);
     assert!(

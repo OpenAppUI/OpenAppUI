@@ -76,11 +76,11 @@ fn sources(dirs: &[&str]) -> Vec<(String, Vec<String>)> {
 /// of fenced doc examples (doctests compile) un-prefixed.
 fn code_lines(lines: &[String]) -> Vec<String> {
     let text = lines.join("\n");
-    let lexed = xtask::walk::lex(&text).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&text).expect("source-presence input must lex");
     // A doc line comment's prose, by its line (the one lexer types it).
     let docs: std::collections::HashMap<usize, &str> = lexed
         .comments()
-        .filter(|c| !c.block && c.kind != xtask::walk::CommentKind::Plain)
+        .filter(|c| !c.block && c.kind != openapp_test_source::walk::CommentKind::Plain)
         .map(|c| (c.line, c.text))
         .collect();
     let mut out = Vec::new();
@@ -106,7 +106,7 @@ fn code_lines(lines: &[String]) -> Vec<String> {
 }
 
 // Heat 3 / U5-4: `strip_comment` (a hand-rolled per-line `//` cutter) is retired —
-// `code_lines` reads the one lexer (`xtask::walk`).
+// `code_lines` reads the one lexer (`openapp_test_source::walk`).
 
 /// Does `code` name `word` as a whole identifier?
 fn names(code: &str, word: &str) -> bool {
@@ -183,6 +183,11 @@ fn a_no_substrate_type_or_re_export_in_model_src() {
 fn b_no_code_names_a_substrate() {
     let mut offenders = Vec::new();
     for (file, raw) in sources(&["crates", "examples"]) {
+        // Reading comments out is the slow step, and it adds no name: a file
+        // whose raw text has neither name has no code line that names one.
+        if !raw.iter().any(|l| SUBSTRATES.iter().any(|s| l.contains(s))) {
+            continue;
+        }
         for (n, code) in code_lines(&raw).iter().enumerate() {
             if SUBSTRATES.iter().any(|s| names(code, s)) {
                 offenders.push(format!("{file}:{}", n + 1));
@@ -204,7 +209,8 @@ fn c_the_listener_count_has_one_gated_door_on_notifier() {
     for (file, raw) in sources(&["crates/openapp-model/src"]) {
         let code = code_lines(&raw);
         let joined = raw.join("\n");
-        let lexed = xtask::walk::lex(&joined).expect("source-presence input must lex");
+        let lexed =
+            openapp_test_source::walk::lex(&joined).expect("source-presence input must lex");
         let bare: Vec<&str> = lexed.without_comments().lines().collect();
         let mut owner: Option<String> = None;
         for (n, line) in code.iter().enumerate() {
@@ -257,23 +263,34 @@ fn c_the_listener_count_has_one_gated_door_on_notifier() {
     );
 }
 
-/// Does any non-test code outside openapp-model src name `ident`?
-fn read_outside_tests(ident: &str) -> bool {
-    sources(&["crates", "examples"]).iter().any(|(file, raw)| {
+/// Every non-test source outside openapp-model src.
+fn sources_outside_tests() -> Vec<(String, Vec<String>)> {
+    let mut all = sources(&["crates", "examples"]);
+    all.retain(|(file, _)| {
         let test = file.contains("/tests/") || file.contains("/benches/");
-        !test
-            && !file.starts_with("crates/openapp-model/src/")
+        !test && !file.starts_with("crates/openapp-model/src/")
+    });
+    all
+}
+
+/// Does the code of any of `sources` name `ident`? Only a file whose raw text
+/// has the name is lexed.
+fn read_in(sources: &[(String, Vec<String>)], ident: &str) -> bool {
+    sources.iter().any(|(_, raw)| {
+        raw.iter().any(|line| line.contains(ident))
             && code_lines(raw).iter().any(|line| names(line, ident))
     })
 }
 
 #[test]
 fn d_no_ungated_hidden_pub_fn_only_tests_read() {
+    let outside = sources_outside_tests();
     let mut offenders = Vec::new();
     for (file, raw) in sources(&["crates/openapp-model/src"]) {
         let code = code_lines(&raw);
         let joined = raw.join("\n");
-        let lexed = xtask::walk::lex(&joined).expect("source-presence input must lex");
+        let lexed =
+            openapp_test_source::walk::lex(&joined).expect("source-presence input must lex");
         let bare: Vec<&str> = lexed.without_comments().lines().collect();
         for (n, line) in code.iter().enumerate() {
             let Some(rest) = line.trim_start().strip_prefix("pub fn ") else {
@@ -296,7 +313,7 @@ fn d_no_ungated_hidden_pub_fn_only_tests_read() {
                     break;
                 }
             }
-            if hidden && !gated && !read_outside_tests(&ident) {
+            if hidden && !gated && !read_in(&outside, &ident) {
                 offenders.push(format!("{file}:{} `{ident}`", n + 1));
             }
         }

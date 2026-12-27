@@ -13,14 +13,14 @@ pub(super) struct TranslationCheckpoint {
     pub result: String,
     pub popups: usize,
     pub elapsed: std::time::Duration,
-    pixels: Vec<[u8; 4]>,
+    pixels: Vec<u8>,
     rect: Rect,
     outline: Option<StockCapture>,
 }
 
 /// Same crop arithmetic as the original sweep; the bytes may come from the
 /// native harness or a same-size ordered omission canvas.
-fn crop(fb: &[u8], size: (u32, u32), r: Rect) -> Vec<[u8; 4]> {
+fn crop(fb: &[u8], size: (u32, u32), r: Rect) -> Vec<u8> {
     let (w, ph) = size;
     assert_eq!(fb.len(), w as usize * ph as usize * 4);
     let scale = w as f32 / WIN.width;
@@ -30,11 +30,11 @@ fn crop(fb: &[u8], size: (u32, u32), r: Rect) -> Vec<[u8; 4]> {
     );
     let bw = ((r.size.width * scale) as usize).min(w as usize - x0.min(w as usize));
     let bh = ((r.size.height * scale) as usize).min(ph as usize - y0.min(ph as usize));
-    let mut out = Vec::with_capacity(bw * bh);
-    for y in y0..y0 + bh {
-        for x in x0..x0 + bw {
-            let o = (y * w as usize + x) * 4;
-            out.push([fb[o], fb[o + 1], fb[o + 2], fb[o + 3]]);
+    let mut out = Vec::with_capacity(bw * bh * 4);
+    if bw > 0 {
+        for y in y0..y0 + bh {
+            let start = (y * w as usize + x0) * 4;
+            out.extend_from_slice(&fb[start..start + bw * 4]);
         }
     }
     out
@@ -61,7 +61,7 @@ pub(super) fn translation_checkpoint<A: TranslationApp>(
     };
     let elapsed = h.now().duration_since(base);
     let size = h.physical_size();
-    let retained = h.framebuffer_rgba().to_vec();
+    let retained = h.framebuffer_rgba();
     let pixels = crop(&retained, size, rect);
     // Read the actual frame's persistent companions. This does not paint,
     // flush, dirty a node, advance time, or issue another application callback.
@@ -76,12 +76,16 @@ pub(super) fn translation_checkpoint<A: TranslationApp>(
     })
 }
 
-fn differing(a: &[[u8; 4]], b: &[[u8; 4]]) -> Result<usize, String> {
+fn differing(a: &[u8], b: &[u8]) -> Result<usize, String> {
     if a.len() != b.len() {
         return Err("the common visible crops have different pixel counts".into());
     }
-    Ok(a.iter()
-        .zip(b)
+    // Nearly every pair is equal; telling the pixels apart one by one is slow.
+    if a == b {
+        return Ok(0);
+    }
+    Ok(a.chunks_exact(4)
+        .zip(b.chunks_exact(4))
         .filter(|(u, v)| {
             u.iter()
                 .zip(v.iter())

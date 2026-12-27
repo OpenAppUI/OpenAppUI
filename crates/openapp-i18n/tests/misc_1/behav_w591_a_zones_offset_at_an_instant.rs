@@ -132,8 +132,8 @@ fn the_offset_has_one_source() {
     };
     let mut findings = Vec::new();
     // Code only: the tombstone names what was removed.
-    let lexed =
-        xtask::walk::lex(&read("src/format/date.rs")).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&read("src/format/date.rs"))
+        .expect("source-presence input must lex");
     let date: String = lexed
         .without_comments()
         .lines()
@@ -224,7 +224,7 @@ fn the_offset_has_one_source() {
                 stack.push(path);
             } else if path.extension().is_some_and(|e| e == "rs") {
                 let text = std::fs::read_to_string(&path).expect("read source");
-                for (n, l) in xtask::walk::lex(&text)
+                for (n, l) in openapp_test_source::walk::lex(&text)
                     .expect("source-presence input must lex")
                     .without_comments()
                     .lines()

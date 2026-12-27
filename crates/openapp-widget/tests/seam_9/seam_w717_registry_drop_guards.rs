@@ -143,7 +143,23 @@ fn sweep(dir: &Path, missing: &mut Vec<String>, count: &mut usize) {
         if path.is_dir() {
             sweep(&path, missing, count);
         } else if path.extension().is_some_and(|e| e == "rs") {
-            let (offenders, n) = scan(&fs::read_to_string(&path).unwrap());
+            let source = fs::read_to_string(&path).unwrap();
+            // The names `gate_name` and `Writes` look for.
+            if ![
+                "advancing",
+                "advancing_mut",
+                "flushing",
+                "flushing_mut",
+                "draining",
+                "draining_mut",
+                "FLUSH_DEPTH",
+            ]
+            .iter()
+            .any(|word| xtask::walk::has_word(&source, word))
+            {
+                continue;
+            }
+            let (offenders, n) = scan(&source);
             *count += n;
             missing.extend(
                 offenders

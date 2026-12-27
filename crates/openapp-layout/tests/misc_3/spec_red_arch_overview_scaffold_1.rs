@@ -138,8 +138,8 @@ fn layout_wires_skia_paragraph_as_taffy_measurefunc() {
 /// Drop every line whose first non-whitespace token starts a line comment, so
 /// a name in prose cannot green a source-presence check.
 fn strip_comment_lines(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

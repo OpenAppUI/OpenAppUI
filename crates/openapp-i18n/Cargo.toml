@@ -151,7 +151,7 @@ fluent-syntax     = "0.12"
 [dev-dependencies]
 openapp-layout = { path = "../openapp-layout", features = ["default", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
-xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-test-source = { workspace = true }  # the source checks read the workspace through its one lexer
 openapp-test-worker = { workspace = true }
 openapp-widget = { path = "../openapp-widget", default-features = false, features = ["devtools-bridge", "default", "hot-reload", "__runtime-internal", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-text = { path = "../openapp-text", default-features = false, features = ["default", "skia", "spellcheck", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)

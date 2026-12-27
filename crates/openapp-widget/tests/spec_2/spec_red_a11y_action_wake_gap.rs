@@ -313,7 +313,7 @@ fn idle_window_inbound_action_wakes_loop_and_reaches_target_handler() {
                     width: 300.0,
                     height: 200.0,
                 };
-                openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+                openapp_widget::test_support::MountSpec::new(__w606_mount_size)
                     .unpainted()
                     .install(__w606_mount_app)
             };

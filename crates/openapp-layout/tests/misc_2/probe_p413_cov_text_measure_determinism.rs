@@ -56,7 +56,7 @@ use openapp_layout::{measure_text, BoxConstraints, TextMeasure};
 /// fractional constants are deliberate so the result exercises real f32
 /// values, making a bitwise-exact equality a meaningful claim.
 fn pure_oracle() -> TextMeasure {
-    Box::new(move |input: openapp_widget::MeasureInput| {
+    Box::new(move |input: openapp_geo::MeasureInput| {
         let w = input.width;
         let size = {
             match w {
@@ -77,7 +77,7 @@ fn pure_oracle() -> TextMeasure {
                 },
             }
         };
-        openapp_widget::Measured::new(size)
+        openapp_geo::Measured::new(size)
     })
 }
 

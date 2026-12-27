@@ -35,6 +35,4 @@ mod behav_pivot_handle_first;
 mod behav_collection_keys;
 mod behav_document_commands;
 mod behav_scheduler_edit_routes;
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
+use openapp_widgets_style_support as style_support;

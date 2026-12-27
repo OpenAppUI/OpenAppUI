@@ -120,11 +120,9 @@ fn lines_of(path: &Path) -> Vec<Line> {
         s
     };
     let word_at = |k: usize, w: &str| -> bool {
-        let wc: Vec<char> = w.chars().collect();
-        k + wc.len() <= m.len()
-            && m[k..k + wc.len()] == wc[..]
+        masked.as_bytes()[k..].starts_with(w.as_bytes())
             && (k == 0 || !(m[k - 1].is_alphanumeric() || m[k - 1] == '_'))
-            && m.get(k + wc.len())
+            && m.get(k + w.len())
                 .is_none_or(|c| !(c.is_alphanumeric() || *c == '_'))
     };
     while i < m.len() {

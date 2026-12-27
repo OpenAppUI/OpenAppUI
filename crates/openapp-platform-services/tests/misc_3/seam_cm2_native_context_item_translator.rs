@@ -80,13 +80,14 @@ fn native_context_item_is_a_public_struct_literal_seam() {
 fn translator_source_wires_the_three_load_bearing_behaviors() {
     // Card w7-20: comment lines dropped so PROSE (a `Was:` note naming the old
     // helper) cannot green a code-structure assertion.
-    let lexed = xtask::walk::lex(&context_menu_src()).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&context_menu_src())
+        .expect("source-presence input must lex");
     let src: String = lexed
         .without_comments()
         .lines()
         .collect::<Vec<_>>()
         .join("\n");
-    let lexed = xtask::walk::lex(
+    let lexed = openapp_test_source::walk::lex(
         &fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/src/macos/menu_realize.rs"

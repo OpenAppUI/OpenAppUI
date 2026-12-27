@@ -19,7 +19,7 @@ use openapp_widgets::{button, column, container, row, spacer_of, text_area};
 
 use super::roster::{roster, Overlay, FRAME, INSET};
 
-pub(crate) const WIN: Size = Size {
+pub const WIN: Size = Size {
     width: 640.0,
     height: 520.0,
 };
@@ -28,22 +28,22 @@ pub(crate) const WIN: Size = Size {
 const BACKDROP: Color = Color::rgb(0x7E, 0x7E, 0x7E);
 
 /// Outside the frame, inside the window — where the pointer is parked.
-pub(crate) const PARK: Point = Point::new(620.0, 505.0);
+pub const PARK: Point = Point::new(620.0, 505.0);
 
 /// A state's ring / scrim may overflow the bounds by a few pixels.
-pub(crate) const HALO: f32 = 6.0;
+pub const HALO: f32 = 6.0;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MOUNT + INPUT
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub(crate) fn mount(theme: &Theme, build: fn() -> Box<dyn Widget>) -> HeadlessHarness<WidgetApp> {
+pub fn mount(theme: &Theme, build: fn() -> Box<dyn Widget>) -> HeadlessHarness<WidgetApp> {
     mount_with(theme, build, |app| app)
 }
 
 /// `mount`, with a hook to install app-level overlays (`with_overlay`) — the
 /// tooltip bubble and the toast queue only exist on an app that installs them.
-pub(crate) fn mount_with(
+pub fn mount_with(
     theme: &Theme,
     build: fn() -> Box<dyn Widget>,
     customize: fn(WidgetApp) -> WidgetApp,
@@ -88,7 +88,7 @@ pub(crate) fn mount_with(
     h
 }
 
-pub(crate) fn short(type_name: &str) -> &str {
+pub fn short(type_name: &str) -> &str {
     // Strip generics FIRST: `a::B<c::D>` must yield `B`, not `D>`.
     let head = type_name.split('<').next().unwrap_or(type_name);
     head.rsplit("::").next().unwrap_or(head)
@@ -96,7 +96,7 @@ pub(crate) fn short(type_name: &str) -> &str {
 
 /// The widget's laid-out bounds, found by type name in the hit chain under a
 /// few probe points inside the frame.
-pub(crate) fn locate(h: &HeadlessHarness<WidgetApp>, case_type: &str) -> Option<Rect> {
+pub fn locate(h: &HeadlessHarness<WidgetApp>, case_type: &str) -> Option<Rect> {
     let probes = [
         (4.0, 4.0),
         (12.0, 12.0),
@@ -117,7 +117,7 @@ pub(crate) fn locate(h: &HeadlessHarness<WidgetApp>, case_type: &str) -> Option<
     None
 }
 
-pub(crate) fn center(r: Rect) -> Point {
+pub fn center(r: Rect) -> Point {
     Point::new(
         r.origin.x + r.size.width / 2.0,
         r.origin.y + r.size.height / 2.0,
@@ -128,14 +128,14 @@ pub(crate) fn center(r: Rect) -> Point {
 // FRAMES
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub(crate) struct Shot {
+pub struct Shot {
     w: u32,
     h: u32,
     rgba: Vec<u8>,
 }
 
 impl Shot {
-    pub(crate) fn take(h: &mut HeadlessHarness<WidgetApp>) -> Self {
+    pub fn take(h: &mut HeadlessHarness<WidgetApp>) -> Self {
         let (w, hgt) = h.physical_size();
         Self {
             w,
@@ -144,7 +144,7 @@ impl Shot {
         }
     }
 
-    pub(crate) fn px(&self, x: u32, y: u32) -> [u8; 3] {
+    pub fn px(&self, x: u32, y: u32) -> [u8; 3] {
         let o = (y as usize * self.w as usize + x as usize) * 4;
         [self.rgba[o], self.rgba[o + 1], self.rgba[o + 2]]
     }
@@ -152,12 +152,7 @@ impl Shot {
 
 /// Pixel coordinates inside `r` (grown by `halo`), or the whole frame for
 /// `None`, minus `hole` (grown by `halo`).
-pub(crate) fn region(
-    shot: &Shot,
-    r: Option<Rect>,
-    hole: Option<Rect>,
-    halo: f32,
-) -> Vec<(u32, u32)> {
+pub fn region(shot: &Shot, r: Option<Rect>, hole: Option<Rect>, halo: f32) -> Vec<(u32, u32)> {
     let clampx = |v: f32| v.max(0.0).min(shot.w as f32) as u32;
     let clampy = |v: f32| v.max(0.0).min(shot.h as f32) as u32;
     let (x0, y0, x1, y1) = match r {
@@ -193,24 +188,24 @@ pub(crate) fn region(
 // OPEN OVERLAYS
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub(crate) struct OverlayCase {
-    pub(crate) name: &'static str,
-    pub(crate) type_name: &'static str,
+pub struct OverlayCase {
+    pub name: &'static str,
+    pub type_name: &'static str,
     /// The ordinary presenter installed by this case, distinct from its trigger.
     /// The pixel lane requires this typed declaration in the live mounted tree.
-    pub(crate) presenter_type: Option<fn() -> &'static str>,
-    pub(crate) build: fn() -> Box<dyn Widget>,
+    pub presenter_type: Option<fn() -> &'static str>,
+    pub build: fn() -> Box<dyn Widget>,
     /// App-level setup the overlay needs (`with_detached(..)`), identity otherwise.
-    pub(crate) customize: fn(WidgetApp) -> WidgetApp,
-    pub(crate) open: fn(&mut HeadlessHarness<WidgetApp>, Rect),
-    pub(crate) invariant_images: &'static [usize],
-    pub(crate) invariant_marks: usize,
-    pub(crate) content_caret: bool,
-    pub(crate) mounted_popup: bool,
-    pub(crate) announcement: Option<&'static str>,
+    pub customize: fn(WidgetApp) -> WidgetApp,
+    pub open: fn(&mut HeadlessHarness<WidgetApp>, Rect),
+    pub invariant_images: &'static [usize],
+    pub invariant_marks: usize,
+    pub content_caret: bool,
+    pub mounted_popup: bool,
+    pub announcement: Option<&'static str>,
 }
 
-pub(crate) fn open_click(h: &mut HeadlessHarness<WidgetApp>, r: Rect) {
+pub fn open_click(h: &mut HeadlessHarness<WidgetApp>, r: Rect) {
     let c = center(r);
     {
         let __w606_receiver = &mut *(h);
@@ -554,7 +549,7 @@ fn open_toast(h: &mut HeadlessHarness<WidgetApp>, _r: Rect) {
     }
 }
 
-pub(crate) fn overlay_cases() -> Vec<OverlayCase> {
+pub fn overlay_cases() -> Vec<OverlayCase> {
     let mut v: Vec<OverlayCase> = roster()
         .into_iter()
         .filter_map(|c| {

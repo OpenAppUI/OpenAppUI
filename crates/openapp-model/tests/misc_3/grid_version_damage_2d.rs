@@ -100,7 +100,7 @@ fn read_crate_source_or_empty(relative_path: &str) -> String {
 /// each pin match only a real declaration, and makes it robust to how the
 /// signature is line-wrapped or spaced.
 fn code_normalized(src: &str) -> String {
-    xtask::walk::lex(src)
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()

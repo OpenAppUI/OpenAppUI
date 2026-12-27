@@ -40,7 +40,7 @@ fn code_lines_containing(dir: &Path, needle: &str) -> Vec<(String, String)> {
     let mut hits = Vec::new();
     for file in files {
         let text = std::fs::read_to_string(&file).expect("readable source");
-        for (i, line) in xtask::walk::lex(&text)
+        for (i, line) in openapp_test_source::walk::lex(&text)
             .expect("source-presence input must lex")
             .without_comments()
             .lines()

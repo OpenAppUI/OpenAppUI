@@ -98,8 +98,8 @@ fn normalize_ws(s: &str) -> String {
 /// symbol cannot false-green a source-presence assertion (the conformance
 /// "comment-match" hardening). Block comments are not used for signatures here.
 fn strip_line_comments(s: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(s)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(s)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

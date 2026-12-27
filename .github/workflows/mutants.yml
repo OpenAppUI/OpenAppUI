@@ -37,7 +37,8 @@ env:
   CARGO_TERM_COLOR: "always"
   CARGO_TARGET_DIR: "${{ github.workspace }}/target"
   OPENAPP_CACHE_PREFIX: "openappui-v1"
-  NEXTEST_PROFILE: ci-linux
+  # ci-linux's tests and time limits, but the slowest tests last: a caught change ends sooner.
+  NEXTEST_PROFILE: mutants
 
 jobs:
   plan:
@@ -108,9 +109,6 @@ jobs:
         env:
           # setup-rust turns incremental builds off; here one crate is rebuilt hundreds of times.
           CARGO_INCREMENTAL: "1"
-          # After every edit rustc would optimize across the parts of the crate again (ThinLTO), which
-          # takes longer than compiling the edit; the tests run no faster for it.
-          CARGO_PROFILE_DEV_LTO: "off"
           RUNNER_NUMBER: ${{ matrix.runner }}
         run: |
           scripts/with_linux_test_fonts.sh xvfb-run -a -s "-screen 0 1280x800x24" \

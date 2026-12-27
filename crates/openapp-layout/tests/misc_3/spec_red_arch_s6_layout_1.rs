@@ -82,7 +82,7 @@ fn read_src(rel: &str) -> String {
 /// do not carry block comments in this crate); the leading `//!`/`//` doc
 /// blocks are excluded entirely because they never start with `pub use`.
 fn pub_use_lines(src: &str) -> Vec<String> {
-    xtask::walk::lex(src)
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()
@@ -202,7 +202,7 @@ fn lib_reexports_display_enum() {
 #[test]
 fn taffy_integration_is_wrapper_enums_only() {
     // Comments (doc comments included) cannot satisfy a needle.
-    let ti: String = xtask::walk::lex(&read_src("src/taffy_integration.rs"))
+    let ti: String = openapp_test_source::walk::lex(&read_src("src/taffy_integration.rs"))
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned();
@@ -213,7 +213,7 @@ fn taffy_integration_is_wrapper_enums_only() {
                 .all(|name| ti.contains(name)),
         "taffy_integration.rs must re-export the one openapp-geo flex vocabulary"
     );
-    let canonical: String = xtask::walk::lex(&read_src("../openapp-geo/src/flex.rs"))
+    let canonical: String = openapp_test_source::walk::lex(&read_src("../openapp-geo/src/flex.rs"))
         .expect("canonical vocabulary must lex")
         .without_comments()
         .to_owned();
@@ -267,4 +267,4 @@ fn taffy_integration_is_wrapper_enums_only() {
 // [descoped to CoWriter (not Phase-2 code)]
 
 // Heat 3 / U5-4: `grid_source_comments` (widgets' `code_only` re-wrapper over
-// the door) is retired — the arm reads `xtask::walk::lex` directly.
+// the door) is retired — the arm reads `openapp_test_source::walk::lex` directly.

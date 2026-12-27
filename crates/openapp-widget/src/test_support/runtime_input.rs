@@ -3,8 +3,8 @@
 //! built on `openapp_platform::input_recipe`. A test or fixture calls these
 //! instead of wrapping `Runtime::dispatch_event` itself.
 
+use crate::{EventResult, Runtime};
 use openapp_platform::{input_recipe, Key, Modifiers, MouseButton};
-use openapp_widget::{EventResult, Runtime};
 
 /// A window-local point (what the runtime's input takes).
 type Point = openapp_geo::Point;

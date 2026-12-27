@@ -697,7 +697,7 @@ fn w2_leakcheck_must_verify_that_its_own_settle_reached_quiescence() {
     // rustdoc sentence, and a claim in prose is exactly what this witness says
     // is not enough.
     let src = read_src("leak_check.rs");
-    let lexed = xtask::walk::lex(&src).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&src).expect("source-presence input must lex");
     let code: String = lexed
         .without_comments()
         .lines()

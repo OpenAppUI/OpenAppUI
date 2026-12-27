@@ -26,7 +26,7 @@ const ROLES: [(&str, MenuRole); 10] = [
 /// Variant name -> its joined rustdoc, read from the `MenuRole` enum body
 /// through the one source lexer.
 fn variant_docs() -> BTreeMap<String, String> {
-    let lexed = xtask::walk::read_source(std::path::Path::new(concat!(
+    let lexed = openapp_test_source::walk::read_source(std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/menu.rs"
     )))

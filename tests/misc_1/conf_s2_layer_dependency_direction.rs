@@ -50,6 +50,8 @@ const TIERS: &[(&str, u32)] = &[
     ("openapp-model-derive", 0),
     ("openapp-a11y", 0),
     ("openapp-test-worker", 0),
+    // The file walk and lexer of the source checks.
+    ("openapp-test-source", 0),
     ("openapp-i18n-macros", 1),
     ("openapp-signals", 2),
     ("openapp-async", 2),

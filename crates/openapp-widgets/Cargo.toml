@@ -219,6 +219,7 @@ fluent-syntax = "0.12"
 syn = { workspace = true }
 proc-macro2 = { workspace = true, features = ["span-locations"] } # test census: exact source lines
 openapp-widgets-testkit = { workspace = true }  # the former tests/common, compiled once
+openapp-widgets-style-support = { workspace = true }  # tests/style_support, compiled once
 openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-model = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)

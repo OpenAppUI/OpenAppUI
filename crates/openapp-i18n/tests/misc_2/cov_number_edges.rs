@@ -394,7 +394,7 @@ fn number_module_source_exposes_only_the_number_surface() {
 
     // Blank comments (the one lexer) so the module's own prose deferral note
     // ("NO currency / unit / relative-time") does not false-trip.
-    let code: String = xtask::walk::lex(&text)
+    let code: String = openapp_test_source::walk::lex(&text)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned();

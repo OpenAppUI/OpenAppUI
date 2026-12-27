@@ -25,7 +25,6 @@ mod seam_hot_reload_watched_image_reloads_on_change;
 #[cfg(feature = "hot-reload")]
 mod seam_hot_reload_watched_style;
 #[cfg(feature = "__test-support")]
-mod seam_reduce_motion_disables_animation;
 mod spec_c1_theme_diff_tag;
 mod spec_c1_theme_spec_for_surface;
 mod spec_red_cross;

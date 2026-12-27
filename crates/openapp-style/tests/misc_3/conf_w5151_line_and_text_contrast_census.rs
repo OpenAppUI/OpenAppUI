@@ -131,7 +131,7 @@ fn consumers(root: &Path, ink: &str) -> Vec<String> {
                     stack.push(p);
                 } else if p.extension().is_some_and(|x| x == "rs") {
                     let text = std::fs::read_to_string(&p).unwrap_or_default();
-                    for (n, line) in xtask::walk::lex(&text)
+                    for (n, line) in openapp_test_source::walk::lex(&text)
                         .expect("source-presence input must lex")
                         .without_comments()
                         .lines()

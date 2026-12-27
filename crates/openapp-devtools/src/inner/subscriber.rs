@@ -31,6 +31,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use openapp_trace::{FieldValue, OwnedFieldValue, Subscriber, Trace, TraceKind, TraceRecord};
 
@@ -183,7 +184,11 @@ pub struct DevToolsSubscriber {
     /// / [`Self::len`] / [`Self::is_empty`]) borrow it through `&self`, the
     /// sole mutators (`on_trace`, `clear`) take `&mut self` — ordinary
     /// borrowing, so the type is `Send + Sync` by derivation.
-    ring: Vec<TraceRecord>,
+    ///
+    /// Each record is shared with the [`Activity`] log and with every snapshot
+    /// a pane reads: a snapshot copies up to 10,000 pointers, never a record's
+    /// name or fields.
+    ring: Vec<Arc<TraceRecord>>,
     /// Index of the oldest LOGICAL record within [`Self::ring`]. Advanced by
     /// `on_trace` to evict the oldest in O(1); reset to 0 by the periodic
     /// prefix-drain compaction. A plain field: read by the `&self` accessors,
@@ -311,7 +316,7 @@ impl DevToolsSubscriber {
     /// FIFO order. `head <= ring.len()` is a maintained invariant, so the
     /// slice index is always in bounds.
     #[inline]
-    fn ring_slice(&self) -> &[TraceRecord] {
+    fn ring_slice(&self) -> &[Arc<TraceRecord>] {
         &self.ring[self.head..]
     }
 
@@ -356,7 +361,7 @@ impl DevToolsSubscriber {
     /// results; the ring's contents do not flow back through trace
     /// emission.
     pub fn records(&self) -> impl Iterator<Item = &TraceRecord> {
-        self.ring_slice().iter()
+        self.ring_slice().iter().map(Arc::as_ref)
     }
 
     /// Stable append identities, independent of ring length and compaction.
@@ -416,7 +421,7 @@ impl DevToolsSubscriber {
         &'a self,
         filter: TraceFilter<'a>,
     ) -> impl Iterator<Item = &'a TraceRecord> + 'a {
-        self.ring_slice().iter().filter(move |r| filter.matches(r))
+        self.records().filter(move |r| filter.matches(r))
     }
 }
 
@@ -507,8 +512,10 @@ impl Subscriber for DevToolsSubscriber {
                 .last_mut()
                 .filter(|tail| record_is_mouse_move_for_window(tail, window_id))
             {
-                bump_coalesced(tail);
-                let folded = tail.clone();
+                // A snapshot or the activity log may hold the unfolded record:
+                // the copy leaves theirs as they read it.
+                bump_coalesced(Arc::make_mut(tail));
+                let folded = Arc::clone(tail);
                 self.activity.refold(self.next_sequence - 1, &folded);
                 self.mutation_revision = self.mutation_revision.wrapping_add(1);
                 return;
@@ -535,6 +542,7 @@ impl DevToolsSubscriber {
             Some(canon) => canon.canonicalize(owned),
             None => owned,
         };
+        let owned = Arc::new(owned);
         self.session_start_ns.get_or_insert(owned.wall_time_ns);
         self.activity.note(self.next_sequence, &owned);
         self.frames.note(self.next_sequence, &owned);
@@ -1529,6 +1537,49 @@ mod tests {
             before,
             "same-length refill retains reset identity"
         );
+    }
+
+    /// The ring, its snapshots and the activity log hold one copy of a record,
+    /// so taking a snapshot copies no record; and folding another pointer move
+    /// into the newest record leaves a snapshot taken before it as it was.
+    #[test]
+    fn a_snapshot_shares_its_records_and_never_sees_a_later_fold() {
+        let mut sub = DevToolsSubscriber::with_capacity(4);
+        let push = |sub: &mut DevToolsSubscriber| {
+            sub.on_trace(Trace::Event {
+                name: DISPATCH_EVENT_NAME,
+                parent: None,
+                fields: &[
+                    ("event_kind", FieldValue::Str(COALESCED_EVENT_KIND)),
+                    ("window_id", FieldValue::U64(1)),
+                ],
+                wall_time_ns: 1,
+            });
+        };
+        let moves = |sub: &DevToolsSubscriber| {
+            let count = |record: &TraceRecord| {
+                let folded = record.fields.iter().find(|(k, _)| k == COALESCED_FIELD);
+                folded.map(|(_, moves)| moves.clone())
+            };
+            (
+                count(&sub.ring_slice()[0]),
+                count(sub.activity_record_at(0).expect("the log keeps it")),
+            )
+        };
+        push(&mut sub);
+        let before = sub.snapshot();
+        assert!(Arc::ptr_eq(&before.ring_slice()[0], &sub.ring_slice()[0]));
+        assert!(std::ptr::eq(
+            before.activity_record_at(0).expect("the log keeps it"),
+            before.ring_slice()[0].as_ref()
+        ));
+
+        push(&mut sub);
+        push(&mut sub);
+        assert_eq!((sub.len(), before.len()), (1, 1), "both moves folded");
+        assert_eq!(moves(&before), (None, None));
+        let three = Some(OwnedFieldValue::U64(3));
+        assert_eq!(moves(&sub), (three.clone(), three));
     }
 
     // SEAM-TEST-TAXONOMY: cell=D8 × L1; kind=mechanism-witness; mechanism=DevToolsSubscriber FIFO eviction at capacity drops oldest record

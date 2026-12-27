@@ -191,7 +191,7 @@ fn a_content_damage_rect_is_local_to_the_widget_that_raised_it() {
                 &body_ids,
             ))
         });
-        let mut h = openapp_widgets_testkit::MountSpec::new(DEFAULT_SIZE).install(app);
+        let mut h = openapp_widget::test_support::MountSpec::new(DEFAULT_SIZE).install(app);
         for _ in 0..3 {
             let _ = h.tick();
         }
@@ -356,7 +356,7 @@ fn a_declared_name_publishes_a_node_for_a_widget_without_an_override() {
                 &body_ids,
             ))
         });
-        let mut h = openapp_widgets_testkit::MountSpec::new(DEFAULT_SIZE).install(app);
+        let mut h = openapp_widget::test_support::MountSpec::new(DEFAULT_SIZE).install(app);
         for _ in 0..3 {
             let _ = h.tick();
         }

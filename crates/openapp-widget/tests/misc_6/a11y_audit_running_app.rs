@@ -129,7 +129,7 @@ const MARKER: &str = "has no accessible name";
 fn a_running_window_reports_each_unnamed_control_once_on_stderr() {
     if in_child() {
         on_main(|| {
-            let mut h = openapp_widgets_testkit::MountSpec::new(Size {
+            let mut h = openapp_widget::test_support::MountSpec::new(Size {
                 width: 320.0,
                 height: 240.0,
             })

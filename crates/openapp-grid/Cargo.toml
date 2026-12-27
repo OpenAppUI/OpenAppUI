@@ -37,7 +37,7 @@ openapp-signals = { workspace = true }
 # name openapp-model + openapp-signals directly.
 [dev-dependencies]
 openapp-grid = { path = ".", features = ["__test-support"] }
-xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-test-source = { workspace = true }  # the source checks read the workspace through its one lexer
 # Runtime behavioral tests share one thread, preserving signal affinity.
 openapp-test-worker = { workspace = true }
 syn = { workspace = true } # GR2 source witness scopes constructors to their actual impl.

@@ -402,7 +402,7 @@ fn peek_rustdoc_from(src: &str) -> String {
         .find("pub fn peek(&self) -> T")
         .expect("signal.rs must still declare `pub fn peek`");
     // The doc block rustdoc renders for `peek`, read through the one lexer.
-    xtask::walk::lex(src)
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .doc_before(anchor)
         .iter()

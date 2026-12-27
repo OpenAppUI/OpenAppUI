@@ -205,7 +205,7 @@ fn template_stage_cost() {
     let (w, h) = (153usize, 155usize);
     let mut cov = vec![0u8; w * h];
     let time = |f: &mut dyn FnMut()| {
-        let mut s: Vec<u128> = (0..31)
+        let mut s: Vec<u128> = (0..crate::test_samples(31))
             .map(|_| {
                 let t = std::time::Instant::now();
                 f();
@@ -213,7 +213,7 @@ fn template_stage_cost() {
             })
             .collect();
         s.sort_unstable();
-        s[15] as f64 / 1e3
+        s[s.len() / 2] as f64 / 1e3
     };
     let c = time(&mut || {
         coverage()(

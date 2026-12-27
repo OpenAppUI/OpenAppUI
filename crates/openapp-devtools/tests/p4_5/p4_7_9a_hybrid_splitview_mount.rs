@@ -289,12 +289,13 @@ fn count_saturated_in(h: &mut HeadlessHarness<WidgetApp>, rect: openapp_geo::Rec
 
 // ════════════════════════════════════════════════════════════════════════
 //  W3 — AC-4 / C6: the panes' RENDER CHAIN runs over the reconciled
-//                  Vec<TraceRecord> ring (producer → ring → pane →
+//                  Vec<Arc<TraceRecord>> ring (producer → ring → pane →
 //                  pixel), preserved across the interior-type swaps.
 // ════════════════════════════════════════════════════════════════════════
 //
 // **Honest scope note.** The C6 change is an INTERNAL representation swap
-// (`VecDeque<TraceRecord>` → `Cell<Vec<TraceRecord>>` → `Vec<TraceRecord>`) that the card pins
+// (`VecDeque<TraceRecord>` → `Cell<Vec<TraceRecord>>` → `Vec<TraceRecord>` →
+// `Vec<Arc<TraceRecord>>`, so a snapshot shares the records) that the card pins
 // as observationally invariant: `records()` / `query()` stay
 // signature-stable and FIFO-ordered, so the PANES RENDER IDENTICALLY before
 // and after. There is therefore NO pure-pixel discriminator that flips on
@@ -342,7 +343,7 @@ fn witness_panes_render_identically_through_the_vec_ring() {
         //     render from the same ring). The load-bearing assertion: the
         //     painted body content is itself derived from the ring's
         //     interior representation, which the C6 guard pins to a
-        //     `Vec<TraceRecord>` (not a `VecDeque`).
+        //     `Vec<Arc<TraceRecord>>` (not a `VecDeque`).
         let mut body = harness;
         let content = body_content_pixels(&mut body);
         assert!(
@@ -352,7 +353,7 @@ fn witness_panes_render_identically_through_the_vec_ring() {
         );
 
         // (c) The C6 interior-type binding: the ring field is the spec'd
-        //     `Vec<TraceRecord>` (ARCH L6073), NOT a VecDeque. The panes'
+        //     `Vec<Arc<TraceRecord>>` (ARCH §15.5), NOT a VecDeque. The panes'
         //     rendered rows above are produced by reading THIS interior.
         let interior_is_vec = ring_field_is_vec_of_tracerecord(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -361,8 +362,8 @@ fn witness_panes_render_identically_through_the_vec_ring() {
         assert!(
             interior_is_vec,
             "[P4.7.9a W3 / AC-4 / C6] the panes render their rows by reading the DevToolsSubscriber \
-             ring, whose interior the spec pins to a `Vec<TraceRecord>` (ARCH §15.5 L6073); \
-             subscriber.rs declares no `ring: Vec<TraceRecord>` field."
+             ring, whose interior the spec pins to a `Vec<Arc<TraceRecord>>` (ARCH §15.5); \
+             subscriber.rs declares no `ring: Vec<Arc<TraceRecord>>` field."
         );
     });
 }
@@ -388,18 +389,18 @@ fn body_content_pixels(h: &mut HeadlessHarness<WidgetApp>) -> u32 {
 }
 
 /// Comment-stripped, whitespace-normalized check that the subscriber's ring
-/// interior is the spec'd `Vec<TraceRecord>` (any spacing). Mirrors
+/// interior is the spec'd `Vec<Arc<TraceRecord>>` (any spacing). Mirrors
 /// the C6 guard's predicate (`views_2.rs:155-158`) so W3's interior binding
 /// matches the conformance floor exactly — but here it is the PRECONDITION
 /// of a rendered-chain assertion, not the assertion itself.
 fn ring_field_is_vec_of_tracerecord(src: &str) -> bool {
     // Strip `//` line comments so a doc-comment mention cannot false-pass.
-    let lexed = xtask::walk::lex(src).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(src).expect("source-presence input must lex");
     let stripped: String = lexed
         .without_comments()
         .lines()
         .collect::<Vec<_>>()
         .join("\n");
     let compact: String = stripped.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.contains("ring:Vec<TraceRecord>")
+    compact.contains("ring:Vec<Arc<TraceRecord>>")
 }

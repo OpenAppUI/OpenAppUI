@@ -146,14 +146,14 @@ proptest! {
         echo_input_width in any::<bool>(),
     ) {
         let outcome = std::panic::catch_unwind(move || {
-            let cb: openapp_layout::TextMeasure = Box::new(move |input: openapp_widget::MeasureInput| { let w = input.width; let size = { {
+            let cb: openapp_layout::TextMeasure = Box::new(move |input: openapp_geo::MeasureInput| { let w = input.width; let size = { {
                 let width = if echo_input_width {
                     w.unwrap_or(ret_w)
                 } else {
                     ret_w
                 };
                 Size { width, height: ret_h }
-            } }; openapp_widget::Measured::new(size) });
+            } }; openapp_geo::Measured::new(size) });
             measure_text(constraints, cb)
         });
         let size = outcome.map_err(|_| ()).expect(
@@ -192,10 +192,10 @@ proptest! {
         let captured: Rc<RefCell<Vec<Option<f32>>>> = Rc::new(RefCell::new(Vec::new()));
         let cap2 = Rc::clone(&captured);
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-            let cb: openapp_layout::TextMeasure = Box::new(move |input: openapp_widget::MeasureInput| { let w = input.width; let size = { {
+            let cb: openapp_layout::TextMeasure = Box::new(move |input: openapp_geo::MeasureInput| { let w = input.width; let size = { {
                 cap2.borrow_mut().push(w);
                 Size { width: ret_w, height: ret_h }
-            } }; openapp_widget::Measured::new(size) });
+            } }; openapp_geo::Measured::new(size) });
             measure_text(constraints, cb)
         }));
         // The drive itself must not panic.

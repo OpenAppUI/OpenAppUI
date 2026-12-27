@@ -102,7 +102,7 @@ fn about_to_wait_drains_reload_pump_without_manual_call() {
         let mut h = {
             let __w606_mount_app = app;
             let __w606_mount_size = WIN;
-            openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+            openapp_widget::test_support::MountSpec::new(__w606_mount_size)
                 .unpainted()
                 .install(__w606_mount_app)
         };

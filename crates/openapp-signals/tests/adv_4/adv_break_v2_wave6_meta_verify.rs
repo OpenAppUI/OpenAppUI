@@ -120,9 +120,9 @@ fn read_witness(name: &str) -> String {
 
 /// Strip comment markers AND Rust string-literal line continuations, then
 /// collapse whitespace, so a needle matches regardless of where wrapping
-/// falls. The one lexer (`xtask::walk`) drops every comment's delimiters.
+/// falls. The one lexer (`openapp_test_source::walk`) drops every comment's delimiters.
 fn flattened(body: &str) -> String {
-    xtask::walk::lex(body)
+    openapp_test_source::walk::lex(body)
         .expect("source-presence input must lex")
         .without_delimiters()
         .replace("\\\n", " ")

@@ -70,11 +70,11 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// The compiled code of a file, line by line: comments blanked, and the code
 /// of fenced doc examples (doctests compile) un-prefixed.
 fn code_lines(text: &str) -> Vec<String> {
-    let lexed = xtask::walk::lex(text).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(text).expect("source-presence input must lex");
     // A doc line comment's prose, by its line (the one lexer types it).
     let docs: std::collections::HashMap<usize, &str> = lexed
         .comments()
-        .filter(|c| !c.block && c.kind != xtask::walk::CommentKind::Plain)
+        .filter(|c| !c.block && c.kind != openapp_test_source::walk::CommentKind::Plain)
         .map(|c| (c.line, c.text))
         .collect();
     let mut out = Vec::new();
@@ -100,7 +100,7 @@ fn code_lines(text: &str) -> Vec<String> {
 }
 
 // Heat 3 / U5-4: `strip_comment` (a hand-rolled per-line `//` cutter) is retired —
-// `code_lines` reads the one lexer (`xtask::walk`).
+// `code_lines` reads the one lexer (`openapp_test_source::walk`).
 
 fn last_path_ident(token: &str) -> &str {
     let token = token.split('<').next().unwrap_or(token);
@@ -159,6 +159,8 @@ struct ImplBlock {
     lines: Vec<(usize, String)>,
 }
 
+/// Every `impl` block of the files that name a contract. Arms b and b2 pair an
+/// implementor with its channels inside one file, so no other file can offend.
 fn impl_blocks() -> Vec<ImplBlock> {
     let root = root();
     let mut files = Vec::new();
@@ -171,7 +173,7 @@ fn impl_blocks() -> Vec<ImplBlock> {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        if !text.contains("impl") {
+        if !text.contains("impl") || !contract_names().iter().any(|name| text.contains(name)) {
             continue;
         }
         let rel = path

@@ -213,8 +213,8 @@ fn source_has_no_second_pane_overlay_signal() {
 }
 
 pub(crate) fn strip_comments_and_strings(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .code()
         .to_owned()

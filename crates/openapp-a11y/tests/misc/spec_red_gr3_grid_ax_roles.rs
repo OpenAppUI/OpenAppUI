@@ -77,7 +77,7 @@ fn read_rel(rel: &str) -> String {
 /// assertion. There are no `://`-bearing string literals in the enum / match
 /// code region, so first-`//` cutting is safe for this file.
 fn a11y_lib_code() -> String {
-    xtask::walk::lex(&read_rel("src/lib.rs"))
+    openapp_test_source::walk::lex(&read_rel("src/lib.rs"))
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

@@ -258,7 +258,7 @@ fn enclosing_fn(lines: &[&str], idx: usize) -> String {
 /// Scan one source file for `openapp_trace::<macro>!` invocations.
 fn scan_emit_sites(file: &str) -> Vec<(String, String, String, String)> {
     let src = read_src(file);
-    let lexed = xtask::walk::lex(&src).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&src).expect("source-presence input must lex");
     let lines: Vec<&str> = lexed.without_comments().lines().collect();
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {

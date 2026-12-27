@@ -3540,17 +3540,17 @@ fn cold_cases() -> [(&'static str, GeometryRect<Committed>, f32, Matrix); 5] {
 /// the same tiles; the remainder is image/region bookkeeping and submission.
 #[test]
 fn rounded_cold_cost() {
-    const N: usize = 31;
+    let n = crate::test_samples(31);
     for (label, g, radius, matrix) in cold_cases() {
         for operation in ["border", "fill", "clip", "nested_clip"] {
             let mut target = surface();
             let paint = material();
             let stroke = Stroke::default();
-            let mut samples = Vec::with_capacity(N);
-            let mut kernel_samples = Vec::with_capacity(N);
-            let mut tile_samples = Vec::with_capacity(N);
+            let mut samples = Vec::with_capacity(n);
+            let mut kernel_samples = Vec::with_capacity(n);
+            let mut tile_samples = Vec::with_capacity(n);
             let mut tiles = 0;
-            for _ in 0..N {
+            for _ in 0..n {
                 let canvas = target.canvas();
                 canvas.clear(skia_safe::Color::TRANSPARENT);
                 let depth = canvas.save();
@@ -3644,10 +3644,10 @@ fn rounded_cold_cost() {
             tile_samples.sort_unstable();
             eprintln!(
                 "COLD {label} {operation} tiles={tiles} median_us={:.1} p90_us={:.1} kernel_median_us={:.1} tile_median_us={:.1}",
-                samples[N / 2] as f64 / 1e3,
-                samples[N * 9 / 10] as f64 / 1e3,
-                kernel_samples[N / 2] as f64 / 1e3,
-                tile_samples[N / 2] as f64 / 1e3,
+                samples[n / 2] as f64 / 1e3,
+                samples[n * 9 / 10] as f64 / 1e3,
+                kernel_samples[n / 2] as f64 / 1e3,
+                tile_samples[n / 2] as f64 / 1e3,
             );
             std::hint::black_box(bytes(&mut target));
         }

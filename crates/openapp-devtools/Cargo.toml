@@ -90,7 +90,7 @@ log              = { workspace = true }
 [dev-dependencies]
 openapp-scene = { workspace = true, features = ["default", "skia"] } # Match workspace scene features reached by bundled catalogs.
 openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
-xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-test-source = { workspace = true }  # heat 3 / U5-4: the test lane reads source through the one lexer (`openapp_test_source::walk`)
 # w6-12: syntax-level pin on the trace sink's redacted value boundary.
 syn = { workspace = true }
 # D-04: the Event Log export witness parses the exported document.

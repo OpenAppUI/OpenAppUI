@@ -15,16 +15,16 @@ use std::collections::BTreeSet;
 
 type Build = fn() -> Box<dyn Widget>;
 
-pub(crate) struct GeometryCase {
-    pub(crate) raster_placement: super::roster::RasterPlacement,
-    pub(crate) nonempty_companion: Option<Build>,
-    pub(crate) name: &'static str,
-    pub(crate) fixture_contract: super::new_fixture_support::Contract,
-    pub(crate) type_segment: &'static str,
-    pub(crate) build: Build,
+pub struct GeometryCase {
+    pub raster_placement: super::roster::RasterPlacement,
+    pub nonempty_companion: Option<Build>,
+    pub name: &'static str,
+    pub fixture_contract: super::new_fixture_support::Contract,
+    pub type_segment: &'static str,
+    pub build: Build,
 }
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum ThemeObservation {
+pub enum ThemeObservation {
     RolePixels,
     ReferencePixels {
         keyboard_focus: bool,
@@ -32,13 +32,13 @@ pub(crate) enum ThemeObservation {
     },
 }
 
-pub(crate) struct ThemeCase {
-    pub(crate) observation: ThemeObservation,
-    pub(crate) nonempty_companion: Option<Build>,
-    pub(crate) type_segment: &'static str,
-    pub(crate) name: &'static str,
-    pub(crate) fixture_contract: super::new_fixture_support::Contract,
-    pub(crate) build: Build,
+pub struct ThemeCase {
+    pub observation: ThemeObservation,
+    pub nonempty_companion: Option<Build>,
+    pub type_segment: &'static str,
+    pub name: &'static str,
+    pub fixture_contract: super::new_fixture_support::Contract,
+    pub build: Build,
 }
 
 fn menu_def() -> MenuDef {
@@ -262,7 +262,7 @@ fn theme_fixture(name: &str) -> Option<Build> {
     }
 }
 
-pub(crate) fn geometry() -> Vec<GeometryCase> {
+pub fn geometry() -> Vec<GeometryCase> {
     let cases = super::roster::roster();
     census_identities::assert_live_fixture_overrides(
         include_str!("census.rs"),
@@ -285,7 +285,7 @@ pub(crate) fn geometry() -> Vec<GeometryCase> {
         .collect()
 }
 
-pub(crate) fn theme() -> Vec<ThemeCase> {
+pub fn theme() -> Vec<ThemeCase> {
     let cases = super::roster::roster();
     census_identities::assert_live_fixture_overrides(
         include_str!("census.rs"),
@@ -330,7 +330,7 @@ pub(crate) fn theme() -> Vec<ThemeCase> {
         .collect()
 }
 
-pub(crate) fn assert_observed(suite: &str, observed: impl IntoIterator<Item = &'static str>) {
+pub fn assert_observed(suite: &str, observed: impl IntoIterator<Item = &'static str>) {
     let expected: Vec<_> = super::roster::roster()
         .into_iter()
         .map(|case| case.name)
@@ -355,7 +355,7 @@ pub(crate) fn assert_observed(suite: &str, observed: impl IntoIterator<Item = &'
     );
 }
 
-pub(crate) fn slots() -> Vec<super::slot_fixtures::Case> {
+pub fn slots() -> Vec<super::slot_fixtures::Case> {
     let cases = super::slot_fixtures::fixtures();
     let implemented = census_identities::styleable();
     let represented = cases
@@ -377,7 +377,7 @@ fn slot_identity(mounted: &str) -> &str {
     }
 }
 
-pub(crate) fn assert_slots_observed(observed: impl IntoIterator<Item = &'static str>) {
+pub fn assert_slots_observed(observed: impl IntoIterator<Item = &'static str>) {
     let expected: BTreeSet<_> = slots().into_iter().map(|case| case.name).collect();
     let observed: Vec<_> = observed.into_iter().collect();
     let observed_set: BTreeSet<_> = observed.iter().copied().collect();

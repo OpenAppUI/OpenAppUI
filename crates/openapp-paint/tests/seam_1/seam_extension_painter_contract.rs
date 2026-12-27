@@ -414,7 +414,7 @@ fn painter_contract_all_methods_invoked_at_least_once() {
     // No live native door (`fn skia_scope(`) exists.
     let source =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/painter.rs")).unwrap();
-    assert!(!xtask::walk::lex(&source)
+    assert!(!openapp_test_source::walk::lex(&source)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()

@@ -59,6 +59,8 @@ members = [
     "crates/openapp-scene",
     "crates/openapp-widgets",
     "crates/openapp-widgets-testkit",
+    "crates/openapp-widgets/tests/style_support",
+    "crates/openapp-test-source",
     "crates/openapp-test-worker",
     "crates/openapp-a11y",
     "crates/openapp-macros",
@@ -106,6 +108,8 @@ default-members = [
     "crates/openapp-widget",
     "crates/openapp-widgets",
     "crates/openapp-widgets-testkit",
+    "crates/openapp-widgets/tests/style_support",
+    "crates/openapp-test-source",
     "crates/openapp-test-worker",
     "xtask",
 ]
@@ -679,8 +683,12 @@ openapp-scene             = { path = "crates/openapp-scene",             version
 openapp-widgets           = { path = "crates/openapp-widgets",           version = "=0.2.5", default-features = false }
 # openapp-widgets-testkit is publish = false: the spec carries no version, so no published crate can name it (audit A1/A41).
 openapp-widgets-testkit   = { path = "crates/openapp-widgets-testkit" }
+# openapp-widgets-style-support is publish = false too.
+openapp-widgets-style-support = { path = "crates/openapp-widgets/tests/style_support" }
 # openapp-test-worker is published: the umbrella's public `ui-testing` feature names it (owner ruling 2026-11-11).
 openapp-test-worker       = { path = "crates/openapp-test-worker",       version = "=0.2.5" }
+# openapp-test-source is publish = false: the source checks of the tests and of xtask. It has no version, so no published crate can name it.
+openapp-test-source       = { path = "crates/openapp-test-source" }
 openapp-a11y              = { path = "crates/openapp-a11y",              version = "=0.2.5" }
 # openapp-macros is publish = false: the spec carries no version, so no published crate can name it (audit A1/A41).
 openapp-macros            = { path = "crates/openapp-macros" }
@@ -1083,6 +1091,16 @@ incremental = true
 # variable-level debugging in a debugger wants `debug = 2` per shell
 # (`CARGO_PROFILE_DEV_DEBUG=2`).
 debug = "line-tables-only"
+# lto = "off" (2026-12-27): the default (`false`) still runs ThinLTO between a
+# crate's own codegen units at opt-level 1, and an incremental build repeats it
+# after every edit. After changing one function body, the openapp-widgets library
+# alone took 113 s, of which 97 s was that step; without it, 20 s. A clean build
+# takes about 10% less processor time. Some tests lose inlining: a run
+# of openapp-paint's takes 1 s longer, openapp-scene's 3 s and openapp-devtools' 5 s.
+# Rebuild and tests together, openapp-scene still gains 26 s after a one-line change,
+# openapp-paint is even and openapp-devtools loses 4 s.
+# Releases are not affected: profile.release sets its own `lto`.
+lto = "off"
 
 [profile.release]
 opt-level    = 3

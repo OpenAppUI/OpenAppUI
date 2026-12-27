@@ -89,10 +89,10 @@ fn builtin_cursor_resolves_on_the_first_move_after_reorder() {
         let mut runtime = Runtime::new(WindowId::from_raw(NonZeroU64::new(9101).unwrap()));
         let sink: Rc<dyn Fn(CursorIcon)> = Rc::new(|_icon: CursorIcon| {});
         runtime.bind_window_sink(std::rc::Rc::new(
-            openapp_widgets_testkit::RecordingWindowSink::with_observer({
+            openapp_widget::test_support::RecordingWindowSink::with_observer({
                 let callback: std::rc::Rc<dyn Fn(openapp_geo::CursorIcon)> = sink;
                 std::rc::Rc::new(move |event| match event {
-                    openapp_widgets_testkit::WindowSinkEvent::CursorIcon(value) => {
+                    openapp_widget::test_support::WindowSinkEvent::CursorIcon(value) => {
                         callback(value);
                         true
                     }

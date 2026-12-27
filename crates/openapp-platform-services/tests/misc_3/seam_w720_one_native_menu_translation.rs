@@ -275,7 +275,7 @@ fn the_table_probes_every_item_kind_and_every_role() {
         }
         let mut out = Vec::new();
         let mut depth = 0usize;
-        for line in xtask::walk::lex(&body[..end])
+        for line in openapp_test_source::walk::lex(&body[..end])
             .expect("source-presence input must lex")
             .without_comments()
             .lines()
@@ -332,7 +332,7 @@ fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 
 /// A file's code with comment lines dropped (prose cannot green or red it).
 fn code_of(path: &std::path::Path) -> String {
-    xtask::walk::lex(
+    openapp_test_source::walk::lex(
         &std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display())),
     )
     .expect("source-presence input must lex")

@@ -110,10 +110,14 @@ mod rel_posix_tests {
 /// `tests/phase3_3_audit_ap11.rs` workspace ship-gate.
 pub mod audit_ap11;
 
+/// Source without its function bodies, for scans that read items only.
+pub mod outline;
 /// One Cargo metadata member/target/feature roster for every gate.
 pub mod roster;
+/// What a source scan found in each file, kept between test processes.
+pub mod scan_store;
 /// One fail-closed source walk, workspace resolver and Rust lexer.
-pub mod walk;
+pub use openapp_test_source::walk;
 
 // V-22 sketch-admission audit modules (P3.3.6). Platform-independent;
 // pure stdlib (no winit / objc2 / softbuffer). See module rustdoc for
@@ -206,7 +210,7 @@ pub mod audit_api_residue;
 /// `docs/build/phase3.3/RESOURCE_BUDGETS.md` and provides the
 /// `BudgetTracker::assert_within` consumer API consumed by P3.3.11b/c.
 /// Cross-platform; pure stdlib markdown parser (no new dependency).
-pub mod audit_resource_budgets;
+pub use openapp_test_source::audit_resource_budgets;
 /// V-27 widget rustdoc claim audit (P3.3.13a-1 foundation; D13).
 /// Heuristic linter that flags widgets whose rustdoc claims user-
 /// visible content the paint body does not produce. Platform-

@@ -22,7 +22,7 @@
 
 /// How one `Painter` method relates to a widget's stock look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Primitive {
+pub enum Primitive {
     /// Paints a pixel of the widget's own look — a widget that calls this and
     /// exposes no style axis has a look nobody can change.
     Surface,
@@ -32,7 +32,7 @@ pub(crate) enum Primitive {
 
 /// Every `Painter` method, classified. The completeness arm reconciles this
 /// table against the trait's source, so the two cannot drift.
-pub(crate) const CLASSIFICATION: &[(&str, Primitive)] = &[
+pub const CLASSIFICATION: &[(&str, Primitive)] = &[
     // ── the surfaces ────────────────────────────────────────────────────────
     ("fill_rect", Primitive::Surface),
     ("fill_rrect", Primitive::Surface),
@@ -180,7 +180,7 @@ pub(crate) const CLASSIFICATION: &[(&str, Primitive)] = &[
 /// These are not `Painter` methods, so they are deliberately outside
 /// [`CLASSIFICATION`] (which is reconciled against the painter trait); they are
 /// unioned into the needles below.
-pub(crate) const SURFACE_ROUTERS: &[&str] = &[
+pub const SURFACE_ROUTERS: &[&str] = &[
     "paint_resolved_surface(",
     "paint_styled_surface(",
     ".paint_box(",
@@ -201,7 +201,7 @@ pub(crate) const SURFACE_ROUTERS: &[&str] = &[
 /// (a shadow, a ring), or it is unreachable from widget code. Listing such a
 /// helper as a router instead would widen every "does this widget paint a
 /// surface" scan to things that are not surfaces.
-pub(crate) const NOT_ROUTERS: &[(&str, &str, &str)] = &[
+pub const NOT_ROUTERS: &[(&str, &str, &str)] = &[
     (
         "parts.rs",
         "paint_box_sequence",
@@ -244,8 +244,8 @@ pub(crate) const NOT_ROUTERS: &[(&str, &str, &str)] = &[
 /// Transitive on purpose: `paint_resolved_surface` emits no primitive of its
 /// own (it delegates to `paint_box_sequence`), and a rule that only saw direct
 /// calls would miss exactly the shared entry points this roster exists for.
-pub(crate) fn painting_helpers() -> Vec<(String, String)> {
-    let src = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../openapp-widget/src");
+pub fn painting_helpers() -> Vec<(String, String)> {
+    let src = crate::widgets_crate().join("../openapp-widget/src");
     let mut fns: Vec<(String, String, String)> = Vec::new();
     let mut stack = vec![src.clone()];
     while let Some(dir) = stack.pop() {
@@ -348,7 +348,7 @@ fn public_fns(src: &str) -> Vec<(String, String)> {
 
 /// The call needles a source scan looks for: `.<method>(` for every method
 /// classified [`Primitive::Surface`], plus the shared [`SURFACE_ROUTERS`].
-pub(crate) fn surface_call_needles() -> Vec<String> {
+pub fn surface_call_needles() -> Vec<String> {
     CLASSIFICATION
         .iter()
         .filter(|(_, kind)| *kind == Primitive::Surface)
@@ -358,22 +358,21 @@ pub(crate) fn surface_call_needles() -> Vec<String> {
 }
 
 /// Does this production line call a surface primitive?
-pub(crate) fn line_paints_a_surface(line: &str) -> bool {
+pub fn line_paints_a_surface(line: &str) -> bool {
     surface_call_needles()
         .iter()
         .any(|n| line.contains(n.as_str()))
 }
 
 /// Every method declared by `pub trait Painter` in openapp-paint's source.
-pub(crate) fn painter_trait_methods() -> Vec<String> {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../openapp-paint/src/painter.rs");
+pub fn painter_trait_methods() -> Vec<String> {
+    let path = crate::widgets_crate().join("../openapp-paint/src/painter.rs");
     let src =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     painter_methods_in(&src)
 }
 
-pub(crate) fn painter_methods_in(source: &str) -> Vec<String> {
+pub fn painter_methods_in(source: &str) -> Vec<String> {
     let file = syn::parse_file(source).expect("painter source must parse");
     let traits: Vec<_> = file
         .items

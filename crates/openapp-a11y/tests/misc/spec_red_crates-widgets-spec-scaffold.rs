@@ -75,7 +75,7 @@ fn platform_cargo() -> String {
 /// comments and `#` TOML comments so a historical doc-comment mention cannot
 /// false-green a "symbol exists" assertion.
 fn code_has(src: &str, needle: &str) -> bool {
-    xtask::walk::lex(src)
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()

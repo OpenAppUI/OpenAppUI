@@ -57,8 +57,8 @@ fn devtools_src_concat() -> String {
 /// reference in `openapp-trace`) does NOT false-green the guard. Only a
 /// real code-level definition/re-export should count.
 fn strip_line_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

@@ -739,7 +739,7 @@ fn u4_16_real_grid_host_before_after_frame_and_immediate_teardown() {
                 ids: Vec::new(),
             })
         });
-        let mut h = openapp_widgets_testkit::MountSpec::new(WINDOW)
+        let mut h = openapp_widget::test_support::MountSpec::new(WINDOW)
             .unpainted()
             .install(app);
         for _ in 0..3 {
@@ -754,8 +754,7 @@ fn u4_16_real_grid_host_before_after_frame_and_immediate_teardown() {
         let before = h.snapshot().rgba().to_vec();
         let directory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/style-axes-evidence/u4-16");
-        openapp_widgets_testkit::dump::dump_with_traces(&mut h, &directory.join("before"), None)
-            .unwrap();
+        crate::dump::dump_with_traces(&mut h, &directory.join("before"), None).unwrap();
         let rt = h.app_mut().runtime_mut(WindowId::MAIN).unwrap();
         let removed_editor = rt.grid_editor_id_for_host(hosts[0]).unwrap();
         let peer_editor = rt.grid_editor_id_for_host(hosts[1]).unwrap();
@@ -799,7 +798,6 @@ fn u4_16_real_grid_host_before_after_frame_and_immediate_teardown() {
             &after[peer_pixel..peer_pixel + 4],
             "peer editor ink remains"
         );
-        openapp_widgets_testkit::dump::dump_with_traces(&mut h, &directory.join("after"), None)
-            .unwrap();
+        crate::dump::dump_with_traces(&mut h, &directory.join("after"), None).unwrap();
     });
 }
