@@ -76,6 +76,12 @@ class PlanTests(unittest.TestCase):
 
 
 class RunTests(unittest.TestCase):
+    def test_crates_with_other_options_get_a_run_of_their_own(self):
+        groups = nightly.by_options([GRID, "openapp-paint", TEXT])
+        self.assertEqual(groups, [[GRID, TEXT], ["openapp-paint"]])
+        self.assertIn("--cargo-arg=openapp-paint/__graphite-test-support", nightly.test_command(groups[1], Path("out")))
+        self.assertFalse([part for part in nightly.test_command(groups[0], Path("out")) if "graphite" in part])
+
     def test_the_sources_a_build_read_come_from_its_dep_info(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

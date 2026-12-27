@@ -78,6 +78,19 @@ TEST_MEMORY = 3 * 1024**3
 # Helpers for tests that live among the source files: a mutant there says nothing about the product.
 TEST_CODE = ["**/test_support/**", "**/test_support.rs", "**/*_tests.rs"]
 
+# Extra cargo options for a crate's tests. The tests that draw with the graphics card compile only with
+# this feature; without them every mutant in that code would be missed. They run on the software
+# Vulkan driver that .github/actions/setup-rust installs. The program left out is no test harness: it
+# opens a window as soon as nextest asks it for its tests.
+OPTIONS = {
+    "openapp-paint": ("--features", "openapp-paint/__graphite-test-support",
+                      "-E", "not binary(compositor_resource_churn)"),
+}
+
+# Crates with other options are tested one after another. The next ones wait for the next run when
+# there are fewer minutes left than this: building and running the unchanged tests comes first.
+NEXT_CRATES = 30
+
 STATUS = {"CaughtMutant": "caught", "MissedMutant": "missed", "Timeout": "timeout", "Unviable": "unviable"}
 
 
@@ -234,7 +247,8 @@ def build(crates):
     found = {}
     for crate in crates:
         started = time.monotonic()
-        subprocess.run(["cargo", "nextest", "run", "--no-run", "--package", crate], cwd=ROOT, check=True)
+        subprocess.run(["cargo", "nextest", "run", "--no-run", "--package", crate, *OPTIONS.get(crate, ())],
+                       cwd=ROOT, check=True)
         found[crate] = {"start": time.monotonic() - started}
     built = sources_read(target / "debug" / "deps")
     for crate in crates:
@@ -246,8 +260,16 @@ def build(crates):
     return found
 
 
+def by_options(crates):
+    """The crates in lists that one cargo-mutants run can test, which has the same options for all."""
+    groups = defaultdict(list)
+    for crate in crates:
+        groups[OPTIONS.get(crate, ())].append(crate)
+    return list(groups.values())
+
+
 def test_command(crates, output):
-    line = ["cargo", "mutants"]
+    line = ["cargo", "mutants", *(f"--cargo-arg={option}" for option in OPTIONS.get(crates[0], ()))]
     for crate in crates:
         line += ["--package", crate]
     for glob in TEST_CODE:
@@ -327,14 +349,24 @@ def run(args):
     unbuilt = {path for crate in crates for path in built[crate]["unbuilt"]}
     print(f"not built by these tests on Linux, so skipped: {', '.join(sorted(unbuilt)) or 'nothing'}", flush=True)
     keys = {name: key for names in share.values() for name, key in names.items() if name.split(":", 1)[0] not in unbuilt}
-    found, baseline, code, stopped = {}, 0, 0, False
-    if keys:
-        skip_all_but(keys, {crate: planned["current"][crate] for crate in crates}, args.output)
-        left = max(60, planned["minutes"] * 60 - (time.monotonic() - started))
-        code, stopped = run_for(test_command(crates, args.output), left)
-        found, baseline = read_outcomes(args.output)
+    found, codes, broken, stopped = {}, [], [], False
+    for number, group in enumerate(by_options(dict.fromkeys(map(crate_of, keys)))):
+        left = planned["minutes"] * 60 - (time.monotonic() - started)
+        if number and left < NEXT_CRATES * 60:
+            stopped = True
+            break
+        output = args.output / f"part-{number}"
+        skip_all_but(keys, {crate: planned["current"][crate] for crate in group}, output)
+        code, stopped = run_for(test_command(group, output), max(60, left))
+        codes.append(code if not stopped else 0)
+        outcomes, baseline = read_outcomes(output)
+        found.update(outcomes)
+        if baseline is None:
+            broken += group
+        for crate in group:
+            built[crate]["start"] += (baseline or 0) / len(group)
     for crate in crates:
-        built[crate]["start"] = round(built[crate]["start"] + (baseline or 0) / len(crates), 1)
+        built[crate]["start"] = round(built[crate]["start"], 1)
     # A name that is not in the share would be a mistake in the skip list; it must not get a result.
     results = {keys[name]: [status, seconds, versions[crate_of(name)], name]
                for name, (status, seconds) in found.items() if name in keys}
@@ -348,15 +380,15 @@ def run(args):
     for title, status in (("Missed", "missed"), ("Timed out", "timeout")):
         lines += folded(title, sorted(result[3] for result in results.values() if result[0] == status))
     publish(lines)
-    print(f"{(time.monotonic() - started) / 60:.0f} minutes, cargo-mutants exit {code}")
-    if keys and baseline is None:
-        print("the unchanged tests did not pass, so no mutant was judged", file=sys.stderr)
+    print(f"{(time.monotonic() - started) / 60:.0f} minutes, cargo-mutants exit {codes}")
+    if broken:
+        print(f"the unchanged tests did not pass, so no mutant was judged: {', '.join(broken)}", file=sys.stderr)
         return 1
     if len(results) != len(found):
         print("cargo-mutants tested mutants outside this runner's share", file=sys.stderr)
         return 1
     # 0: all caught, 2: some missed, 3: some timed out. Missed mutants are the result, not a failure.
-    return 0 if stopped or code in (0, 2, 3) else 1
+    return 0 if set(codes) <= {0, 2, 3} else 1
 
 
 # ---- remember ----
