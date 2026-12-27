@@ -1,24 +1,24 @@
 name: mutation tests
 
-# Five runners change the code a little at a time and check that a test notices. There are two runs a
-# night, and in each one a runner takes the next part of its crates (scripts/nightly_mutants.py says
-# how they are divided). Missed changes are the result, not a failure: they are listed on the run's
-# summary page and in its artifacts. A run started by hand can take one crate instead. A pull request
-# that changes this workflow gets a short trial.
+# Up to ten runners change the code a little at a time and check that a test notices. The results are
+# kept, so each run, twice a night, goes on where the last one ended and tests changed code first;
+# scripts/nightly_mutants.py says how. Missed changes are the result, not a failure: they are listed
+# on the run's summary page and in its artifacts. A run started by hand can take one crate only. A
+# pull request that changes this workflow gets a short trial, with results of its own.
 
 on:
   schedule:
-    # Six hours apart, so the first run has ended: a job stops at 5 h 55 min.
+    # Six hours apart. A run that is still going makes the next one wait.
     - cron: "47 1 * * *"
     - cron: "47 7 * * *"
   workflow_dispatch:
     inputs:
       crate:
-        description: "Crate to split over the five runners (empty: tonight's parts)"
+        description: "Test only this crate (empty: whatever is next)"
         type: string
         default: ""
       minutes:
-        description: "Minutes of testing per runner (at most 300)"
+        description: "Minutes for each runner (at most 300)"
         type: string
         default: "300"
   pull_request:
@@ -40,16 +40,55 @@ env:
   NEXTEST_PROFILE: ci-linux
 
 jobs:
-  mutants:
-    name: "mutation tests, runner ${{ matrix.runner }}"
+  plan:
+    name: "plan the run"
     # A schedule also fires in forks that turned it on; only the main repository needs it.
     if: github.event_name != 'schedule' || github.repository == 'OpenAppUI/OpenAppUI'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      runners: ${{ steps.plan.outputs.runners }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Self-test of the script
+        run: python3 scripts/test_nightly_mutants.py
+      - name: Results of earlier runs
+        uses: actions/cache/restore@v4
+        with:
+          path: mutants-state
+          key: mutants-results-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutants-results-v1-
+      - name: Share out what is left
+        id: plan
+        env:
+          CRATE: ${{ inputs.crate }}
+          MINUTES: ${{ inputs.minutes || '300' }}
+          TRIAL: ${{ github.event_name == 'pull_request' }}
+        run: |
+          options=(--minutes "$MINUTES")
+          if [ -n "$CRATE" ]; then options+=(--crate "$CRATE"); fi
+          if [ "$TRIAL" = true ]; then options+=(--crate openapp-grid --limit 3); fi
+          python3 scripts/nightly_mutants.py plan --state mutants-state/state.json --output mutants-plan \
+            --salt "$GITHUB_RUN_ID" "${options[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mutants-plan
+          path: mutants-plan/
+          retention-days: 7
+
+  mutants:
+    name: "mutation tests, runner ${{ matrix.runner }}"
+    needs: plan
+    if: needs.plan.outputs.runners != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     strategy:
       fail-fast: false
       matrix:
-        runner: [0, 1, 2, 3, 4]
+        runner: ${{ fromJSON(needs.plan.outputs.runners) }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-rust
@@ -61,29 +100,52 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-mutants@27.1.0
-      - name: Self-test of the nightly script
-        run: python3 scripts/test_nightly_mutants.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: mutants-plan
+          path: target/mutants-plan
       - name: Mutation tests
         env:
           # setup-rust turns incremental builds off; here one crate is rebuilt hundreds of times.
           CARGO_INCREMENTAL: "1"
           RUNNER_NUMBER: ${{ matrix.runner }}
-          CRATE: ${{ inputs.crate }}
-          MINUTES: ${{ inputs.minutes || '300' }}
-          TRIAL: ${{ github.event_name == 'pull_request' }}
         run: |
-          options=(--runner "$RUNNER_NUMBER" --minutes "$MINUTES")
-          if [ -n "$CRATE" ]; then options+=(--crate "$CRATE"); fi
-          if [ "$TRIAL" = true ]; then options+=(--crate openapp-grid --sample 20); fi
           scripts/with_linux_test_fonts.sh xvfb-run -a -s "-screen 0 1280x800x24" \
-            python3 scripts/nightly_mutants.py run "${options[@]}"
+            python3 scripts/nightly_mutants.py run --plan target/mutants-plan/plan.json \
+            --runner "$RUNNER_NUMBER" --output target/nightly-mutants
       - name: Keep the results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: mutants-${{ matrix.runner }}
-          path: |
-            target/nightly-mutants/mutants.out/*.txt
-            target/nightly-mutants/mutants.out/outcomes.json
+          name: mutants-runner-${{ matrix.runner }}
+          overwrite: true
+          path: target/nightly-mutants/results.json
           if-no-files-found: ignore
           retention-days: 30
+
+  remember:
+    name: "remember the results"
+    needs: [plan, mutants]
+    # Also when a runner was lost: the others' results count, and its share goes to the next run.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: mutants-results
+      - name: Add up the results
+        run: |
+          python3 scripts/nightly_mutants.py remember --plan-folder mutants-results/mutants-plan \
+            --results mutants-results --output mutants-state
+      - uses: actions/cache/save@v4
+        with:
+          path: mutants-state
+          key: mutants-results-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mutants-so-far
+          overwrite: true
+          path: mutants-state/
+          retention-days: 90
