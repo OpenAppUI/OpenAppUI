@@ -2,9 +2,11 @@ name: mutation tests
 
 # Up to ten runners change the code a little at a time and check that a test notices. The results are
 # kept, so each run, twice a night, goes on where the last one ended and tests changed code first;
-# scripts/nightly_mutants.py says how. Missed changes are the result, not a failure: they are listed
-# on the run's summary page and in its artifacts. A run started by hand can take one crate only. A
-# pull request that changes this workflow gets a short trial, with results of its own.
+# scripts/nightly_mutants.py says how. For openapp-widgets one more job first records which tests reach
+# which changes, so that the runners try those before all others. Missed changes are the result, not a
+# failure: they are listed on the run's summary page and in its artifacts. A run started by hand can
+# take one crate only. A pull request that changes this workflow gets a short trial, with results of
+# its own.
 
 on:
   schedule:
@@ -25,6 +27,8 @@ on:
     paths:
       - .github/workflows/mutants.yml
       - scripts/nightly_mutants.py
+      - scripts/reached_tests.py
+      - scripts/judge_mutants.py
 
 permissions:
   contents: read
@@ -49,13 +53,17 @@ jobs:
     timeout-minutes: 30
     outputs:
       runners: ${{ steps.plan.outputs.runners }}
+      picked: ${{ steps.plan.outputs.picked }}
     steps:
       - uses: actions/checkout@v4
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-mutants@27.1.0
       - name: Self-test of the script
-        run: python3 scripts/test_nightly_mutants.py
+        run: |
+          python3 scripts/test_nightly_mutants.py
+          python3 scripts/test_judge_mutants.py
+          python3 scripts/test_reached_tests.py
       - name: Results of earlier runs
         uses: actions/cache/restore@v4
         with:
@@ -80,10 +88,58 @@ jobs:
           path: mutants-plan/
           retention-days: 7
 
+  reach:
+    name: "which tests reach which changes"
+    needs: plan
+    if: needs.plan.outputs.picked != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mutants-plan
+          path: mutants-plan
+      # The record stays right until the code or a test changes.
+      - name: Record of an earlier run
+        id: earlier
+        uses: actions/cache/restore@v4
+        with:
+          path: mutants-reach
+          key: mutants-reach-v1-${{ needs.plan.outputs.picked }}-${{ hashFiles('.github/workflows/mutants.yml', '.cargo/**', '.config/**', 'Cargo.*', 'crates/**', 'rust-toolchain.toml', 'scripts/*mutants.py', 'scripts/reached_tests.py', 'tests/fonts/**', 'vendor/**', 'xtask/**') }}
+      - uses: ./.github/actions/setup-rust
+        if: steps.earlier.outputs.cache-hit != 'true'
+        with:
+          nextest: "true"
+          cache-target: "false"
+          free-disk: "true"
+          xvfb: "true"
+      - uses: taiki-e/install-action@v2
+        if: steps.earlier.outputs.cache-hit != 'true'
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Run every test once and record what it reaches
+        if: steps.earlier.outputs.cache-hit != 'true'
+        run: |
+          scripts/with_linux_test_fonts.sh xvfb-run -a -s "-screen 0 1280x800x24" \
+            python3 scripts/nightly_mutants.py reach --plan mutants-plan/plan.json --output mutants-reach
+      - uses: actions/cache/save@v4
+        if: steps.earlier.outputs.cache-hit != 'true'
+        with:
+          path: mutants-reach
+          key: ${{ steps.earlier.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mutants-reach
+          overwrite: true
+          path: mutants-reach/
+          retention-days: 7
+
   mutants:
     name: "mutation tests, runner ${{ matrix.runner }}"
-    needs: plan
-    if: needs.plan.outputs.runners != '[]'
+    needs: [plan, reach]
+    # Also without the record: cargo-mutants then runs all tests for every change, as for other crates.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.runners != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     strategy:
@@ -105,6 +161,11 @@ jobs:
         with:
           name: mutants-plan
           path: target/mutants-plan
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: mutants-reach
+          path: target/mutants-reach
       - name: Mutation tests
         env:
           # setup-rust turns incremental builds off; here one crate is rebuilt hundreds of times.
@@ -112,7 +173,7 @@ jobs:
           RUNNER_NUMBER: ${{ matrix.runner }}
         run: |
           scripts/with_linux_test_fonts.sh xvfb-run -a -s "-screen 0 1280x800x24" \
-            python3 scripts/nightly_mutants.py run --plan target/mutants-plan/plan.json \
+            python3 scripts/nightly_mutants.py run --plan target/mutants-plan/plan.json --reach target/mutants-reach \
             --runner "$RUNNER_NUMBER" --output target/nightly-mutants
       - name: Keep the results
         if: ${{ !cancelled() }}

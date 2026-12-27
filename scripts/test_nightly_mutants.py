@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Self-test of scripts/nightly_mutants.py; needs no cargo."""
+import contextlib
+import io
 import json
 from pathlib import Path
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import nightly_mutants as nightly
 
@@ -42,6 +45,14 @@ class PlanTests(unittest.TestCase):
         empty = nightly.to_test(current, {GRID: "v1"}, nightly.empty_state())
         self.assertEqual(empty, ({GRID: []}, {GRID: list(current[GRID])}, {GRID: []}))
 
+    def test_a_mutant_that_waits_for_all_tests_comes_first(self):
+        current = {GRID: named(GRID, "waiting", "rest")}
+        state = nightly.empty_state() | {"first": {GRID: ["waiting", "rest"]}}
+        nightly.merge(state, {"results": {"waiting": ["waiting", 5, "v1", current[GRID]["waiting"]]}, "crates": {}}, current)
+        self.assertEqual(nightly.to_test(current, {GRID: "v1"}, state), ({GRID: ["waiting"]}, {GRID: ["rest"]}, {GRID: []}))
+        state["results"] |= {str(n): ["waiting", 9, "v", f"crates/{GRID}/src/a.rs:{n}"] for n in range(20)}
+        self.assertEqual(nightly.costs(state), nightly.CRATES)
+
     def test_shares_hold_every_mutant_once_and_fit_the_time(self):
         work = {GRID: [f"g{n}" for n in range(500)], TEXT: [f"t{n}" for n in range(300)]}
         cost = {GRID: (4, 100), TEXT: (30, 400)}
@@ -73,6 +84,23 @@ class PlanTests(unittest.TestCase):
     def test_every_listed_crate_exists(self):
         for crate in nightly.CRATES:
             self.assertTrue((nightly.ROOT / "crates" / crate / "Cargo.toml").is_file(), crate)
+
+
+class ReachTests(unittest.TestCase):
+    def test_a_planned_crate_is_recorded_once(self):
+        listed = [("k1", mutant(1, 3, 2) | {"name": "a", "package": GRID}), ("k2", mutant(1, 3, 2) | {"name": "b", "package": GRID})]
+        with tempfile.TemporaryDirectory() as folder:
+            plan = Path(folder) / "plan.json"
+            plan.write_text(json.dumps({"shares": [{TEXT: {}}, {GRID: {}}]}))
+            with (mock.patch.object(nightly.reached_tests, "record") as record,
+                  mock.patch.object(nightly.reached_tests, "match", return_value={"tests": [["g", "t", 1]], "reached": ["0", "1"]}),
+                  mock.patch.object(nightly, "listed_mutants", return_value=listed), contextlib.redirect_stdout(io.StringIO())):
+                for _ in range(2):
+                    self.assertEqual(nightly.main(["reach", "--plan", str(plan), "--output", folder]), 0)
+            self.assertEqual([call.args[0] for call in record.call_args_list], [GRID])
+            tests, mutants = nightly.read_reach(Path(folder) / f"{GRID}.json.gz")
+        self.assertEqual(tests, [["g", "t", 1]])
+        self.assertEqual({key: (one["name"], one["reached_by"]) for key, one in mutants.items()}, {"k1": ("a", 0), "k2": ("b", 1)})
 
 
 class RunTests(unittest.TestCase):
