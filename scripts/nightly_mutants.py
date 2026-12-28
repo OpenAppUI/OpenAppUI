@@ -131,6 +131,17 @@ def mutant_key(mutant, lines):
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:20]
 
 
+def own_keys(keys):
+    """Number the keys that occur more than once: a file can hold the same function twice, for example
+    in one module for each platform. With one key for both, only one of them would be in the plan."""
+    counts, seen = Counter(keys), Counter()
+    result = []
+    for key in keys:
+        seen[key] += 1
+        result.append(f"{key}-{seen[key]}" if counts[key] > 1 else key)
+    return result
+
+
 def listed_mutants(crates):
     """(key, what cargo-mutants says about it) for every mutant of the source as it is now."""
     line = ["cargo", "mutants", "--list", "--json"]
@@ -140,11 +151,9 @@ def listed_mutants(crates):
         line += ["--exclude", glob]
     listed = json.loads(subprocess.run(line, cwd=ROOT, stdout=subprocess.PIPE, check=True).stdout)
     texts = {}
-    for mutant in listed:
-        path = mutant["file"]
-        if path not in texts:
-            texts[path] = (ROOT / path).read_text(encoding="utf-8").split("\n")
-        yield mutant_key(mutant, texts[path]), mutant
+    for path in {mutant["file"] for mutant in listed}:
+        texts[path] = (ROOT / path).read_text(encoding="utf-8").split("\n")
+    return zip(own_keys([mutant_key(mutant, texts[mutant["file"]]) for mutant in listed]), listed)
 
 
 def list_mutants(crates):
