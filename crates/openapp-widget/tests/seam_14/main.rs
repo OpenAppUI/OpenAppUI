@@ -15,5 +15,8 @@ mod seam_w5187_runtime_drop_takes_its_owed_paint;
 mod seam_xwindow_dispatcher_routes_interleaved_events;
 mod seam_xwindow_lifecycle_open_close_reopen;
 
+mod seam_d7_l4_theme_font_size_layout_reflow;
+mod seam_hot_reload_about_to_wait_auto_pump;
+mod seam_reduce_motion_disables_animation;
 mod seam_runtime_drop_owed_paint;
 mod seam_win_ax_activation_phase_tracker;

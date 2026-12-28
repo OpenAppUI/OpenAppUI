@@ -190,33 +190,36 @@ fn field_str<'r>(record: &'r TraceRecord, key: &str) -> Option<&'r str> {
 /// `openapp-*` crate's `src/` (a workspace path, a git / registry checkout),
 /// or the Rust standard library (`/rustc/<hash>/library/…`).
 pub(crate) fn is_framework_site(file: &str) -> bool {
-    let parts: Vec<&str> = file.split(['/', '\\']).collect();
-    if parts.first().is_some_and(|p| *p == "rustc") || parts.get(1).is_some_and(|p| *p == "rustc") {
-        return true;
+    let mut before = None;
+    for (at, part) in file.split(['/', '\\']).enumerate() {
+        if at < 2 && part == "rustc" {
+            return true;
+        }
+        match before {
+            Some("library") if matches!(part, "core" | "std" | "alloc") => return true,
+            Some(dir) if part == "src" && (dir == "openapp" || dir.starts_with("openapp-")) => {
+                return true;
+            }
+            _ => before = Some(part),
+        }
     }
-    if parts
-        .windows(2)
-        .any(|w| w[0] == "library" && matches!(w[1], "core" | "std" | "alloc"))
-    {
-        return true;
-    }
-    parts
-        .windows(2)
-        .any(|w| (w[0] == "openapp" || w[0].starts_with("openapp-")) && w[1] == "src")
+    false
 }
 
-/// A `signal::set` the framework made to a cell it minted (module docs).
-/// A cell whose mint site is no longer known counts by its write site; a
-/// record with no write site (every real write carries one) is shown.
-fn is_framework_signal(record: &TraceRecord) -> bool {
-    if record.kind != TraceKind::Event || record.name != "signal::set" {
-        return false;
-    }
-    let written_by_framework = field_str(record, "file").is_some_and(is_framework_site);
-    let minted_by_framework = field_u64(record, "signal")
+/// Whether `record` is a `signal::set` whose write site is the framework's.
+fn is_framework_write(record: &TraceRecord) -> bool {
+    record.kind == TraceKind::Event
+        && record.name == "signal::set"
+        && field_str(record, "file").is_some_and(is_framework_site)
+}
+
+/// Whether the cell a framework write (`record`) went to is one the framework
+/// minted (module docs). A cell whose mint site is no longer known counts by
+/// its write site, so as the framework's.
+fn is_framework_cell(record: &TraceRecord) -> bool {
+    field_u64(record, "signal")
         .and_then(openapp_signals::SignalRuntime::mint_site)
-        .is_none_or(|site| is_framework_site(site.file()));
-    written_by_framework && minted_by_framework
+        .is_none_or(|site| is_framework_site(site.file()))
 }
 
 fn is_motion_dispatch(record: &TraceRecord) -> bool {
@@ -233,14 +236,12 @@ pub(crate) fn visible_records(
     devtools_window: u64,
     shown: LogShown,
 ) -> impl Iterator<Item = (usize, &TraceRecord)> {
-    let user = TraceFilter::UserEventsOnly { devtools_window };
     sub.activity().entries().filter_map(move |entry| {
         let record = entry.record.as_ref();
-        let motion = entry.hover_repaint || is_motion_dispatch(record);
-        (user.matches(record)
-            && record.name != HANDLED_BY
-            && (shown.motion || !motion)
-            && (shown.framework || !is_framework_signal(record)))
+        (entry.listed
+            && record.origin_window.raw() != devtools_window
+            && (shown.motion || !(entry.hover_repaint || entry.motion))
+            && (shown.framework || !(entry.framework_write && is_framework_cell(record))))
         .then_some((entry.sequence, record))
     })
 }
@@ -261,6 +262,14 @@ pub(crate) struct ActivityEntry {
     /// A `runtime::mark_paint_dirty` that followed a motion dispatch of its
     /// window before that window's next frame: hover feedback.
     pub(crate) hover_repaint: bool,
+    /// What the log's projection asks of every kept record on every read,
+    /// answered once when the record arrives: whether the log could show it
+    /// at all (an event some window emitted, not a `handled_by` companion),
+    listed: bool,
+    /// whether it is a pointer motion dispatch,
+    motion: bool,
+    /// and whether it is a signal write from the framework's own source.
+    framework_write: bool,
 }
 
 /// What the ring says about one widget: its type and accessible name.
@@ -315,7 +324,7 @@ impl Activity {
     }
 
     /// Take note of `record`, the ring's append number `sequence`.
-    pub(crate) fn note(&mut self, sequence: usize, record: &TraceRecord) {
+    pub(crate) fn note(&mut self, sequence: usize, record: &Arc<TraceRecord>) {
         let origin = record.origin_window.raw();
         self.note_name(origin, record);
         let mut hover_repaint = false;
@@ -359,10 +368,9 @@ impl Activity {
         if !keep {
             return;
         }
-        let background = hover_repaint
-            || is_motion_dispatch(record)
-            || (record.name == "signal::set"
-                && field_str(record, "file").is_some_and(is_framework_site));
+        let motion = is_motion_dispatch(record);
+        let framework_write = is_framework_write(record);
+        let background = hover_repaint || motion || framework_write;
         let tier = if background {
             &mut self.background
         } else {
@@ -373,8 +381,13 @@ impl Activity {
         }
         tier.push_back(ActivityEntry {
             sequence,
-            record: Arc::new(record.clone()),
+            record: Arc::clone(record),
             hover_repaint,
+            // No window is numbered 0, so the filter leaves none out here.
+            listed: TraceFilter::UserEventsOnly { devtools_window: 0 }.matches(record)
+                && record.name != HANDLED_BY,
+            motion,
+            framework_write,
         });
     }
 
@@ -410,10 +423,10 @@ impl Activity {
 
     /// The ring folded another `mouse_move` into the record `sequence`:
     /// keep the same count.
-    pub(crate) fn refold(&mut self, sequence: usize, folded: &TraceRecord) {
+    pub(crate) fn refold(&mut self, sequence: usize, folded: &Arc<TraceRecord>) {
         for tier in [&mut self.foreground, &mut self.background] {
             if let Some(entry) = tier.back_mut().filter(|e| e.sequence == sequence) {
-                entry.record = Arc::new(folded.clone());
+                entry.record = Arc::clone(folded);
             }
         }
     }

@@ -728,7 +728,7 @@ fn g2_the_comment_strip_in_the_leakcheck_source_arm_is_load_bearing() {
         "quiesc",
     ];
     let src = read_src("leak_check.rs");
-    let lexed = xtask::walk::lex(&src).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&src).expect("source-presence input must lex");
     let code: String = lexed
         .without_comments()
         .lines()
@@ -761,7 +761,7 @@ fn g2_the_comment_strip_in_the_leakcheck_source_arm_is_load_bearing() {
     assert!(
         read_test(AUDIT_FILE).contains("without_comments()"),
         "W6R-3's source arm must keep reading the source through the one lexer's \
-         comment-blanked view (`xtask::walk::lex(..).without_comments()`); without \
+         comment-blanked view (`openapp_test_source::walk::lex(..).without_comments()`); without \
          the strip it is a permanent false GREEN on the doc sentence at \
          leak_check.rs:188. [{PROFILE}]"
     );

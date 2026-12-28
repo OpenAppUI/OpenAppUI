@@ -65,7 +65,7 @@ openapp-geo = { workspace = true }
 
 [dev-dependencies]
 # w7-08a: budget witnesses consume the one audit/root implementation.
-xtask = { path = "../../xtask" }
+openapp-test-source = { workspace = true }  # the source checks read the workspace through its one lexer
 openapp-test-worker = { workspace = true }
 openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 # Activate the `__test-support` feature for this crate's OWN integration

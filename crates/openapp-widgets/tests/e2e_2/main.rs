@@ -10,9 +10,7 @@
 #[allow(unused_imports)]
 pub use openapp_widgets_testkit as common;
 
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
+use openapp_widgets_style_support as style_support;
 
 mod e2e_container_hover_within;
 mod e2e_labeled_names_every_control;

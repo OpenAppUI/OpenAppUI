@@ -181,13 +181,13 @@ mod p2_6_fix1_ime_callback_wiring {
             app.runtime_mut(new_id)
                 .expect("registered window")
                 .bind_window_sink(std::rc::Rc::new(
-                    openapp_widgets_testkit::RecordingWindowSink::with_observer({
+                    openapp_widget::test_support::RecordingWindowSink::with_observer({
                         let callback: std::rc::Rc<dyn Fn(openapp_geo::Rect)> =
                             Rc::new(move |rect: Rect| {
                                 observed_clone.borrow_mut().push(rect);
                             });
                         std::rc::Rc::new(move |event| match event {
-                            openapp_widgets_testkit::WindowSinkEvent::ImeCursorArea(value) => {
+                            openapp_widget::test_support::WindowSinkEvent::ImeCursorArea(value) => {
                                 callback(value);
                                 true
                             }

@@ -148,13 +148,13 @@ fn cursor_reflects_the_current_move_not_the_previous() {
             {
                 let rec = Rc::clone(&recorder);
                 runtime.bind_window_sink(std::rc::Rc::new(
-                    openapp_widgets_testkit::RecordingWindowSink::with_observer({
+                    openapp_widget::test_support::RecordingWindowSink::with_observer({
                         let callback: std::rc::Rc<dyn Fn(openapp_geo::CursorIcon)> =
                             Rc::new(move |icon: CursorIcon| {
                                 rec.set(Some(icon));
                             });
                         std::rc::Rc::new(move |event| match event {
-                            openapp_widgets_testkit::WindowSinkEvent::CursorIcon(value) => {
+                            openapp_widget::test_support::WindowSinkEvent::CursorIcon(value) => {
                                 callback(value);
                                 true
                             }
@@ -222,13 +222,13 @@ fn the_property_channel_settles_on_the_second_identical_move() {
             {
                 let rec = Rc::clone(&recorder);
                 runtime.bind_window_sink(std::rc::Rc::new(
-                    openapp_widgets_testkit::RecordingWindowSink::with_observer({
+                    openapp_widget::test_support::RecordingWindowSink::with_observer({
                         let callback: std::rc::Rc<dyn Fn(openapp_geo::CursorIcon)> =
                             Rc::new(move |icon: CursorIcon| {
                                 rec.set(Some(icon));
                             });
                         std::rc::Rc::new(move |event| match event {
-                            openapp_widgets_testkit::WindowSinkEvent::CursorIcon(value) => {
+                            openapp_widget::test_support::WindowSinkEvent::CursorIcon(value) => {
                                 callback(value);
                                 true
                             }

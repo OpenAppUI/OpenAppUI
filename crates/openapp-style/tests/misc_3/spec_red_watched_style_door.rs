@@ -11,7 +11,7 @@
 fn source(rel: &str) -> String {
     let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), rel);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
-    let code = xtask::walk::lex(&text)
+    let code = openapp_test_source::walk::lex(&text)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned();

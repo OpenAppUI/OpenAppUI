@@ -161,8 +161,8 @@ fn collect_grid_src(dir: &Path, out: &mut String) {
 /// Two-state scanner — sufficient for signature/anchor matching (the anchors
 /// below contain no string literals to over-strip).
 fn strip_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

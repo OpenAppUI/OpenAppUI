@@ -121,7 +121,7 @@ fn read_rel(rel: &str) -> String {
 /// `doc_layout.rs` carries a `://`-bearing string literal in code, so
 /// first-`//` cutting is safe for both files.
 fn code_of(rel: &str) -> String {
-    xtask::walk::lex(&read_rel(rel))
+    openapp_test_source::walk::lex(&read_rel(rel))
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

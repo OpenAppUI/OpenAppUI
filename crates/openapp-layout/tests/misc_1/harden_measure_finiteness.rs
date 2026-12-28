@@ -88,7 +88,7 @@ fn san(v: f32) -> f32 {
 /// shared buffer, and returns a fixed finite `Size`. The recording is the
 /// observable for the INPUT-sanitize witnesses.
 fn recording(sink: Arc<Mutex<Vec<Option<f32>>>>, report: Size) -> TextMeasure {
-    Box::new(move |input: openapp_widget::MeasureInput| {
+    Box::new(move |input: openapp_geo::MeasureInput| {
         let w = input.width;
         let size = {
             {
@@ -96,17 +96,17 @@ fn recording(sink: Arc<Mutex<Vec<Option<f32>>>>, report: Size) -> TextMeasure {
                 report
             }
         };
-        openapp_widget::Measured::new(size)
+        openapp_geo::Measured::new(size)
     })
 }
 
 /// A `TextMeasure` that returns a caller-chosen `Size` (used to inject a
 /// hostile `+Inf` / `NaN` / `-Inf` reflow result).
 fn returns(report: Size) -> TextMeasure {
-    Box::new(move |input: openapp_widget::MeasureInput| {
+    Box::new(move |input: openapp_geo::MeasureInput| {
         let _w = input.width;
         let size = { report };
-        openapp_widget::Measured::new(size)
+        openapp_geo::Measured::new(size)
     })
 }
 
@@ -283,7 +283,7 @@ fn measure_text_negative_max_routes_callback_to_none_not_zero_budget() {
     //   - Some(0.0)..1  -> zero/tiny wrap budget = maximally wrapped (height 99)
     //   - Some(w>=1)    -> ordinary definite budget (height 30)
     // The height is the geometry oracle for which branch the seam took.
-    let m: TextMeasure = Box::new(move |input: openapp_widget::MeasureInput| {
+    let m: TextMeasure = Box::new(move |input: openapp_geo::MeasureInput| {
         let w = input.width;
         let size = {
             {
@@ -304,7 +304,7 @@ fn measure_text_negative_max_routes_callback_to_none_not_zero_budget() {
                 }
             }
         };
-        openapp_widget::Measured::new(size)
+        openapp_geo::Measured::new(size)
     });
 
     let s = measure_text(bc(0.0, 0.0, -50.0, 1000.0), m);
@@ -670,8 +670,7 @@ fn measure_text_height_monotone_under_narrowing_width() {
     let widths = [400.0_f32, 200.0, 100.0, 50.0, 25.0];
     let mut last_h = f32::NEG_INFINITY;
     for &w in &widths {
-        let m: TextMeasure =
-            Box::new(move |input| openapp_widget::Measured::new(reflow(input.width)));
+        let m: TextMeasure = Box::new(move |input| openapp_geo::Measured::new(reflow(input.width)));
         let s = measure_text(bc(0.0, 0.0, w, f32::INFINITY), m);
         assert!(
             s.height + 1e-3 >= last_h,

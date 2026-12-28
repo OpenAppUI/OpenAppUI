@@ -80,7 +80,7 @@ fn pressed(held_cursor: Option<CursorIcon>) -> (Harness, Rc<Cell<usize>>) {
         held_cursor,
         cancellations: cancellations.clone(),
     };
-    let mut h = openapp_widgets_testkit::MountSpec::new(Size {
+    let mut h = openapp_widget::test_support::MountSpec::new(Size {
         width: 200.0,
         height: 100.0,
     })

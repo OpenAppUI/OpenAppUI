@@ -23,6 +23,9 @@
 //! Helpers paint into the `rect` they are given; a pane lays rows out at the
 //! matching pitch and hit-tests them through their current owner-bound geometry.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use openapp_geo::space::{Committed, Point, Rect};
 use openapp_geo::Size;
 use openapp_paint::{Paint, PathBuilder, Stroke};
@@ -134,21 +137,62 @@ pub fn elide_to_width(text: &str, size: f32, avail: f32) -> String {
     elide_to_width_weighted(text, size, None, avail)
 }
 
+/// Texts kept elided at once; past it the memo restarts rather than grow.
+const ELIDED_LIMIT: usize = 1_024;
+
+/// What [`elide_to_width`] answered, by size, weight and room, then by text. A
+/// text too long for its row is measured again for every character it loses,
+/// and a pane shows the same rows on every frame.
+#[derive(Default)]
+struct Elided {
+    /// The installed fonts the widths were measured with.
+    fonts: u64,
+    /// Texts kept, over every look.
+    texts: usize,
+    by_look: HashMap<(u32, Option<FontWeight>, u32), HashMap<String, String>>,
+}
+
+thread_local! {
+    static ELIDED: RefCell<Elided> = RefCell::default();
+}
+
 /// [`elide_to_width`] with an explicit `weight` (SemiBold titles measure a hair
 /// wider than the Regular body, so the header collision rule measures with the
 /// weight it draws).
+#[cfg_attr(debug_assertions, inline(never))]
 fn elide_to_width_weighted(
     text: &str,
     size: f32,
     weight: Option<FontWeight>,
     avail: f32,
 ) -> String {
-    let engine = openapp_text::TextLayoutEngine::new();
-    let mut style = openapp_text::TextStyle::plain(size, dp::TEXT_PRIMARY);
-    if let Some(weight) = weight {
-        style.weight = weight;
-    }
-    engine.elide_to_width(text, &style, avail, crate::inner::DEVTOOLS_TEXT_DIRECTION)
+    let key = (size.to_bits(), weight, avail.to_bits());
+    let fonts = openapp_text::font_install_generation();
+    ELIDED.with_borrow_mut(|kept| {
+        if kept.fonts != fonts || kept.texts >= ELIDED_LIMIT {
+            *kept = Elided {
+                fonts,
+                ..Elided::default()
+            };
+        }
+        let kept_at_key = kept.by_look.entry(key).or_default();
+        if let Some(shown) = kept_at_key.get(text) {
+            return shown.clone();
+        }
+        let mut style = openapp_text::TextStyle::plain(size, dp::TEXT_PRIMARY);
+        if let Some(weight) = weight {
+            style.weight = weight;
+        }
+        let shown = openapp_text::TextLayoutEngine::new().elide_to_width(
+            text,
+            &style,
+            avail,
+            crate::inner::DEVTOOLS_TEXT_DIRECTION,
+        );
+        kept_at_key.insert(text.to_owned(), shown.clone());
+        kept.texts += 1;
+        shown
+    })
 }
 
 /// The absolute x the header title's last glyph reaches once the

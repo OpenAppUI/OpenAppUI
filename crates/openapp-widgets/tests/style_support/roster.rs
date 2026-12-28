@@ -25,15 +25,10 @@
 #![allow(dead_code)]
 
 use openapp_widgets::Accessible as _;
-use openapp_widgets::Accessible as _;
-use openapp_widgets::Accessible as _;
-use openapp_widgets::Accessible as _;
-use openapp_widgets::Accessible as _;
-use openapp_widgets::Accessible as _;
 use openapp_widgets::WidgetContextMenu as _;
 use std::collections::BTreeSet;
 
-use openapp_model::{MapTreeModel, RangeModel, Selection, SelectionMode, VecModel};
+use openapp_model::{MapTreeModel, RangeModel, Selection, VecModel};
 use openapp_paint::{Color, Paint};
 use openapp_platform_services::{MenuDef, MenuItem};
 use openapp_signals::Signal;
@@ -54,7 +49,7 @@ use openapp_widgets::{
 
 /// A real selected family keeps FontPicker's initial filter nonempty on every
 /// host. Helvetica is available on macOS, but not on the Linux font image.
-pub(crate) fn installed_font_picker_family() -> String {
+pub fn installed_font_picker_family() -> String {
     let families = openapp_text::available_font_families();
     families
         .iter()
@@ -832,7 +827,7 @@ pub enum FocusScope {
 /// Independent stock focus-outline recipes for the translation component oracle.
 /// Selection is fixture data; no comparator dispatches on a widget's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CanonicalOutlineRecipe {
+pub enum CanonicalOutlineRecipe {
     StockPill,
     StockPrimaryButton,
 }
@@ -855,22 +850,22 @@ impl ContentFontRecipe {
 
 /// Declared scene-placement protocol, independent of fixture names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RasterPlacement {
+pub enum RasterPlacement {
     Widget,
     Window,
 }
 
 pub struct Case {
-    pub(crate) raster_placement: RasterPlacement,
+    pub raster_placement: RasterPlacement,
     pub content_font_recipe: Option<ContentFontRecipe>,
     /// A content face owned by its host; None follows the theme family.
     pub content_font_family: Option<&'static str>,
-    pub(crate) canonical_outline: Option<CanonicalOutlineRecipe>,
+    pub canonical_outline: Option<CanonicalOutlineRecipe>,
     /// Child fixture for independently varying an explicit scope’s own theme.
     /// The original build remains the fixed-scope isolation fixture.
-    pub(crate) scoped_content: Option<Build>,
-    pub(crate) nonempty_companion: Option<Build>,
-    pub(crate) fixture_contract: super::new_fixture_support::Contract,
+    pub scoped_content: Option<Build>,
+    pub nonempty_companion: Option<Build>,
+    pub fixture_contract: super::new_fixture_support::Contract,
     pub horizontal_keys: HorizontalKeys,
     pub rtl: Rtl,
     /// Non-directional image ops: placement reflects; local artwork stays identical.

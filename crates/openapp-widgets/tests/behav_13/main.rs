@@ -6,9 +6,7 @@
 #[allow(unused_imports)]
 pub use openapp_widgets_testkit as common;
 
-#[allow(dead_code)]
-#[path = "../style_support/canvas_editor_fixtures.rs"]
-mod canvas_editor_fixtures;
+use openapp_widgets_style_support::canvas_editor_fixtures;
 
 mod behav_a_dragged_list_row_survives_its_own_autoscroll;
 mod behav_a_table_mounts_every_row_in_view;

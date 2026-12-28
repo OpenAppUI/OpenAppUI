@@ -131,7 +131,7 @@ fn mount(timer: bool) -> (HeadlessHarness<WidgetApp>, Rc<Cell<bool>>, RepaintHan
             width: 200.0,
             height: 200.0,
         };
-        openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+        openapp_widget::test_support::MountSpec::new(__w606_mount_size)
             .unpainted()
             .install(__w606_mount_app)
     };

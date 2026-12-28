@@ -116,7 +116,7 @@ openapp-geo = { workspace = true, features = ["__test-support"] }  # feature-wor
 # w7-02b: host-independent coverage tile goldens (unit tests only).
 sha2 = { workspace = true }
 # w7-08a: budget witnesses consume the one audit/root implementation.
-xtask = { path = "../../xtask" }
+openapp-test-source = { workspace = true }
 openapp-test-worker = { workspace = true }
 openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 # `png` for the `golden_harness` integration test. The harness module

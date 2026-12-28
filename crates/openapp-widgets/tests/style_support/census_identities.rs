@@ -1,13 +1,13 @@
 //! Shared source-derived identities; suite fixture data cannot select a subset.
 #[path = "source_census.rs"]
-pub(crate) mod source_census;
+pub mod source_census;
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 fn graph() -> &'static source_census::CrateGraph {
     static GRAPH: OnceLock<source_census::CrateGraph> = OnceLock::new();
     GRAPH.get_or_init(|| {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs");
+        let root = crate::widgets_crate().join("src/lib.rs");
         let graph = source_census::CrateGraph::read(&root);
         assert!(
             graph.inventory.unresolved_producers.is_empty(),
@@ -18,15 +18,15 @@ fn graph() -> &'static source_census::CrateGraph {
     })
 }
 
-pub(crate) fn styleable() -> BTreeSet<String> {
+pub fn styleable() -> BTreeSet<String> {
     graph().inventory.styleable.clone()
 }
 
-pub(crate) fn public_widgets() -> BTreeSet<String> {
+pub fn public_widgets() -> BTreeSet<String> {
     graph().public_widget_identities()
 }
 
-pub(crate) fn constructors() -> BTreeSet<String> {
+pub fn constructors() -> BTreeSet<String> {
     graph()
         .exports
         .iter()
@@ -41,7 +41,7 @@ pub(crate) fn constructors() -> BTreeSet<String> {
         .collect()
 }
 
-pub(crate) fn reconcile_widgets(represented: impl IntoIterator<Item = &'static str>) {
+pub fn reconcile_widgets(represented: impl IntoIterator<Item = &'static str>) {
     let represented = represented
         .into_iter()
         .map(|name| {
@@ -60,7 +60,7 @@ pub(crate) fn reconcile_widgets(represented: impl IntoIterator<Item = &'static s
 }
 
 /// Reject stale keyed metadata as well as source identities missing a factory.
-pub(crate) fn reconcile_factory_match(source: &str, function: &str, expected: &BTreeSet<String>) {
+pub fn reconcile_factory_match(source: &str, function: &str, expected: &BTreeSet<String>) {
     let file = syn::parse_file(source).expect("parse census fixture owner");
     let item = file
         .items
@@ -91,7 +91,7 @@ pub(crate) fn reconcile_factory_match(source: &str, function: &str, expected: &B
 
 /// Partial suite-specific overrides may omit canonical variants, but may not
 /// name removed variants or repeat an identity. No stale fallback is silent.
-pub(crate) fn fixture_override_findings(
+pub fn fixture_override_findings(
     source: &str,
     function: &str,
     live: &BTreeSet<String>,
@@ -131,7 +131,7 @@ pub(crate) fn fixture_override_findings(
     }
     errors
 }
-pub(crate) fn assert_live_fixture_overrides(
+pub fn assert_live_fixture_overrides(
     source: &str,
     function: &str,
     live: impl IntoIterator<Item = &'static str>,

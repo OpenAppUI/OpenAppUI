@@ -1,6 +1,7 @@
-//! **Shared infrastructure of the style conformance families `conf_2` and
-//! `conf_3` (not a test module).** ONE source copy, `#[path]`-included by
-//! both families; it holds no tests.
+//! **Shared infrastructure of the style conformance families (not a test
+//! module).** The crate `openapp-widgets-style-support` compiles it once for
+//! every test target that uses it: it builds each public widget, which is slow
+//! to compile. It holds no tests.
 //!
 //! * [`roster`] — every public widget constructor as a sweep case, the
 //!   re-branded themes and the per-token theme moves the sweeps apply;
@@ -15,12 +16,21 @@ pub mod roster;
 pub mod scan;
 pub mod surface_primitives;
 
-pub(crate) mod census;
-pub(crate) mod census_identities;
-pub(crate) mod slot_fixtures;
-pub(crate) use census_identities::source_census;
-pub(crate) mod census_adapters;
+pub mod census;
+pub mod census_identities;
+pub mod slot_fixtures;
+pub use census_identities::source_census;
+pub mod census_adapters;
 
-pub(crate) mod new_fixture_support;
+pub mod new_fixture_support;
 
-pub(crate) mod canvas_editor_fixtures;
+pub mod canvas_editor_fixtures;
+pub mod styleable_fixtures;
+
+/// The folder of `openapp-widgets`, whose sources the readers here read.
+pub(crate) fn widgets_crate() -> &'static std::path::Path {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("this crate is at tests/style_support of openapp-widgets")
+}

@@ -182,20 +182,23 @@ fn collect_flame_bars(frame_window: usize, focused: Option<SpanId>) -> Vec<Flame
 }
 /// Runtime-owned scroll extents, committed before drawing; no paint writes.
 fn flame_content(pane: &FrameFlameGraphPane, bounds: Rect<openapp_geo::space::Committed>) -> Size {
-    // D-02 — the per-revision bars the geometry also lays out, not a ring
-    // query per layout pass.
-    let bars = flame_bars(&pane.flame_bars, pane.frame_window, pane.focused_span_get());
-    let roots = bars
-        .iter()
-        .filter(|b| b.parent.is_none() && b.name == "frame")
-        .count();
     let viewport = flame_viewport(bounds);
-    let width =
-        if pane.flame_mode_get() == FlameMode::Timeline && pane.selected_frame_get().is_none() {
-            viewport.size.width.max(roots as f32 * 48.0)
-        } else {
-            viewport.size.width
-        };
+    // Only the Timeline's overview is wider than its viewport, so only it asks
+    // for the bars: collecting them reads the whole ring.
+    let overview =
+        pane.flame_mode_get() == FlameMode::Timeline && pane.selected_frame_get().is_none();
+    let width = if overview {
+        // D-02 — the per-revision bars the geometry also lays out, not a ring
+        // query per layout pass.
+        let bars = flame_bars(&pane.flame_bars, pane.frame_window, pane.focused_span_get());
+        let roots = bars
+            .iter()
+            .filter(|b| b.parent.is_none() && b.name == "frame")
+            .count();
+        viewport.size.width.max(roots as f32 * 48.0)
+    } else {
+        viewport.size.width
+    };
     Size {
         width,
         height: viewport.size.height,

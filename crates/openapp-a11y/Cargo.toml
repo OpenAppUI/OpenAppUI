@@ -28,7 +28,7 @@ accesskit = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-test-source = { workspace = true }  # the source checks read the workspace through its one lexer
 # P4.4 PLAN §8.5 #19: proptest harness for the
 # `AccessibilityNode → accesskit::Node` translator. The proptest exercises
 # `ax_node_to_accesskit` against a generator over `AccessibilityNode`

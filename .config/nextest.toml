@@ -147,6 +147,14 @@ filter = """
 """
 threads-required = "num-cpus"
 
+[[profile.default.overrides]]
+# xtask's own tests run one at a time (the cargo-subprocess group) and take about
+# four minutes together. Tests start in name order, so in a full run that chain
+# began after everything else and ran alone at the end. Started first, it runs
+# beside the other tests.
+filter = "package(=xtask) and binary(=xtask)"
+priority = 100
+
 # The five trybuild drivers
 # are enrolled by the generated cargo-subprocess group above; their gate-only
 # default-filter policy is independent and stays declared near the top.
@@ -191,3 +199,26 @@ retries = 2
 [[profile.ci-macos.overrides]]
 filter = "test(hot_reload_theme_round_trip_under_200ms_real_filesystem)"
 retries = 2
+
+# Mutation runs (`NEXTEST_PROFILE=mutants`): a changed function is caught as soon as
+# one test fails, so the tests that take seconds run last. The same tests run, with
+# the same hang bound as CI. A slow test missing from the list costs time and nothing
+# else, so a renamed one needs no hurry.
+[profile.mutants]
+slow-timeout = { period = "120s", terminate-after = 15 }
+
+[[profile.mutants.overrides]]
+filter = '''
+    (package(=openapp-async) and test(/^seam_async_soak_bounded_rss::/))
+    or (package(=openapp-devtools) and test(/^behav_du08_workspace_random_walk_smoke::/))
+    or (package(=openapp-i18n) and test(/hot_reload/))
+    or (package(=openapp-model) and test(/^(po_selection_oracle|pivot|conf_w613[ab]_\w+)::/))
+    or (package(=openapp-net) and test(/^net_ureq_buffered_phase_timeouts::/))
+    or (package(=openapp-paint) and test(/prop_icon_rasterize_totality|axis_aligned_fill_matches_reference/))
+    or (package(=openapp-signals) and test(/indexed_churn_preserves_order_and_bounds_tombstones/))
+    or (package(=openapp-style) and test(/hot_reload|^conf_w709_one_color_math::/))
+    or (package(=openapp-text) and test(/line_breaks::tests::/))
+    or (package(=openapp-widget) and test(/^(seam_w599_cancel_on_drop_must_use|seam_w611_environment_readers|seam_w5100_builder_vocabulary|conf_w603a_one_node_state)\w*::/))
+    or (package(=openapp-widgets) and test(/^(behav_g1_edge_autoscroll|behav_structural_widget_intrinsic_size|behav_w5116_the_calendar_formats_through_i18n|behav_w604b1_selection_gestures|behav_w605b2iii_one_keyed_mount|behav_w704_cascade_roster|conf_disabled_producer|conf_style_composing_washes|conf_style_every_focusable_control_shows_a_focus_visual|conf_style_interaction_inks|conf_style_overflow_split|conf_style_state_overlay_pixel_sweep|conf_style_token_matrix_sweep|conf_u4_17_direction|conf_u4_4_edit_gate|conf_w308_rtl_sweep|conf_w401_reactive_mount_ssot|conf_w403_live_roots_iterator|conf_w405_glyph_stroke_twins|conf_w407_overlay_stack_unify|conf_w411_menu_surface_frames|conf_w411_menu_surface_router|conf_w412_absolute_rects_delegate|conf_w5120_translation_consumers|conf_w5151_line_kinds|conf_w5200_a_list_hosts_cursor_is_not_a_selection|conf_w568_interaction_is_translation_invariant|conf_w568_one_door|conf_w573_scroll_content_keeps_extents|conf_w601_frame_chain|conf_w606_cluster|conf_w606b8_detached_flow|conf_w606b8_fixture_doors|conf_w607a_one_tree_contract|conf_w701a_every_stored_builder_argument_has_a_reader|conf_w701c_every_event_arm_has_a_producer|conf_w702_text_phase|conf_z5_no_duplicate_helpers|e2e_theme_scope_reaches_paint|spec_red_p66_all_widgets_sizable_sweep)::/))
+'''
+priority = -50

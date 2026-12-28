@@ -27,15 +27,15 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn lexed(source: &str) -> xtask::walk::Lexed {
-    xtask::walk::lex(source).expect("source lexes")
+fn lexed(source: &str) -> openapp_test_source::walk::Lexed {
+    openapp_test_source::walk::lex(source).expect("source lexes")
 }
 
 /// `(line number, text)` of every doc comment, read through the one lexer.
 fn doc_lines(source: &str) -> Vec<(usize, String)> {
     lexed(source)
         .comments()
-        .filter(|c| c.kind != xtask::walk::CommentKind::Plain)
+        .filter(|c| c.kind != openapp_test_source::walk::CommentKind::Plain)
         .map(|c| (c.line, c.text.trim().to_owned()))
         .collect()
 }
@@ -48,7 +48,7 @@ fn module_doc(source: &str) -> String {
     let mut block = Vec::new();
     let mut end = 0;
     for comment in lexed.comments() {
-        if comment.kind != xtask::walk::CommentKind::InnerDoc
+        if comment.kind != openapp_test_source::walk::CommentKind::InnerDoc
             || !lexed.code()[end..comment.range.start].trim().is_empty()
         {
             break;

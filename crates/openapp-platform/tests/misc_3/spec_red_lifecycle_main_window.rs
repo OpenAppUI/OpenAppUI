@@ -63,8 +63,8 @@ fn app_rs_source() -> String {
 /// immune: writing the required call in a COMMENT cannot green these tests
 /// — only real code can.
 fn strip_comment_lines(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

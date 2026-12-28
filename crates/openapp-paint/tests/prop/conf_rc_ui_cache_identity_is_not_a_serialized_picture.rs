@@ -24,9 +24,10 @@
 #![forbid(unsafe_code)]
 
 /// Collapse whitespace and blank every comment (through the house lexer,
-/// `xtask::walk::lex`) so a doc-comment cannot false-green a signature assertion.
+/// `openapp_test_source::walk::lex`) so a doc-comment cannot false-green a signature assertion.
 fn normalized(source: &str) -> String {
-    let lexed = xtask::walk::lex(source).unwrap_or_else(|e| panic!("lex the crate source: {e}"));
+    let lexed = openapp_test_source::walk::lex(source)
+        .unwrap_or_else(|e| panic!("lex the crate source: {e}"));
     lexed
         .without_comments()
         .split_whitespace()

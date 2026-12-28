@@ -310,8 +310,8 @@ fn read_crate_src(rel: &str) -> String {
 /// Strip `//` line comments so the source-presence assertions match real code,
 /// not prose/doc-comments (the AP#15 comment-stripping discipline).
 fn strip_line_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

@@ -24,9 +24,7 @@ mod behav_w609_binding_roster;
 mod behav_w609_declared_handlers;
 mod behav_w714_splitter_drag;
 mod behav_w716_context_menu_policy;
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
+use openapp_widgets_style_support as style_support;
 
 mod ergonomic_editing;
 

@@ -4,7 +4,7 @@ fn code(path: &str) -> String {
     let source =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(path))
             .unwrap();
-    xtask::walk::lex(&source)
+    openapp_test_source::walk::lex(&source)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()

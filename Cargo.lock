@@ -3278,9 +3278,9 @@ name = "openapp-a11y"
 version = "0.2.5"
 dependencies = [
  "accesskit",
+ "openapp-test-source",
  "proptest",
  "uuid",
- "xtask",
 ]
 
 [[package]]
@@ -3308,6 +3308,7 @@ dependencies = [
  "openapp-env",
  "openapp-notify",
  "openapp-notify-debouncer-full",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-trace",
  "serde_json",
@@ -3316,7 +3317,6 @@ dependencies = [
  "sysinfo",
  "tokio",
  "tungstenite",
- "xtask",
 ]
 
 [[package]]
@@ -3362,6 +3362,7 @@ dependencies = [
  "openapp-signals",
  "openapp-skia-safe",
  "openapp-style",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-text",
  "openapp-trace",
@@ -3372,7 +3373,6 @@ dependencies = [
  "proptest",
  "serde_json",
  "syn 2.0.117",
- "xtask",
 ]
 
 [[package]]
@@ -3387,8 +3387,8 @@ name = "openapp-geo"
 version = "0.2.5"
 dependencies = [
  "openapp-geo",
+ "openapp-test-source",
  "proptest",
- "xtask",
 ]
 
 [[package]]
@@ -3399,10 +3399,10 @@ dependencies = [
  "openapp-grid",
  "openapp-model",
  "openapp-signals",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-trace",
  "syn 2.0.117",
- "xtask",
 ]
 
 [[package]]
@@ -3436,6 +3436,7 @@ dependencies = [
  "openapp-platform-services",
  "openapp-signals",
  "openapp-style",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-text",
  "openapp-trace",
@@ -3448,7 +3449,6 @@ dependencies = [
  "trybuild",
  "unic-langid",
  "writeable",
- "xtask",
 ]
 
 [[package]]
@@ -3478,21 +3478,12 @@ dependencies = [
 name = "openapp-layout"
 version = "0.2.5"
 dependencies = [
- "openapp-async",
  "openapp-geo",
  "openapp-layout",
- "openapp-model",
- "openapp-paint",
- "openapp-platform",
- "openapp-platform-services",
- "openapp-signals",
- "openapp-style",
  "openapp-taffy",
+ "openapp-test-source",
  "openapp-test-worker",
- "openapp-trace",
- "openapp-widget",
  "proptest",
- "xtask",
 ]
 
 [[package]]
@@ -3511,11 +3502,11 @@ dependencies = [
  "openapp-model",
  "openapp-model-derive",
  "openapp-signals",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-trace",
  "proptest",
  "trybuild",
- "xtask",
 ]
 
 [[package]]
@@ -3585,6 +3576,7 @@ dependencies = [
  "openapp-geo",
  "openapp-paint",
  "openapp-skia-safe",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-trace",
  "openapp-winit",
@@ -3601,7 +3593,6 @@ dependencies = [
  "url",
  "usvg",
  "wgpu",
- "xtask",
 ]
 
 [[package]]
@@ -3631,10 +3622,12 @@ dependencies = [
  "openapp-signals",
  "openapp-skia-safe",
  "openapp-style",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-trace",
  "openapp-winit",
  "png",
+ "proc-macro2",
  "proptest",
  "rfd",
  "smol",
@@ -3651,7 +3644,6 @@ dependencies = [
  "wl-clipboard-rs",
  "x11-dl",
  "x11rb",
- "xtask",
  "zbus",
  "zbus_macros",
 ]
@@ -3679,6 +3671,7 @@ dependencies = [
  "openapp-signals",
  "openapp-skia-safe",
  "openapp-style",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-trace",
  "proptest",
@@ -3691,7 +3684,6 @@ dependencies = [
  "toml 1.0.3+spec-1.1.0",
  "url",
  "windows 0.62.2",
- "xtask",
  "zbus",
 ]
 
@@ -3704,6 +3696,7 @@ dependencies = [
  "openapp-geo",
  "openapp-grid",
  "openapp-i18n",
+ "openapp-layout",
  "openapp-model",
  "openapp-net",
  "openapp-paint",
@@ -3716,8 +3709,6 @@ dependencies = [
  "openapp-text",
  "openapp-trace",
  "openapp-widget",
- "openapp-widgets",
- "openapp-widgets-testkit",
  "proptest",
 ]
 
@@ -3728,13 +3719,13 @@ dependencies = [
  "log",
  "openapp-geo",
  "openapp-signals",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-trace",
  "proptest",
  "rustc-hash 2.1.2",
  "slotmap",
  "sysinfo",
- "xtask",
 ]
 
 [[package]]
@@ -3776,25 +3767,21 @@ dependencies = [
  "fs2",
  "log",
  "openapp-async",
+ "openapp-civil",
  "openapp-geo",
- "openapp-grid",
  "openapp-net",
  "openapp-paint",
  "openapp-platform",
- "openapp-platform-services",
- "openapp-scene",
  "openapp-signals",
  "openapp-style",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-trace",
- "openapp-widget",
- "openapp-widgets-testkit",
  "proc-macro2",
  "proptest",
  "serial_test",
  "syn 2.0.117",
  "tempfile",
- "xtask",
 ]
 
 [[package]]
@@ -3805,6 +3792,14 @@ dependencies = [
  "serde",
  "slotmap",
  "smallvec",
+]
+
+[[package]]
+name = "openapp-test-source"
+version = "0.2.5"
+dependencies = [
+ "syn 2.0.117",
+ "toml 1.0.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -3834,6 +3829,7 @@ dependencies = [
  "openapp-signals",
  "openapp-skia-safe",
  "openapp-style",
+ "openapp-test-source",
  "openapp-test-worker",
  "openapp-text",
  "openapp-trace",
@@ -3846,7 +3842,6 @@ dependencies = [
  "unicode-segmentation",
  "web-time",
  "windows 0.62.2",
- "xtask",
 ]
 
 [[package]]
@@ -3879,14 +3874,12 @@ dependencies = [
  "openapp-env",
  "openapp-geo",
  "openapp-grid",
- "openapp-i18n",
  "openapp-layout",
  "openapp-model",
  "openapp-net",
  "openapp-paint",
  "openapp-platform",
  "openapp-platform-services",
- "openapp-scene",
  "openapp-signals",
  "openapp-skia-safe",
  "openapp-style",
@@ -3895,15 +3888,18 @@ dependencies = [
  "openapp-text",
  "openapp-trace",
  "openapp-widget",
- "openapp-widgets-testkit",
  "proc-macro2",
  "proptest",
  "rustc-hash 2.1.2",
+ "serde_json",
+ "serial_test",
+ "sha2",
  "slotmap",
  "stacker",
  "subsecond",
  "syn 2.0.117",
  "sysinfo",
+ "tempfile",
  "toml 1.0.3+spec-1.1.0",
  "trybuild",
  "windows 0.62.2",
@@ -3944,6 +3940,7 @@ dependencies = [
  "openapp-trace",
  "openapp-widget",
  "openapp-widgets",
+ "openapp-widgets-style-support",
  "openapp-widgets-testkit",
  "openapp-winit",
  "png",
@@ -3959,6 +3956,34 @@ dependencies = [
  "url",
  "xtask",
  "zbus",
+]
+
+[[package]]
+name = "openapp-widgets-style-support"
+version = "0.2.5"
+dependencies = [
+ "openapp-a11y",
+ "openapp-async",
+ "openapp-civil",
+ "openapp-geo",
+ "openapp-grid",
+ "openapp-icons",
+ "openapp-model",
+ "openapp-net",
+ "openapp-paint",
+ "openapp-platform",
+ "openapp-platform-services",
+ "openapp-scene",
+ "openapp-signals",
+ "openapp-style",
+ "openapp-text",
+ "openapp-widget",
+ "openapp-widgets",
+ "openapp-widgets-testkit",
+ "proc-macro2",
+ "syn 2.0.117",
+ "tempfile",
+ "xtask",
 ]
 
 [[package]]
@@ -7034,6 +7059,7 @@ dependencies = [
  "openapp-geo",
  "openapp-platform",
  "openapp-platform-services",
+ "openapp-test-source",
  "openapp-trace",
  "openapp-widget",
  "openapp-winit",

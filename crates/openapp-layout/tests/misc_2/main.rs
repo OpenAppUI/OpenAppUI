@@ -8,6 +8,5 @@ mod probe_p413_cov_text_measure_height_monotone_width_sweep;
 mod probe_p413_cov_text_measure_huge_definite_width_no_wrap;
 mod probe_p413_text_measure_clamp;
 mod prop_layout_totality;
-mod seam_d7_l4_theme_font_size_layout_reflow;
 #[path = "spec_red_arch-s14-error-handling.rs"]
 mod spec_red_arch_s14_error_handling;

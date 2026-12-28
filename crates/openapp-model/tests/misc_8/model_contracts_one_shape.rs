@@ -30,10 +30,10 @@ fn crate_file(path: &str) -> String {
 }
 
 /// Source text with comments blanked through the one source lexer
-/// (`xtask::walk`), so a sentence in a comment never satisfies (or trips) a
+/// (`openapp_test_source::walk`), so a sentence in a comment never satisfies (or trips) a
 /// code assertion.
 fn code_of(path: &str) -> String {
-    xtask::walk::lex(&crate_file(path))
+    openapp_test_source::walk::lex(&crate_file(path))
         .unwrap_or_else(|e| panic!("lex {path}: {e}"))
         .without_comments()
         .to_owned()

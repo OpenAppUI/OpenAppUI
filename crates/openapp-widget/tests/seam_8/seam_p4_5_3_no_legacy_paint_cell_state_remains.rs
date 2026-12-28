@@ -2976,15 +2976,16 @@ fn test_only_widget_module(module: &str) -> bool {
         path::{Path, PathBuf},
         sync::OnceLock,
     };
-    static TEST_ONLY: OnceLock<BTreeSet<PathBuf>> = OnceLock::new();
-    let root = xtask::walk::workspace_root(Path::new(env!("CARGO_MANIFEST_DIR")))
-        .expect("widget-state audit workspace");
-    let excluded = TEST_ONLY.get_or_init(|| {
+    static TEST_ONLY: OnceLock<(PathBuf, BTreeSet<PathBuf>)> = OnceLock::new();
+    let (root, excluded) = TEST_ONLY.get_or_init(|| {
+        let root = xtask::walk::workspace_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("widget-state audit workspace");
         let workspace = xtask::roster::load(&root).expect("widget-state audit Cargo targets");
-        xtask::feature_test_inventory::test_only_workspace_sources(&workspace)
+        let excluded = xtask::feature_test_inventory::test_only_workspace_sources(&workspace)
             .expect("actual compiler-declared module scope")
             .into_iter()
-            .collect()
+            .collect();
+        (root, excluded)
     });
     excluded.contains(
         &root
@@ -3166,10 +3167,32 @@ fn strip_visibility(s: &str) -> &str {
 /// per-line parser so alias-spelled field types are resolved before
 /// Cell-detection.
 fn collect_cell_fields() -> Vec<(&'static str, String)> {
+    collect_cell_fields_of(|_| true)
+}
+
+/// [`collect_cell_fields`] of the modules `wanted` names: a check about one
+/// module does not parse the rest.
+fn collect_cell_fields_of(wanted: impl Fn(&str) -> bool) -> Vec<(&'static str, String)> {
     let aliases = collect_type_aliases();
+    // A field's type can only be a cell in a file that names one, or that names
+    // an alias of one.
+    let cell_names: Vec<&str> = ["Cell", "RefCell"]
+        .into_iter()
+        .chain(
+            aliases
+                .iter()
+                .filter(|(_, def)| type_is_cell(def, &aliases))
+                .map(|(name, _)| name.as_str()),
+        )
+        .collect();
     let mut out = Vec::new();
     for (module, src) in MODULES {
-        if test_only_widget_module(module) {
+        if !wanted(module)
+            || test_only_widget_module(module)
+            || !cell_names
+                .iter()
+                .any(|name| xtask::walk::has_word(src, name))
+        {
             continue;
         }
         for name in collect_mutable_field_names(src, &aliases) {
@@ -3247,7 +3270,7 @@ fn no_unclassified_paint_cell_state_remains() {
 /// fails here.
 #[test]
 fn findbar_gap_fields_are_no_longer_cell_or_refcell() {
-    let fields = collect_cell_fields();
+    let fields = collect_cell_fields_of(|module| module == "find_bar.rs");
     let mut regressed: Vec<&str> = Vec::new();
     for (module, name) in &fields {
         if *module == "find_bar.rs" && FINDBAR_MIGRATED_GAP_FIELDS.contains(&name.as_str()) {
@@ -3336,7 +3359,6 @@ fn find_highlight_is_a_subscribed_editing_layer() {
 /// claim is genuinely exhaustive, not blind to the qualified spelling.
 #[test]
 fn qualified_path_cell_fields_are_seen_and_classified() {
-    let fields = collect_cell_fields();
     // (module, field) pairs that are written `std::cell::…` in source —
     // invisible to the pre-hardening bare-form parser.
     // P4.15.14-a2 — exemplars restricted to qualified-spelled fields that
@@ -3345,6 +3367,7 @@ fn qualified_path_cell_fields_are_seen_and_classified() {
     // the hardened parser SEES `std::cell::…` spellings — is proven by any
     // genuine exemplar set).
     let qualified: &[(&str, &str)] = &[("measure_memo.rs", "table")];
+    let fields = collect_cell_fields_of(|module| qualified.iter().any(|(m, _)| *m == module));
     for (module, name) in qualified {
         let seen = fields
             .iter()
@@ -3388,7 +3411,6 @@ fn qualified_path_cell_fields_are_seen_and_classified() {
 ///     parse and a future alias-hidden paint-Cell could slip the sweep.
 #[test]
 fn alias_spelled_cell_fields_are_seen_and_classified() {
-    let fields = collect_cell_fields();
     let alias_fields: &[(&str, &str)] = &[
         // (The original fixtures — `form_dialog.rs::on_apply_cell` /
         // `on_cancel_cell` / `text_field.rs::on_submit` — were DELETED by the
@@ -3398,6 +3420,7 @@ fn alias_spelled_cell_fields_are_seen_and_classified() {
         ("rich_doc_area.rs", "paged_geom_cache"),
         ("rich_doc_area.rs", "preedit_cache"),
     ];
+    let fields = collect_cell_fields_of(|module| alias_fields.iter().any(|(m, _)| *m == module));
 
     for (module, name) in alias_fields {
         let seen = fields

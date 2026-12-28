@@ -6643,9 +6643,10 @@ mod tests {
         ] {
             let skia_path = path.skia.as_ref().expect("skia path");
             let scale = 2.0;
+            let median = |sorted: &[u128]| sorted[sorted.len() / 2] as f64;
             let mut samples = Vec::new();
             let mut bytes = 0;
-            for _ in 0..9 {
+            for _ in 0..crate::test_samples(9) {
                 let start = std::time::Instant::now();
                 let plan = plan_shadow_entry(skia_path, &shadow, scale, (0.0, 0.0), true);
                 let full =
@@ -6662,7 +6663,7 @@ mod tests {
             samples.sort_unstable();
             let mut generated = Vec::new();
             let mut generated_bytes = 0;
-            for _ in 0..41 {
+            for _ in 0..crate::test_samples(41) {
                 let start = std::time::Instant::now();
                 let plan = plan_shadow_entry(skia_path, &shadow, scale, (0.0, 0.0), true);
                 assert!(plan.generated);
@@ -6682,10 +6683,10 @@ mod tests {
             generated.sort_unstable();
             eprintln!(
                 "SHADOW-BUILD {label}: filter median_us={:.1} bytes={bytes} | generated median_us={:.1} min_us={:.1} bytes={generated_bytes} | speedup={:.0}x",
-                samples[4] as f64 / 1e3,
-                generated[20] as f64 / 1e3,
+                median(&samples) / 1e3,
+                median(&generated) / 1e3,
                 generated[0] as f64 / 1e3,
-                samples[4] as f64 / generated[20] as f64
+                median(&samples) / median(&generated)
             );
         }
     }

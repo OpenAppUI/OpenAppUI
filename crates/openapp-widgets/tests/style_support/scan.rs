@@ -7,12 +7,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub(crate) fn widgets_src() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
+pub fn widgets_src() -> PathBuf {
+    crate::widgets_crate().join("src")
 }
 
 /// Every `.rs` under `src/`, as a path relative to `src/` with `/` separators.
-pub(crate) fn all_source_files() -> Vec<String> {
+pub fn all_source_files() -> Vec<String> {
     fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
         let mut entries: Vec<_> = fs::read_dir(dir)
             .unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display()))
@@ -56,7 +56,7 @@ pub(crate) fn all_source_files() -> Vec<String> {
 
 /// PRODUCTION code with line numbers: comments blanked by the one lexer, the
 /// `#[cfg(test)] mod …` tail dropped. Returns `(line_number, code)`.
-pub(crate) fn production_lines(text: &str) -> Vec<(usize, String)> {
+pub fn production_lines(text: &str) -> Vec<(usize, String)> {
     // Comments are blanked by the one lexer (`xtask::walk`).
     let lexed = xtask::walk::lex(text).expect("source-presence input must lex");
     let lines: Vec<&str> = lexed.without_comments().lines().collect();
@@ -90,14 +90,14 @@ pub(crate) fn production_lines(text: &str) -> Vec<(usize, String)> {
 // and a `.disabled(..)` builder's input — share ONE reader.
 
 /// One top-level `impl` block: `(type name, trait name or empty, body)`.
-pub(crate) struct ImplBlock {
-    pub(crate) ty: String,
-    pub(crate) trait_name: String,
-    pub(crate) body: String,
+pub struct ImplBlock {
+    pub ty: String,
+    pub trait_name: String,
+    pub body: String,
 }
 
 /// Every top-level `impl` block of `src` (production lines only).
-pub(crate) fn impl_blocks(src: &str) -> Vec<ImplBlock> {
+pub fn impl_blocks(src: &str) -> Vec<ImplBlock> {
     let code: Vec<String> = production_lines(src).into_iter().map(|(_, c)| c).collect();
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -146,7 +146,7 @@ pub(crate) fn impl_blocks(src: &str) -> Vec<ImplBlock> {
 }
 
 /// `<...>` right after `impl` (or after a trait name), skipped by BALANCE.
-pub(crate) fn strip_generics(s: &str) -> String {
+pub fn strip_generics(s: &str) -> String {
     let s = s.trim_start();
     if !s.starts_with('<') {
         return s.to_string();
@@ -168,7 +168,7 @@ pub(crate) fn strip_generics(s: &str) -> String {
 }
 
 /// The bare type name of `Trait<..>` / `Type<..> {` / `&Type`.
-pub(crate) fn type_name(s: &str) -> String {
+pub fn type_name(s: &str) -> String {
     s.trim()
         .trim_start_matches('&')
         .split('<')
@@ -183,7 +183,7 @@ pub(crate) fn type_name(s: &str) -> String {
 /// The body of ONE method of an impl block: from its signature up to the next
 /// method, so a later `self.<field>` in a sibling method cannot be mistaken
 /// for this one's answer.
-pub(crate) fn method_body<'a>(block_body: &'a str, signature: &str) -> Option<&'a str> {
+pub fn method_body<'a>(block_body: &'a str, signature: &str) -> Option<&'a str> {
     let (_, rest) = block_body.split_once(signature)?;
     Some(match rest.find("\n    fn ") {
         Some(end) => &rest[..end],
@@ -192,7 +192,7 @@ pub(crate) fn method_body<'a>(block_body: &'a str, signature: &str) -> Option<&'
 }
 
 /// The `self.<field>` a one-line accessor body names.
-pub(crate) fn storage_field(body: &str, signature: &str) -> Option<String> {
+pub fn storage_field(body: &str, signature: &str) -> Option<String> {
     let method = method_body(body, signature)?;
     let (_, after) = method.split_once("self.")?;
     let field: String = after

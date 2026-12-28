@@ -177,15 +177,30 @@ impl<'a> Visit<'a> for AppImpls<'_> {
     }
 }
 
+/// Parses the `impl … App for …` blocks of `source` and nothing around them:
+/// the files that have one add up to 2 MB.
 fn app_impls(source: &str, methods: &BTreeSet<String>) -> Vec<(String, bool, bool)> {
-    let Ok(file) = syn::parse_file(source) else {
-        return Vec::new();
-    };
+    let lexed = openapp_test_source::walk::lex(source).expect("a source of this workspace lexes");
+    // As long as `source`, with comments and literals blanked.
+    let code = lexed.code();
     let mut v = AppImpls {
         methods,
         found: Vec::new(),
     };
-    v.visit_file(&file);
+    for (at, _) in code.match_indices("App for ") {
+        let head = code[..at].rfind([';', '{', '}']).map_or(0, |i| i + 1);
+        let Some(start) = code[head..at].find("impl").map(|i| head + i) else {
+            continue;
+        };
+        let mut depth = 0;
+        let end = code[at..].find(|c| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            c == '}' && depth == 0
+        });
+        let end = at + end.expect("the impl block closes") + 1;
+        let block = syn::parse_str(&source[start..end]).expect("an impl block parses");
+        v.visit_item_impl(&block);
+    }
     v.found
 }
 
@@ -271,7 +286,7 @@ fn calls(source: &str, name: &str, prod_only: bool) -> Vec<usize> {
     } else {
         source
     };
-    xtask::walk::lex(body)
+    openapp_test_source::walk::lex(body)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()

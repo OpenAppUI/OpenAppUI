@@ -86,8 +86,8 @@ fn read_src(rel: &str) -> String {
 /// false-green the guard — only a real code-level definition / re-export
 /// / structure should count.
 fn strip_line_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()
@@ -135,13 +135,14 @@ fn arch_s15_c33_chrome_json_file_handle_has_drop_impl() {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// SPEC: DevToolsSubscriber ring held as a `Vec<TraceRecord>` in DevTools'
+// SPEC: DevToolsSubscriber ring held as a `Vec` of trace records in DevTools'
 //       scope — ARCH §15.5 L5806
 //
 // Finding C6 (status: partial, kind: data-flow).
 // ARCH §15.5 L5806: the DevTools widgets read trace records from the
-// DevToolsSubscriber's ring buffer, a `Vec<TraceRecord>` in DevTools' scope
-// (the A5-14 head-index ring, not a `VecDeque` inside a Box::leak'd Mutex).
+// DevToolsSubscriber's ring buffer, a `Vec<Arc<TraceRecord>>` in DevTools'
+// scope (the A5-14 head-index ring, not a `VecDeque` inside a Box::leak'd
+// Mutex). Was `Vec<TraceRecord>`: every pane snapshot copied every record.
 // Referencing the private field in compiling code is impossible, so this is
 // a source-presence guard on the documented representation.
 // ─────────────────────────────────────────────────────────────────────
@@ -150,10 +151,10 @@ fn arch_s15_c6_subscriber_ring_is_a_vec_of_tracerecord() {
     let code = strip_line_comments(&read_src("src/inner/subscriber.rs"));
     let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     assert!(
-        compact.contains("ring:Vec<TraceRecord>"),
-        "ARCH §15.5 L5806: the DevToolsSubscriber ring buffer is a `Vec<TraceRecord>` in \
+        compact.contains("ring:Vec<Arc<TraceRecord>>"),
+        "ARCH §15.5 L5806: the DevToolsSubscriber ring buffer is a `Vec<Arc<TraceRecord>>` in \
          DevTools' scope, but crates/openapp-devtools/src/inner/subscriber.rs declares no \
-         `ring: Vec<TraceRecord>` field."
+         `ring: Vec<Arc<TraceRecord>>` field."
     );
 }
 

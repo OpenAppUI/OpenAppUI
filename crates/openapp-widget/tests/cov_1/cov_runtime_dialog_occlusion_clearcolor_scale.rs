@@ -465,7 +465,7 @@ fn scale_factor_pulls_through_installed_provider() {
         );
 
         runtime.bind_window_sink(std::rc::Rc::new(
-            openapp_widgets_testkit::RecordingWindowSink::with_scale_provider(Rc::new(|| 2.0)),
+            openapp_widget::test_support::RecordingWindowSink::with_scale_provider(Rc::new(|| 2.0)),
         ));
         assert_eq!(
             runtime.scale_factor(),
@@ -476,7 +476,7 @@ fn scale_factor_pulls_through_installed_provider() {
         // The pull is ON DEMAND, not cached: swap the provider and the next pull
         // reflects the new value immediately.
         runtime.bind_window_sink(std::rc::Rc::new(
-            openapp_widgets_testkit::RecordingWindowSink::with_scale_provider(Rc::new(|| 3.5)),
+            openapp_widget::test_support::RecordingWindowSink::with_scale_provider(Rc::new(|| 3.5)),
         ));
         assert_eq!(
             runtime.scale_factor(),

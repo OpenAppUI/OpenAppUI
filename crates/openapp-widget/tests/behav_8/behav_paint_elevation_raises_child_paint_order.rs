@@ -150,7 +150,7 @@ fn mount(elevs: [i32; 3]) -> (HeadlessHarness<WidgetApp>, Rc<RefCell<Vec<WidgetI
     let mut harness = {
         let __w606_mount_app = app;
         let __w606_mount_size = DEFAULT_SIZE;
-        openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+        openapp_widget::test_support::MountSpec::new(__w606_mount_size)
             .unpainted()
             .install(__w606_mount_app)
     };

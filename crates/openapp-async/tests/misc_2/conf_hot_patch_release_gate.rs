@@ -24,8 +24,8 @@ fn workspace_root() -> PathBuf {
 /// `rel`'s code with comments blanked and whitespace collapsed to one space.
 fn code(rel: &str) -> String {
     let path = workspace_root().join(rel);
-    let lexed =
-        xtask::walk::read_source(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let lexed = openapp_test_source::walk::read_source(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     lexed
         .without_comments()
         .split_whitespace()

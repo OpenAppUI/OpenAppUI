@@ -160,12 +160,12 @@ fn read_src(name: &str) -> String {
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 
-/// Drop comment delimiters (the one lexer, `xtask::walk`, keeps each
+/// Drop comment delimiters (the one lexer, `openapp_test_source::walk`, keeps each
 /// comment's prose) and collapse every whitespace run, so a source-presence
 /// probe matches a claim regardless of where the author's line wrapping happens
 /// to fall.
 fn flattened(name: &str) -> String {
-    xtask::walk::lex(&read_src(name))
+    openapp_test_source::walk::lex(&read_src(name))
         .expect("source-presence input must lex")
         .without_delimiters()
         .split_whitespace()

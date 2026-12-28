@@ -67,7 +67,7 @@ const EPS: f32 = 0.25;
 /// band, producing line counts 1,2,3,4,5 and heights 10,20,30,40,50.
 fn reflowing_oracle() -> TextMeasure {
     const LINE_H: f32 = 10.0;
-    Box::new(move |input: openapp_widget::MeasureInput| {
+    Box::new(move |input: openapp_geo::MeasureInput| {
         let w = input.width;
         let size = {
             {
@@ -88,7 +88,7 @@ fn reflowing_oracle() -> TextMeasure {
                 }
             }
         };
-        openapp_widget::Measured::new(size)
+        openapp_geo::Measured::new(size)
     })
 }
 

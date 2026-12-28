@@ -103,7 +103,7 @@ fn the_blob_keeps_one_entry_per_cldr_locale() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask/src/i18n_datagen.rs");
     let source =
         std::fs::read_to_string(&root).unwrap_or_else(|e| panic!("read {}: {e}", root.display()));
-    let lexed = xtask::walk::lex(&source).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&source).expect("source-presence input must lex");
     let code: String = lexed
         .without_comments()
         .lines()

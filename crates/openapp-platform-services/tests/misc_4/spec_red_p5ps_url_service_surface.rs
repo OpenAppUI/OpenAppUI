@@ -103,8 +103,8 @@ fn read_crate_src(rel: &str) -> String {
 /// needs to remove comment text so the only remaining occurrence of an asserted
 /// signature is a real `trait`/`impl` item.
 fn strip_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

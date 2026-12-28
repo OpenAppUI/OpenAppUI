@@ -129,8 +129,8 @@ fn read_under_root(relative: &str) -> String {
 /// doc-comments), so a simple comment stripper is sound for this purpose and keeps
 /// the guard auditable. Returns the comment-free text.
 fn strip_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

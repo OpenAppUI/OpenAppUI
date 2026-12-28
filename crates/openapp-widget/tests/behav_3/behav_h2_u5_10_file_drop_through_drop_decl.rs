@@ -69,7 +69,7 @@ type Harness = openapp_platform::headless::HeadlessHarness<WidgetApp>;
 fn mounted() -> (Harness, Rc<Log>) {
     let log = Rc::new(Log::default());
     let probe = Probe(log.clone());
-    let mut h = openapp_widgets_testkit::MountSpec::new(Size {
+    let mut h = openapp_widget::test_support::MountSpec::new(Size {
         width: 200.0,
         height: 120.0,
     })

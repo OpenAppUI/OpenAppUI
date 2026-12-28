@@ -20,6 +20,7 @@ name = "xtask"
 path = "src/lib.rs"
 
 [dependencies]
+openapp-test-source = { workspace = true }
 # winit + softbuffer in xtask: ALLOWED here per the test-runner exemption
 # (see the impl doc — xtask is the test driver, not framework code; the
 # "__test-support exemption" of README §"Public API discipline" / Q18 is

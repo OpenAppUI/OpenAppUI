@@ -11,7 +11,7 @@ use syn::{
     visit::{self, Visit},
 };
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 pub struct Row {
     pub kind: String,
     pub file: String,
@@ -127,6 +127,12 @@ pub fn test_lane(file: &str) -> bool {
         || file.contains("__test-support/")
         || file.starts_with("crates/openapp-widgets-testkit/src/")
 }
+/// Where the helpers every test shares are written: the testkit, and the input
+/// door it re-exports.
+fn shared_test_helpers(file: &str) -> bool {
+    file.starts_with("crates/openapp-widgets-testkit/src/")
+        || file == "crates/openapp-widget/src/test_support/runtime_input.rs"
+}
 fn home(file: &str, prefix: &str) -> bool {
     file.starts_with(prefix)
 }
@@ -137,7 +143,7 @@ pub fn allowed_input(file: &str) -> bool {
 }
 pub fn allowed_mount(file: &str) -> bool {
     home(file, "crates/openapp-platform/")
-        || file == "crates/openapp-widgets-testkit/src/mount.rs"
+        || file == "crates/openapp-widget/src/test_support/mount.rs"
         // The public UI-test facade is the app author's mount door.
         || file == "crates/openapp/src/testing.rs"
 }
@@ -751,7 +757,7 @@ impl Scan<'_> {
         }
         if !attrs.iter().any(|a| a.path().is_ident("test"))
             && test_lane(self.file)
-            && !self.file.starts_with("crates/openapp-widgets-testkit/src/")
+            && !shared_test_helpers(self.file)
             && !self.file.starts_with("crates/openapp-platform/src/")
         {
             let kind = if matches!(
@@ -815,7 +821,7 @@ impl Scan<'_> {
         if test_lane(self.file)
             && !self.in_test
             && !self.file.starts_with("crates/openapp-platform/src/")
-            && !self.file.starts_with("crates/openapp-widgets-testkit/src/")
+            && !shared_test_helpers(self.file)
             && lookup_walk(sig, block)
         {
             self.row(
@@ -827,7 +833,7 @@ impl Scan<'_> {
         if test_lane(self.file)
             && !self.in_test
             && !self.file.starts_with("crates/openapp-platform/src/")
-            && !self.file.starts_with("crates/openapp-widgets-testkit/src/")
+            && !shared_test_helpers(self.file)
             && direct_input_wrapper(block)
         {
             let at = sig.ident.span().start();
@@ -1564,7 +1570,7 @@ pub fn inspect(file: &str, text: &str) -> Vec<Row> {
 fn delegating_input_helpers(file: &str, parsed: &syn::File, rows: &mut Vec<Row>) {
     if !test_lane(file)
         || file.starts_with("crates/openapp-platform/src/")
-        || file.starts_with("crates/openapp-widgets-testkit/src/")
+        || shared_test_helpers(file)
     {
         return;
     }
@@ -1657,18 +1663,35 @@ pub fn census() -> &'static [Row] {
             .output()
             .unwrap();
         assert!(output.status.success(), "git ls-files failed");
-        let mut rows = Vec::new();
-        let mut files = 0;
+        let mut files = Vec::new();
         for path in output.stdout.split(|b| *b == 0).filter(|b| !b.is_empty()) {
             let path = std::str::from_utf8(path).unwrap();
             if !path.ends_with(".rs") {
                 continue;
             }
-            files += 1;
             let text = std::fs::read_to_string(root.join(path)).unwrap();
-            rows.extend(inspect(path, &text));
+            files.push((path.to_owned(), text));
         }
-        assert!(files > 1000, "census lost its repository scope: {files}");
+        assert!(
+            files.len() > 1000,
+            "census lost its repository scope: {}",
+            files.len()
+        );
+        // Every test is its own process: they share one scan of the repository.
+        let found = xtask::scan_store::scan_files(
+            &Path::new(env!("CARGO_TARGET_TMPDIR")).join("w606-source-census.json"),
+            &[
+                include_str!("w606_source_census.rs"),
+                &std::fs::read_to_string(root.join("Cargo.lock")).unwrap(),
+            ],
+            &files,
+            |path, text| serde_json::to_value(inspect(path, text)).unwrap(),
+        )
+        .unwrap();
+        let mut rows: Vec<Row> = found
+            .into_iter()
+            .flat_map(|rows| serde_json::from_value::<Vec<Row>>(rows).unwrap())
+            .collect();
         rows.sort();
         rows
     })

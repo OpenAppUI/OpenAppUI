@@ -122,6 +122,10 @@ fn the_removed_tree_contract_names_appear_in_no_source() {
         for path in files {
             let source = std::fs::read_to_string(&path).unwrap_or_default();
             scanned += 1;
+            // Parsing is slow, and a file without the names has none of them.
+            if !REMOVED.iter().any(|name| source.contains(name)) {
+                continue;
+            }
             let found = match removed_names(&source, &REMOVED) {
                 Ok(found) => found,
                 Err(e) => {

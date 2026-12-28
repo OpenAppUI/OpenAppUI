@@ -18,6 +18,15 @@ struct Frame {
 }
 use std::time::{Duration, Instant};
 
+/// How many pixels differ. Nearly every pair of frames is equal, and comparing
+/// those pixel by pixel took two fifths of these tests' time.
+fn changed_pixels(a: &[u8], b: &[u8]) -> usize {
+    if a == b {
+        return 0;
+    }
+    crate::common::damage_assert::count_changed_pixels(a, b)
+}
+
 const WIN: Size = Size {
     width: 800.0,
     height: 460.0,
@@ -136,11 +145,12 @@ fn frame(case: &Case, x: f32, scale: f32, base: Instant) -> Frame {
         result
     };
     let observed = probe.frame();
+    let window_actual = h.framebuffer_rgba();
     Frame {
         scene,
-        window_actual: h.framebuffer_rgba(),
         observed_bounds,
-        actual: crop(&h.framebuffer_rgba()),
+        actual: crop(&window_actual),
+        window_actual,
         text: crop(&observed.text_pixels),
         text_ops: first_text_ops + observed.text_ops,
         operations: first_ops
@@ -197,18 +207,8 @@ fn measure_rebuilt_roster_inputs_at_different_declaring_origins() {
                             case.name
                         );
                         text_ops = text_ops.max(reference.text_ops);
-                        let changed = reference
-                            .actual
-                            .chunks_exact(4)
-                            .zip(actual.actual.chunks_exact(4))
-                            .filter(|(a, b)| a != b)
-                            .count();
-                        let text_changed = reference
-                            .text
-                            .chunks_exact(4)
-                            .zip(actual.text.chunks_exact(4))
-                            .filter(|(a, b)| a != b)
-                            .count();
+                        let changed = changed_pixels(&reference.actual, &actual.actual);
+                        let text_changed = changed_pixels(&reference.text, &actual.text);
                         text_max = text_max.max(text_changed);
                         if text_changed > 0 && text_max == text_changed {
                             let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -341,11 +341,7 @@ fn a_forced_full_clear_repaints_the_retained_scene_in_that_frame() {
             "the fault must actually consume a full native clear"
         );
         let actual = h.framebuffer_rgba();
-        let changed = expected
-            .chunks_exact(4)
-            .zip(actual.chunks_exact(4))
-            .filter(|(a, b)| a != b)
-            .count();
+        let changed = changed_pixels(&expected, &actual);
         assert!(
             expected == actual,
             "a clear cannot erase the settled scene; changed_pixels={changed}, work={:?}",
@@ -408,11 +404,7 @@ fn a_native_text_origin_at_a_phase_boundary_is_translation_invariant() {
                         );
                         for offset in [150.0, 289.0] {
                             let actual = native_text(&para, x, offset, scale);
-                            let changed = reference
-                                .chunks_exact(4)
-                                .zip(actual.chunks_exact(4))
-                                .filter(|(a, b)| a != b)
-                                .count();
+                            let changed = changed_pixels(&reference, &actual);
                             if changed > 0 {
                                 differences.push(serde_json::json!({"size":size,"scale":scale,"x":x,"offset":offset,"changed_pixels":changed}));
                             }
@@ -574,12 +566,7 @@ fn actual_scene_recording_replays_the_complete_roster_without_a_callback() {
                     case.name
                 );
                 let replay = replay_scene(&captured.scene, scale, 0);
-                let changed = captured
-                    .window_actual
-                    .chunks_exact(4)
-                    .zip(replay.chunks_exact(4))
-                    .filter(|(a, b)| a != b)
-                    .count();
+                let changed = changed_pixels(&captured.window_actual, &replay);
                 if changed > 0 {
                     failures.push(format!(
                         "{} scale={scale}: actual/replay {changed} pixels",
@@ -612,11 +599,7 @@ fn every_roster_raster_preserves_its_subpixel_phase_at_integer_placements() {
                     );
                     for offset in [-289, -7, -1, 1, 7, 150, 289] {
                         let actual = replay_scene(&captured.scene, scale, offset);
-                        let changed = reference
-                            .chunks_exact(4)
-                            .zip(actual.chunks_exact(4))
-                            .filter(|(a, b)| a != b)
-                            .count();
+                        let changed = changed_pixels(&reference, &actual);
                         measurements.push(serde_json::json!({"fixture":case.name,"scale":scale,"phase":phase,"device_offset":offset,"changed_pixels":changed,"operations":captured.scene.operation_count()}));
                         if changed > 0 {
                             failures.push(format!("{} scale={scale} phase={phase} device_offset={offset}: {changed} pixels",case.name));

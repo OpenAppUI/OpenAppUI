@@ -49,12 +49,18 @@ fn test_only(attrs: &[syn::Attribute]) -> bool {
             && matches!(&a.meta,syn::Meta::List(l) if l.tokens.to_string()=="test")
     })
 }
+const HANDLES: &[&str] = &[
+    "CancelHandle",
+    "EffectHandle",
+    "IntervalHandle",
+    "TimerHandle",
+];
 fn has_handle(ty: &Type, weak: bool) -> bool {
     if let Type::Path(p) = ty {
         if p.path.segments.last().is_some_and(|s| s.ident == "Weak") && !weak {
             return false;
         }
-        p.path.segments.iter().any(|s| matches!(s.ident.to_string().as_str(),"CancelHandle"|"EffectHandle"|"IntervalHandle"|"TimerHandle")
+        p.path.segments.iter().any(|s| HANDLES.iter().any(|handle| s.ident == handle)
             || matches!(&s.arguments,syn::PathArguments::AngleBracketed(a) if a.args.iter().any(|a|matches!(a,syn::GenericArgument::Type(t) if has_handle(t,weak)))))
     } else {
         false
@@ -147,6 +153,15 @@ fn inspect(
     }
 }
 fn missing(source: &str) -> (BTreeSet<String>, Vec<String>) {
+    // A cancelling owner implements `Drop` or holds one of the handles, so a file
+    // that names none of them has no owner and need not be parsed.
+    if !["Drop"]
+        .iter()
+        .chain(HANDLES)
+        .any(|word| xtask::walk::has_word(source, word))
+    {
+        return Default::default();
+    }
     let parsed = syn::parse_file(source).expect("valid source fixture");
     let mut declarations = BTreeMap::new();
     let mut cancels = BTreeSet::new();
@@ -264,8 +279,12 @@ fn drop_inventory_for_cancellation_review() {
             if p.is_dir() {
                 scan(&p, rows)
             } else if p.extension().is_some_and(|s| s == "rs") {
+                let source = fs::read_to_string(&p).unwrap();
+                if !xtask::walk::has_word(&source, "Drop") {
+                    continue;
+                }
                 let mut inv = Inventory(Vec::new());
-                inv.visit_file(&syn::parse_file(&fs::read_to_string(&p).unwrap()).unwrap());
+                inv.visit_file(&syn::parse_file(&source).unwrap());
                 rows.extend(inv.0.into_iter().map(|s| format!("{}::{s}", p.display())));
             }
         }

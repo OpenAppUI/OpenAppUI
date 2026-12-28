@@ -8,7 +8,7 @@ use openapp_widget::WidgetApp;
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Contract {
+pub enum Contract {
     Existing,
     EmptyStructure,
     Presented {
@@ -31,14 +31,14 @@ pub(crate) enum Contract {
     FindBar,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Open {
+pub enum Open {
     Click,
     InputField,
     Ellipsis,
     Visible,
 }
 
-pub(crate) struct FormFields;
+pub struct FormFields;
 impl openapp_widgets::FormFields for FormFields {
     type Values = ();
     fn fields(&self) -> Vec<openapp_widgets::FormField> {
@@ -92,7 +92,7 @@ impl FileSystemService for FixtureFs {
         openapp_platform_services::ServiceBackendKind::Noop
     }
 }
-pub(crate) fn files() -> openapp_widgets::InlineFilePicker {
+pub fn files() -> openapp_widgets::InlineFilePicker {
     let directory = tempfile::tempdir().expect("owned census fixture directory");
     // The unique temporary parent owns lifetime; its random basename is not
     // visible content. Paired captures must display the same actual root name.
@@ -108,7 +108,7 @@ pub(crate) fn files() -> openapp_widgets::InlineFilePicker {
 }
 
 #[cfg(feature = "__test-support")]
-pub(crate) fn mounted_matches(
+pub fn mounted_matches(
     h: &HeadlessHarness<WidgetApp>,
     wanted: &str,
 ) -> Result<Vec<(openapp_geo::WidgetId, Rect)>, String> {
@@ -138,7 +138,7 @@ pub(crate) fn mounted_matches(
 }
 
 #[cfg(not(feature = "__test-support"))]
-pub(crate) fn mounted_matches(
+pub fn mounted_matches(
     _: &HeadlessHarness<WidgetApp>,
     wanted: &str,
 ) -> Result<Vec<(openapp_geo::WidgetId, Rect)>, String> {
@@ -210,7 +210,7 @@ fn painted_opener_pixel(h: &mut HeadlessHarness<WidgetApp>, wanted: &str) -> Res
 
 /// Opens through real input and verifies the body itself. A trigger cannot
 /// satisfy this return value; missing/empty/duplicate bodies are named errors.
-pub(crate) fn prepare(
+pub fn prepare(
     h: &mut HeadlessHarness<WidgetApp>,
     contract: Contract,
     observed: &str,
@@ -472,10 +472,10 @@ pub(crate) fn prepare(
 /// A successful static observation carries measured evidence, not a population
 /// exemption. Only constructors below can create it, after all assertions.
 #[derive(Debug)]
-pub(crate) struct StaticEvidence {
-    pub(crate) contract: Contract,
-    pub(crate) invariant_pixels: usize,
-    pub(crate) geometry_frames: usize,
+pub struct StaticEvidence {
+    pub contract: Contract,
+    pub invariant_pixels: usize,
+    pub geometry_frames: usize,
 }
 #[cfg(feature = "__test-support")]
 fn frame_for_contract(
@@ -524,12 +524,12 @@ fn color_positions(frame: &[u8], color: openapp_paint::Color) -> Vec<usize> {
 /// reader. The suite still observes each census identity; mismatched/empty
 /// constructors panic at their concrete failed assertion.
 #[cfg(feature = "__test-support")]
-pub(crate) fn observe_static(
+pub fn observe_static(
     build: fn() -> Box<dyn openapp_widget::Widget>,
     contract: Contract,
 ) -> Option<StaticEvidence> {
-    use crate::style_support::roster;
-    use openapp_geo::{Rect, Size};
+    use crate::roster;
+    use openapp_geo::Size;
     use openapp_widget::{Sizable, WidgetApp};
     match contract {
         Contract::Nonvisual => {
@@ -805,7 +805,7 @@ pub(crate) fn observe_static(
 }
 
 #[cfg(not(feature = "__test-support"))]
-pub(crate) fn observe_static(
+pub fn observe_static(
     _: fn() -> Box<dyn openapp_widget::Widget>,
     contract: Contract,
 ) -> Option<StaticEvidence> {
@@ -825,11 +825,8 @@ pub(crate) fn observe_static(
 /// Preserve the original empty variant as a real mounted/no-paint observation.
 /// Its populated companion is tested by the ordinary suite oracle separately.
 #[cfg(feature = "__test-support")]
-pub(crate) fn observe_empty(build: fn() -> Box<dyn openapp_widget::Widget>, type_segment: &str) {
-    for theme in [
-        crate::style_support::roster::brand_a(),
-        crate::style_support::roster::brand_b(),
-    ] {
+pub fn observe_empty(build: fn() -> Box<dyn openapp_widget::Widget>, type_segment: &str) {
+    for theme in [crate::roster::brand_a(), crate::roster::brand_b()] {
         let app =
             WidgetApp::new(move || WidgetApp::root(build())).theme(Signal::new(theme.clone()));
         let mut h = {
@@ -865,13 +862,13 @@ pub(crate) fn observe_empty(build: fn() -> Box<dyn openapp_widget::Widget>, type
     }
 }
 #[cfg(not(feature = "__test-support"))]
-pub(crate) fn observe_empty(_: fn() -> Box<dyn openapp_widget::Widget>, type_segment: &str) {
+pub fn observe_empty(_: fn() -> Box<dyn openapp_widget::Widget>, type_segment: &str) {
     panic!("{type_segment}: empty structure requires actual committed-node observation");
 }
 
 /// Install the real scoped presenter and settle hover before the dwell timer.
 /// A paired pixel fixture captures its visible underlay after this phase.
-pub(crate) fn begin_tooltip_hover(h: &mut HeadlessHarness<WidgetApp>) -> Result<(), String> {
+pub fn begin_tooltip_hover(h: &mut HeadlessHarness<WidgetApp>) -> Result<(), String> {
     let window = h.app().primary_window();
     let origins = mounted_matches(h, "Button")?;
     if origins.len() != 1 {
@@ -913,7 +910,7 @@ pub(crate) fn begin_tooltip_hover(h: &mut HeadlessHarness<WidgetApp>) -> Result<
     Ok(())
 }
 /// Advance the actual tooltip dwell clock and observe the resulting live body.
-pub(crate) fn finish_tooltip_dwell(
+pub fn finish_tooltip_dwell(
     h: &mut HeadlessHarness<WidgetApp>,
     observed: &str,
 ) -> Result<Rect, String> {

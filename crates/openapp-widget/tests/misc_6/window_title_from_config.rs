@@ -35,7 +35,7 @@ impl Widget for Blank {
 }
 
 fn harness() -> HeadlessHarness<WidgetApp> {
-    openapp_widgets_testkit::MountSpec::new(Size {
+    openapp_widget::test_support::MountSpec::new(Size {
         width: 320.0,
         height: 240.0,
     })

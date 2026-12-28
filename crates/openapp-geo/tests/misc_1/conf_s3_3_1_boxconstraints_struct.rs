@@ -185,7 +185,7 @@ fn conf_boxconstraints_does_not_impl_default() {
 
     // Blank comments (the one lexer) so a doc-comment containing the literal word
     // `Default` (the module doc explains WHY it is omitted) cannot false-green the scan.
-    let code: String = xtask::walk::lex(&raw)
+    let code: String = openapp_test_source::walk::lex(&raw)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned();
@@ -304,7 +304,7 @@ fn conf_boxconstraints_reexported_from_platform() {
 
     // Strip line-comments (// , /// , //!) so a doc-comment naming
     // `BoxConstraints` cannot false-green the scan.
-    let lexed = xtask::walk::lex(&raw).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(&raw).expect("source-presence input must lex");
     let code: String = lexed
         .without_comments()
         .lines()

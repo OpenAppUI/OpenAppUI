@@ -16,13 +16,13 @@ use openapp_widgets::{
     tab_panel, text, text_area, text_field, time_picker, toggle_button, CalendarDate, Time,
 };
 
-pub(crate) const BASE: Color = Color::rgb(0x12, 0x34, 0x56);
-pub(crate) const HOVER: Color = Color::rgb(0x65, 0x43, 0x21);
-pub(crate) const FOCUS: Color = Color::rgb(0x0F, 0x0F, 0x7F);
-pub(crate) const ACTIVE: Color = Color::rgb(0x7F, 0x0F, 0x0F);
-pub(crate) const DISABLED: Color = Color::rgb(0x3F, 0x7F, 0x3F);
+pub const BASE: Color = Color::rgb(0x12, 0x34, 0x56);
+pub const HOVER: Color = Color::rgb(0x65, 0x43, 0x21);
+pub const FOCUS: Color = Color::rgb(0x0F, 0x0F, 0x7F);
+pub const ACTIVE: Color = Color::rgb(0x7F, 0x0F, 0x0F);
+pub const DISABLED: Color = Color::rgb(0x3F, 0x7F, 0x3F);
 
-pub(crate) const SENTINELS: [(&str, Color); 5] = [
+pub const SENTINELS: [(&str, Color); 5] = [
     ("base", BASE),
     ("hover", HOVER),
     ("focus", FOCUS),
@@ -30,13 +30,13 @@ pub(crate) const SENTINELS: [(&str, Color); 5] = [
     ("disabled", DISABLED),
 ];
 
-pub(crate) const LABEL: &str = "styleable-probe";
-pub(crate) const WIN: Size = Size {
+pub const LABEL: &str = "styleable-probe";
+pub const WIN: Size = Size {
     width: 320.0,
     height: 200.0,
 };
 /// A window corner no roster widget reaches — where the pointer parks.
-pub(crate) const OUTSIDE: Point = Point::new(2.0, 198.0);
+pub const OUTSIDE: Point = Point::new(2.0, 198.0);
 
 /// One sentinel slot. Since `state-slot-overlay` a user slot overlays the stock
 /// slot PER FIELD, so the stock hover / active / disabled OPACITY dims would
@@ -44,7 +44,7 @@ pub(crate) const OUTSIDE: Point = Point::new(2.0, 198.0);
 /// slot that did reach the pixels. `opacity: Some(1.0)` is the explicit none:
 /// the probe asks "does this slot's BACKGROUND reach paint", nothing else.
 /// Transparent wash likewise isolates the declared fill from the stock wash.
-pub(crate) fn bg(c: Color) -> Style {
+pub fn bg(c: Color) -> Style {
     Style::default()
         .with_background(c)
         .with_opacity(1.0)
@@ -52,7 +52,7 @@ pub(crate) fn bg(c: Color) -> Style {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Cfg {
+pub enum Cfg {
     /// No styling at all — the negative control.
     Plain,
     /// Only `.style(base)` — the per-slot-fallback arm.
@@ -77,7 +77,7 @@ impl Cfg {
 /// Card `w3-03`: the probe opacity a [`Cfg::OpacityProbe`] slot declares for
 /// `target` — distinct per state, and distinct from every stock rung (the
 /// token 0.5, the accent pack's 0.85 / 0.7).
-pub(crate) fn probe_opacity(target: StyleTarget) -> f32 {
+pub fn probe_opacity(target: StyleTarget) -> f32 {
     match target {
         StyleTarget::Hover => 0.83,
         StyleTarget::Focus => 0.71,
@@ -87,14 +87,14 @@ pub(crate) fn probe_opacity(target: StyleTarget) -> f32 {
 }
 
 /// The four state slots, in the order the report prints them.
-pub(crate) const STATES: [StyleTarget; 4] = [
+pub const STATES: [StyleTarget; 4] = [
     StyleTarget::Hover,
     StyleTarget::Focus,
     StyleTarget::Active,
     StyleTarget::Disabled,
 ];
 
-pub(crate) fn slot_name(target: StyleTarget) -> &'static str {
+pub fn slot_name(target: StyleTarget) -> &'static str {
     match target {
         StyleTarget::Hover => "hover",
         StyleTarget::Focus => "focus",
@@ -108,7 +108,7 @@ pub(crate) fn slot_name(target: StyleTarget) -> &'static str {
 /// The sentinel declaration for `w`: its fill when it resolves one, else
 /// (family 3: ColorWell's swatch fill is the bound colour — content, so it
 /// rejects `Background`) a sentinel BORDER band, counted the same way.
-pub(crate) fn sentinel<W: Styleable>(w: &W, c: Color) -> Style {
+pub fn sentinel<W: Styleable>(w: &W, c: Color) -> Style {
     if w.supports(StyleTarget::Background) {
         return bg(c);
     }
@@ -126,7 +126,7 @@ pub(crate) fn sentinel<W: Styleable>(w: &W, c: Color) -> Style {
         .with_opacity(1.0)
 }
 
-pub(crate) fn state_slot<W: Styleable>(w: W, target: StyleTarget) -> W {
+pub fn state_slot<W: Styleable>(w: W, target: StyleTarget) -> W {
     match target {
         StyleTarget::Hover => {
             let s = sentinel(&w, HOVER);
@@ -151,7 +151,7 @@ pub(crate) fn state_slot<W: Styleable>(w: W, target: StyleTarget) -> W {
 /// (`Styleable::supports`). A state it does not resolve is not declared here —
 /// declaring it panics, which `every_unsupported_slot_is_rejected_at_the_builder`
 /// pins from the other side.
-pub(crate) fn apply_slots<W: Styleable>(w: W, cfg: Cfg) -> W {
+pub fn apply_slots<W: Styleable>(w: W, cfg: Cfg) -> W {
     match cfg {
         Cfg::Plain => w,
         Cfg::BaseOnly => {
@@ -186,7 +186,7 @@ pub(crate) fn apply_slots<W: Styleable>(w: W, cfg: Cfg) -> W {
     }
 }
 
-pub(crate) fn menu_def() -> MenuDef {
+pub fn menu_def() -> MenuDef {
     MenuDef::new(
         "File",
         vec![MenuItem::item(
@@ -200,11 +200,11 @@ pub(crate) fn menu_def() -> MenuDef {
 
 /// Three rows: the sweep points at the centre of the WIDGET's box, which
 /// is then on a row (a hugging list is its rows).
-pub(crate) fn probe_rows() -> Vec<String> {
+pub fn probe_rows() -> Vec<String> {
     (0..3).map(|i| format!("row {i}")).collect()
 }
 
-pub(crate) fn probe_list(
+pub fn probe_list(
 ) -> openapp_widgets::ListView<openapp_model::VecModel<String>, openapp_widgets::Text> {
     openapp_widgets::list_view(
         openapp_model::VecModel::from(probe_rows()),
@@ -213,7 +213,7 @@ pub(crate) fn probe_list(
 }
 
 /// A root with two children — expanded, so the tree shows three rows.
-pub(crate) struct ProbeNode(&'static str, Vec<ProbeNode>);
+pub struct ProbeNode(&'static str, Vec<ProbeNode>);
 
 impl openapp_widgets::TreeNode for ProbeNode {
     fn label(&self) -> &str {
@@ -229,7 +229,7 @@ impl openapp_widgets::TreeNode for ProbeNode {
 
 /// Three rows at a fixed pitch, in a box of exactly those rows, so the widget
 /// centre — where the sweep points and presses — lies on a row.
-pub(crate) fn probe_tree() -> openapp_widgets::Tree<openapp_widgets::TreeNodeModel<ProbeNode>> {
+pub fn probe_tree() -> openapp_widgets::Tree<openapp_widgets::TreeNodeModel<ProbeNode>> {
     openapp_widgets::Tree::from_root(ProbeNode(
         "root",
         vec![ProbeNode("left", vec![]), ProbeNode("right", vec![])],
@@ -242,8 +242,7 @@ pub(crate) fn probe_tree() -> openapp_widgets::Tree<openapp_widgets::TreeNodeMod
 }
 
 /// A one-column Miller view over three rows (it hugs its column).
-pub(crate) fn probe_columns(
-) -> openapp_widgets::ColumnView<openapp_model::MapTreeModel<u32, String>> {
+pub fn probe_columns() -> openapp_widgets::ColumnView<openapp_model::MapTreeModel<u32, String>> {
     let mut model = openapp_model::MapTreeModel::new(9u32, "root".to_owned());
     for (id, label) in [(0u32, "a"), (1, "b"), (2, "c")] {
         model.insert_child(9, id, label.to_owned()).unwrap();
@@ -252,7 +251,7 @@ pub(crate) fn probe_columns(
 }
 
 /// A two-row menu panel.
-pub(crate) fn probe_menu() -> openapp_widgets::Menu {
+pub fn probe_menu() -> openapp_widgets::Menu {
     openapp_widgets::Menu::new(vec![
         MenuItem::item(
             "Open",
@@ -270,7 +269,7 @@ pub(crate) fn probe_menu() -> openapp_widgets::Menu {
 }
 
 /// A one-column table over [`probe_rows`].
-pub(crate) struct ProbeTable {
+pub struct ProbeTable {
     rows: Vec<String>,
     columns: Vec<openapp_model::ColumnSpec<u8>>,
     notifier: openapp_model::Notifier<openapp_model::TableChange>,
@@ -298,7 +297,7 @@ impl openapp_model::ModelPublisher for ProbeTable {
     }
 }
 
-pub(crate) fn probe_table() -> openapp_widgets::TableView<ProbeTable> {
+pub fn probe_table() -> openapp_widgets::TableView<ProbeTable> {
     openapp_widgets::table_view(ProbeTable {
         rows: probe_rows(),
         columns: vec![openapp_model::ColumnSpec::new(
@@ -317,7 +316,7 @@ pub(crate) fn probe_table() -> openapp_widgets::TableView<ProbeTable> {
 
 /// Where a widget's transient state rungs (hover / focus / active) apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StateScope {
+pub enum StateScope {
     /// On the node: the runtime composites the whole node at the live rung.
     Node,
     /// On the PARTICIPATING handle only — family 2's documented per-handle
@@ -330,7 +329,7 @@ pub(crate) enum StateScope {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Locator {
+pub enum Locator {
     Ax,
     MountedType,
     MountedRootChild,
@@ -339,7 +338,7 @@ pub(crate) enum Locator {
 /// Input may target a painted sub-item while pixel attribution remains the whole
 /// declared storage owner. Missing/ambiguous item frames are fixture failures.
 #[derive(Clone, Copy)]
-pub(crate) enum PointerTarget {
+pub enum PointerTarget {
     Center,
     AxItem {
         role: openapp_a11y::AxRole,
@@ -348,7 +347,7 @@ pub(crate) enum PointerTarget {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum BaseObservation {
+pub enum BaseObservation {
     Sentinel,
     /// Editors expose base typography while rejecting every box/state target.
     /// The callback mounts nonempty content with an actual declared font size.
@@ -390,30 +389,30 @@ fn doc_font_fixture(cfg: Cfg) -> Box<dyn Widget> {
     )
 }
 
-pub(crate) struct Case {
-    pub(crate) base_observation: BaseObservation,
-    pub(crate) pointer_target: PointerTarget,
-    pub(crate) locator: Locator,
+pub struct Case {
+    pub base_observation: BaseObservation,
+    pub pointer_target: PointerTarget,
+    pub locator: Locator,
     /// The actually mounted storage owner, distinct from the public builder identity.
-    pub(crate) observed_type: Option<&'static str>,
-    pub(crate) name: &'static str,
+    pub observed_type: Option<&'static str>,
+    pub name: &'static str,
     /// Does this widget report that it resolves `target`? Asked of a fresh
     /// instance of the SAME constructor the roster mounts.
-    pub(crate) supports: fn(StyleTarget) -> bool,
+    pub supports: fn(StyleTarget) -> bool,
     /// Declare `target`'s slot on a fresh instance — panics when the widget
     /// does not support it.
-    pub(crate) declare: fn(StyleTarget),
+    pub declare: fn(StyleTarget),
     /// `true` when the widget has no `.disabled(..)` builder at all.
-    pub(crate) no_disabled_builder: bool,
+    pub no_disabled_builder: bool,
     /// Widgets whose announced AX name is content-derived (the label builder
     /// does not rename the node) are located by ROLE instead.
-    pub(crate) role: Option<openapp_a11y::AxRole>,
+    pub role: Option<openapp_a11y::AxRole>,
     /// Where its transient state rungs apply (the state-layer sweep).
-    pub(crate) state_scope: StateScope,
-    pub(crate) build: fn(Cfg) -> Box<dyn Widget>,
+    pub state_scope: StateScope,
+    pub build: fn(Cfg) -> Box<dyn Widget>,
 }
 
-pub(crate) fn fixtures() -> Vec<Case> {
+pub fn fixtures() -> Vec<Case> {
     // The composed editors below take a 300×150 box: inside the 320×200
     // window, with the bottom band (and the park point in it) left free.
     vec![
@@ -2100,7 +2099,7 @@ pub(crate) fn fixtures() -> Vec<Case> {
 // THE HARNESS DRIVE
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub(crate) fn slot_glyph() -> openapp_paint::Icon {
+pub fn slot_glyph() -> openapp_paint::Icon {
     openapp_paint::Icon::template(r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="currentColor"/></svg>"##).expect("parse slot glyph")
 }
 

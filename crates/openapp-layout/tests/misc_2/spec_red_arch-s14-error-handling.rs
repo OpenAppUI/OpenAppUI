@@ -29,8 +29,8 @@ fn read_src(rel: &str) -> String {
 /// `taffy::TaffyError` and the words "engine"/"constraint", so unstripped
 /// checks would false-green.)
 fn strip_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()
@@ -123,7 +123,8 @@ fn layout_error_has_no_from_taffy_error_impl_q38_boundary() {
                 visit(&p, found);
             } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
                 let raw = fs::read_to_string(&p).unwrap_or_default();
-                let lexed = xtask::walk::lex(&raw).expect("source-presence input must lex");
+                let lexed =
+                    openapp_test_source::walk::lex(&raw).expect("source-presence input must lex");
                 let cleaned: String = lexed
                     .without_comments()
                     .lines()
@@ -191,7 +192,8 @@ fn layout_error_used_in_a_result_signature() {
                 visit(&p, found, scanned);
             } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
                 let raw = fs::read_to_string(&p).unwrap_or_default();
-                let lexed = xtask::walk::lex(&raw).expect("source-presence input must lex");
+                let lexed =
+                    openapp_test_source::walk::lex(&raw).expect("source-presence input must lex");
                 let cleaned: String = lexed
                     .without_comments()
                     .lines()

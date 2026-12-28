@@ -51,10 +51,10 @@ skia    = ["openapp-platform/skia", "openapp-widget/skia"]
 
 [dev-dependencies]
 openapp-grid = { workspace = true, features = ["__test-support"] } # Match the workspace grid test feature set.
-openapp-widgets-testkit = { workspace = true } # canonical EditorProbe; match the existing workspace testkit feature world
 openapp-test-worker = { workspace = true }
 openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-model = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+openapp-layout = { workspace = true, features = ["__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-widget = { path = "../openapp-widget", default-features = false, features = ["devtools-bridge", "default", "hot-reload", "skia", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-trace = { workspace = true, features = ["default", "instrumentation", "__test-support", "testing"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
@@ -97,17 +97,10 @@ proptest         = { workspace = true }
 openapp-paint    = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
 openapp-platform = { path = "../openapp-platform", default-features = false, features = ["default", "skia", "__test-mock-os", "__test-support"] }
 openapp-text     = { path = "../openapp-text", default-features = false, features = ["default", "skia", "spellcheck", "__test-support"] }
-# ── P4.12.12 (TEST-ONLY dev-dep wiring — NOT product code, AP#11/D1) ────
-# sm-7 greens by embedding a REAL `openapp_widgets::TextArea<String>` (the
-# Phase-4.10 multi-cursor production path) in the scene-dispatch witness
-# and reading the bound `Caret`'s cursor count back through the __test-support
-# accessor. `__test_cursors_signal` / `__test_caret` are
-# `#[cfg(any(test, feature = "__test-support"))]`-gated, so `__test-support` is
-# LOAD-BEARING — without it the accessor is absent and the test fails to
-# COMPILE (a setup error, not a real RED). This upward test fixture edge is
-# path-only: widgets also tests scene, so publishing both versioned dev edges
-# would create a package-order cycle. Cargo strips this local test edge.
-openapp-widgets  = { path = "../openapp-widgets", default-features = false, features = ["default", "hot-reload", "skia", "spellcheck", "__test-support", "pdf"] }
+# No `openapp-widgets`, `openapp-widgets-testkit` or `openapp-devtools` here: each
+# builds on this crate, so every change to it would build them again before its
+# own tests could run. A test of a scene with real widgets lives in
+# `openapp-widgets` (`scene_embedded_caret_dispatch_seam.rs`).
 # `ComputedStyle::root_default()` for the `PaintCtx::new` the sz-3 /
 # sv-10 direct-paint witnesses construct (openapp-widget does not
 # re-export it). Test-only. NOTE (4.9↔4.11 equalize): this one entry is

@@ -756,10 +756,10 @@ impl HitTestPane {
             .filter(|r| r.kind == TraceKind::SpanEnter)
             .filter_map(|r| r.id.map(|id| (id, r.parent)))
             .collect();
-        let name_of: std::collections::HashMap<SpanId, String> = sub
+        let name_of: std::collections::HashMap<SpanId, &str> = sub
             .inspection_records()
             .filter(|r| r.kind == TraceKind::SpanEnter)
-            .filter_map(|r| r.id.map(|id| (id, r.name.clone())))
+            .filter_map(|r| r.id.map(|id| (id, r.name.as_str())))
             .collect();
 
         // **P4.4.6 / §2.D Blocker-2 — `event::dispatch` is a `span_enter!`
@@ -886,7 +886,7 @@ impl HitTestPane {
                     };
                     let mut handles: Vec<(usize, SpanId)> = name_of
                         .iter()
-                        .filter(|(_, n)| n.as_str() == "widget::handle")
+                        .filter(|(_, n)| **n == "widget::handle")
                         .filter_map(|(id, _)| depth_to_dispatch(*id).map(|d| (d, *id)))
                         .collect();
                     // Order outer→inner: a SHALLOWER hop-count from the
@@ -931,7 +931,7 @@ impl HitTestPane {
                     while let Some(id) = cur {
                         if name_of
                             .get(&id)
-                            .map(|n| n == "widget::handle")
+                            .map(|n| *n == "widget::handle")
                             .unwrap_or(false)
                         {
                             path.push(id);
@@ -1291,10 +1291,10 @@ impl DirtyDiff {
     pub fn walk_ancestors(&self, sub: &DevToolsSubscriber, target: SpanId) -> Vec<ChainAncestor> {
         // Build a one-shot map of span_id -> (name, parent) so the walk
         // is O(N + chain_depth) instead of O(N * chain_depth).
-        let lookup: std::collections::HashMap<SpanId, (String, Option<SpanId>)> = sub
+        let lookup: std::collections::HashMap<SpanId, (&str, Option<SpanId>)> = sub
             .records()
             .filter(|r| r.kind == TraceKind::SpanEnter)
-            .filter_map(|r| r.id.map(|id| (id, (r.name.clone(), r.parent))))
+            .filter_map(|r| r.id.map(|id| (id, (r.name.as_str(), r.parent))))
             .collect();
         // Map signal::set events by their parent span — used to flag
         // ancestor rows that originated a signal write (the canonical
@@ -1333,7 +1333,7 @@ impl DirtyDiff {
                 break;
             }
             let (name, parent) = match lookup.get(&id) {
-                Some((n, p)) => (n.clone(), *p),
+                Some((n, p)) => ((*n).to_owned(), *p),
                 None => {
                     // Span id present in `target`'s lineage but absent
                     // from `records()` (its SpanEnter has been evicted).
@@ -1492,16 +1492,16 @@ impl DirtyDiff {
         const DERIVED_RECOMPUTE: &str = "derived::recompute";
 
         // Span id -> (name, parent) for the within-step walks + frame lookup.
-        let span_meta: std::collections::HashMap<SpanId, (String, Option<SpanId>)> = sub
+        let span_meta: std::collections::HashMap<SpanId, (&str, Option<SpanId>)> = sub
             .records()
             .filter(|r| r.kind == TraceKind::SpanEnter)
-            .filter_map(|r| r.id.map(|id| (id, (r.name.clone(), r.parent))))
+            .filter_map(|r| r.id.map(|id| (id, (r.name.as_str(), r.parent))))
             .collect();
 
         let target_name = span_meta
             .get(&target)
-            .map(|(n, _)| n.clone())
-            .unwrap_or_else(|| "widget::paint".to_string());
+            .map_or("widget::paint", |(n, _)| n)
+            .to_owned();
 
         let mut rows: Vec<ReconstructedRow> = vec![ReconstructedRow {
             id: target,
@@ -1548,7 +1548,7 @@ impl DirtyDiff {
                     break;
                 }
                 let (name, parent) = span_meta.get(&id)?;
-                if TERMINAL_KINDS.contains(&name.as_str()) {
+                if TERMINAL_KINDS.contains(name) {
                     return Some(id);
                 }
                 cur = *parent;
@@ -1568,7 +1568,7 @@ impl DirtyDiff {
                 let Some((name, parent)) = span_meta.get(&id) else {
                     break;
                 };
-                if name == "frame" {
+                if *name == "frame" {
                     last_frame = Some(id);
                 }
                 cur = *parent;
@@ -1618,8 +1618,8 @@ impl DirtyDiff {
         if let Some(root_id) = cascade_root {
             let root_name = span_meta
                 .get(&root_id)
-                .map(|(n, _)| n.clone())
-                .unwrap_or_else(|| "event::dispatch".to_string());
+                .map_or("event::dispatch", |(n, _)| n)
+                .to_owned();
             rows.push(ReconstructedRow {
                 id: root_id,
                 name: root_name,

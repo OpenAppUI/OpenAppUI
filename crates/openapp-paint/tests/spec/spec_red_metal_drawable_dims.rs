@@ -179,8 +179,8 @@ fn read_crate_src(rel: &str) -> String {
 /// prose at painter.rs:11 / image_source.rs:36, or this crate's own rustdoc)
 /// can not false-green a source-presence guard (the AP#15 idiom).
 fn strip_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

@@ -138,11 +138,12 @@ fn window_rustdoc_says_what_the_code_does() {
         !doc.contains("Implies"),
         "WindowConfig::transparent claims it implies WindowChrome::None; the chrome is unchanged"
     );
-    let lexed = xtask::walk::lex(WINDOW_RS).expect("source-presence input must lex");
+    let lexed = openapp_test_source::walk::lex(WINDOW_RS).expect("source-presence input must lex");
     for token in ["api-deref-removal", "api-frame-key", "ARCHITECTURE.md"] {
         assert!(
             !lexed.comments().any(|comment| {
-                comment.kind == xtask::walk::CommentKind::OuterDoc && comment.text.contains(token)
+                comment.kind == openapp_test_source::walk::CommentKind::OuterDoc
+                    && comment.text.contains(token)
             }),
             "window.rs public rustdoc names internal vocabulary `{token}`"
         );

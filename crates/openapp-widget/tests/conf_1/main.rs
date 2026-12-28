@@ -33,5 +33,6 @@ mod conf_s3_3_7_drag_rejected_trace;
 mod conf_w603a_one_node_state;
 mod conf_widget_contract_doors;
 
+mod conf_styleable_builders_materialize_slots;
 #[path = "../common/popup_children.rs"]
 mod popup_children;

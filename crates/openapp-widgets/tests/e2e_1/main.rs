@@ -24,8 +24,6 @@ mod e2e_t4_handle_clamp;
 mod e2e_w5130_every_focus_says_how_it_arrived;
 mod e2e_w5130_the_focus_ring_follows_the_input_modality;
 mod e2e_w5133_a_key_turns_the_focus_ring_on;
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
+use openapp_widgets_style_support as style_support;
 
 mod e2e_w5208_active_within;

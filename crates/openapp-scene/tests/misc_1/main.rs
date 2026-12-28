@@ -24,7 +24,6 @@ mod fuzz_s3_paint_node_linear_transform;
 mod harden_viewport_finiteness_guard;
 mod prop_s3_empty_and_single_node;
 mod prop_s3_singular_transform_skip;
-mod scene_embedded_caret_dispatch_seam;
 mod scene_forward_compose_pixel_witness;
 mod scene_hit_test_viewport_proptest;
 mod scene_node_embedded_arena_witness;

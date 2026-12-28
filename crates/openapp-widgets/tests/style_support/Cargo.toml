@@ -1,0 +1,49 @@
+[package]
+name          = "openapp-widgets-style-support"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish = false
+description = "The widget rosters and source readers of openapp-widgets' style tests (dev-dependency only)"
+
+# Building every public widget is slow to compile, so the test programs that use
+# the rosters share this one crate. It stays in their folder, because they also
+# read its sources as text.
+[lib]
+path = "mod.rs"
+
+# Feature sets mirror openapp-widgets' [dev-dependencies] so `-p` and `--workspace`
+# resolve one world (scripts/check_feature_drift.sh).
+[dependencies]
+openapp-widgets-testkit = { workspace = true }
+xtask            = { path = "../../../../xtask" }
+proc-macro2      = { workspace = true, features = ["span-locations"] } # exact source lines
+syn              = { workspace = true }
+tempfile         = { workspace = true }
+openapp-a11y     = { workspace = true }
+openapp-async    = { workspace = true, features = ["default", "tokio"] }
+openapp-civil    = { workspace = true }
+openapp-geo      = { workspace = true, features = ["__test-support"] }
+openapp-grid     = { workspace = true, features = ["__test-support"] }
+openapp-icons    = { workspace = true }
+openapp-model    = { workspace = true, features = ["__test-support"] }
+openapp-net      = { workspace = true, features = ["default", "__test-support", "ureq"] }
+openapp-paint    = { workspace = true, features = ["default", "skia", "__test-support", "pdf"] }
+openapp-platform = { workspace = true, features = ["default", "skia", "__test-mock-os", "__test-support"] }
+openapp-platform-services = { workspace = true, features = ["serde", "default", "fs-watch", "skia", "__test-support"] }
+openapp-scene    = { workspace = true, features = ["default", "skia"] }
+openapp-signals  = { workspace = true }
+openapp-style    = { workspace = true, features = ["hot-reload", "__test-support"] }
+openapp-text     = { workspace = true, features = ["default", "skia", "spellcheck", "__test-support"] }
+openapp-widget   = { workspace = true, features = ["default", "hot-reload", "skia", "__test-support"] }
+openapp-widgets  = { workspace = true, features = ["default", "hot-reload", "skia", "spellcheck", "__test-support", "pdf"] }
+
+[lints]
+workspace = true
+
+[features]
+# This dev-only crate matches the workspace test world.
+default = ["__test-support"]
+__test-support = []

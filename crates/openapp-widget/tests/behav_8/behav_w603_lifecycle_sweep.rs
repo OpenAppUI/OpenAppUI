@@ -290,7 +290,7 @@ fn hosted(probe: Probe, index: usize, active: usize) -> HeadlessHarness<WidgetAp
     let mut h = {
         let __w606_mount_app = app;
         let __w606_mount_size = WIN;
-        openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+        openapp_widget::test_support::MountSpec::new(__w606_mount_size)
             .unpainted()
             .install(__w606_mount_app)
     };
@@ -315,7 +315,7 @@ fn presented(probe: Probe) -> HeadlessHarness<WidgetApp> {
     let mut h = {
         let __w606_mount_app = app;
         let __w606_mount_size = WIN;
-        openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+        openapp_widget::test_support::MountSpec::new(__w606_mount_size)
             .unpainted()
             .install(__w606_mount_app)
     };
@@ -724,7 +724,7 @@ fn wide(probe: Probe, n: usize) -> HeadlessHarness<WidgetApp> {
     let mut h = {
         let __w606_mount_app = app;
         let __w606_mount_size = WIN;
-        openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+        openapp_widget::test_support::MountSpec::new(__w606_mount_size)
             .unpainted()
             .install(__w606_mount_app)
     };

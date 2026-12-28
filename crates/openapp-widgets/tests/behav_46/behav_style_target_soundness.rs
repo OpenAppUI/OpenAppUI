@@ -105,12 +105,9 @@ fn accepts(build: fn(&Decl) -> Box<dyn Widget>, decl: &Decl) -> bool {
     .is_ok()
 }
 
-/// Every `impl … Styleable for Name` in the widgets crate's production source.
-// Shared test support: each family consumes a different census adapter.
-#[allow(dead_code)]
-#[path = "../style_support/census_identities.rs"]
-pub(crate) mod census_identities;
+use openapp_widgets_style_support::census_identities;
 
+/// Every `impl … Styleable for Name` in the widgets crate's production source.
 fn styleable_impls() -> BTreeSet<String> {
     census_identities::styleable()
 }

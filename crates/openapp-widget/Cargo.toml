@@ -242,16 +242,16 @@ openapp-grid = { workspace = true, features = ["__test-support"] } # Match the w
 # w7-08a: budget witnesses consume the one audit/root implementation.
 xtask = { path = "../../xtask" }
 toml = { workspace = true }
-# w6-06b7: canonical widget fixture installation (development only).
-openapp-widgets-testkit = { workspace = true }
+# The dump code behavior tests share with `openapp-widgets-testkit` (`tests/behav_3/main.rs`).
+sha2 = { workspace = true }
+serde_json = { workspace = true }
 syn = { workspace = true }
 proc-macro2 = { workspace = true }
 openapp-test-worker = { workspace = true }
-# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
-openapp-scene = { path = "../openapp-scene", default-features = false, features = ["default", "skia"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
+# The hot-reload tests watch real files; those of openapp-style that need a widget live here.
+serial_test = "3"
+tempfile = { workspace = true }
 openapp-net = { workspace = true, features = ["default", "__test-support", "ureq"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
-# Path-only: cargo strips a version-less dev-dependency at packaging; the versioned edge closed a dev cycle `cargo package --workspace` cannot order (gate arm g).
-openapp-i18n = { path = "../openapp-i18n", features = ["bidi", "default", "hot-reload", "__test-support"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 openapp-async = { workspace = true, features = ["default", "tokio"] }  # feature-world alignment: match --workspace resolution (scripts/check_feature_drift.sh)
 # P4.7 — `trybuild` for the compile-fail UI test that pins the
 # `DragSource<T>` / `DropTarget<T>` typed-pair gate (PLAN §8.5 #15
@@ -319,7 +319,7 @@ openapp-trace    = { workspace = true, features = ["default", "instrumentation",
 # (mirrors `docs/build/impl/p1-13-fix1-window-open-production.md`
 # Decision §7's precedent for pre-existing-defect cleanup).
 # No version on this self dev-dependency: a versioned self edge cannot be packaged (gate arm g).
-openapp-widget   = { path = ".", features = ["default", "hot-reload", "skia", "__test-support"] }
+openapp-widget   = { path = ".", features = ["__runtime-internal", "default", "devtools-bridge", "hot-reload", "skia", "__test-support"] }
 
 # P1.8.7 seam tests dev-deps. Per SA33 atomic foldback, the seam
 # tests in `tests/seam_*.rs` (this card) need cross-crate access to

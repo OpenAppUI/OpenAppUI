@@ -39,7 +39,7 @@ fn fn_body<'a>(source: &'a str, header: &str) -> &'a str {
 /// The prose of every comment in `text`, joined so a phrase wrapped across
 /// comment lines reads as one line (the lexer finds the comments).
 fn flatten_comments(text: &str) -> String {
-    xtask::walk::lex(text)
+    openapp_test_source::walk::lex(text)
         .expect("the fn body lexes")
         .comments()
         .map(|comment| comment.text.trim().to_string())

@@ -28,10 +28,10 @@ fn all_doc_lines() -> Vec<(String, usize, String)> {
     rust_files(&manifest_dir().join("src"), &mut files);
     let mut out = Vec::new();
     for file in files {
-        let lexed = xtask::walk::read_source(&file).expect("source lexes");
+        let lexed = openapp_test_source::walk::read_source(&file).expect("source lexes");
         for comment in lexed
             .comments()
-            .filter(|c| c.kind != xtask::walk::CommentKind::Plain)
+            .filter(|c| c.kind != openapp_test_source::walk::CommentKind::Plain)
         {
             out.push((
                 file.display().to_string(),

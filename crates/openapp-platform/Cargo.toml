@@ -328,7 +328,7 @@ wayland-protocols-plasma = { version = "=0.3.12", features = ["client"] }
 [dev-dependencies]
 openapp-clock = { workspace = true, features = ["__test-support"] }
 # w7-08a: budget witnesses consume the one audit/root implementation.
-xtask = { path = "../../xtask" }
+openapp-test-source = { workspace = true }
 tempfile = { workspace = true }
 openapp-async = { workspace = true, features = ["default", "tokio"] } # Match the workspace test world; the Linux normal graph stays async-io only.
 openapp-test-worker = { workspace = true }
@@ -345,6 +345,7 @@ proptest = { workspace = true }
 # w5-68 — the harness-identity arm (`tests/misc/conf_w568_harness_primary_window.rs`)
 # parses `src/headless.rs` to pin `WindowId::MAIN` to the default constructor.
 syn = { workspace = true }
+proc-macro2 = { workspace = true, features = ["span-locations"] } # exact source lines in the source checks
 # P4-baseline-fix (KVO cross-process serialization). Cross-process
 # advisory file-lock used by the macOS-appearance-touching seam tests
 # (`seam_d10_l7_kvo_coherence_concurrency`, `seam_d3_l7_nsappearance_decoding`)

@@ -117,7 +117,7 @@ fn fresh_harness() -> HeadlessHarness<WidgetApp> {
     {
         let __w606_mount_app = WidgetApp::new(|| WidgetApp::root(InertBody));
         let __w606_mount_size = VIEWPORT;
-        openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+        openapp_widget::test_support::MountSpec::new(__w606_mount_size)
             .unpainted()
             .install(__w606_mount_app)
     }

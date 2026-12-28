@@ -54,8 +54,8 @@ fn src_file(rel: &str) -> String {
 /// Drop every line whose first non-whitespace token starts a line comment, so a
 /// COMMENT cannot green a code-structure assertion.
 fn strip_comment_lines(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

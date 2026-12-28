@@ -141,7 +141,7 @@ fn a_composite_popup_commits_its_children_inside_its_intrinsic_box() {
         let mut harness = {
             let __w606_mount_app = app;
             let __w606_mount_size = WINDOW;
-            openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+            openapp_widget::test_support::MountSpec::new(__w606_mount_size)
                 .unpainted()
                 .install(__w606_mount_app)
         };

@@ -3,9 +3,7 @@
 mod rda_source;
 pub use openapp_widgets_testkit as common;
 mod conf_w5100_primary_selected;
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
+use openapp_widgets_style_support as style_support;
 
 mod conf_w5201_optional_number;
 mod conf_w721b_the_chrome_hooks_are_retired;

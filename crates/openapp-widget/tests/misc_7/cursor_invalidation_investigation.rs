@@ -50,11 +50,11 @@ fn stationary_cursor_updates_after_mutation_resize_and_removal() {
             let calls = Rc::new(RefCell::new(Vec::new()));
             let output = calls.clone();
             runtime.bind_window_sink(std::rc::Rc::new(
-                openapp_widgets_testkit::RecordingWindowSink::with_observer({
+                openapp_widget::test_support::RecordingWindowSink::with_observer({
                     let callback: std::rc::Rc<dyn Fn(openapp_geo::CursorIcon)> =
                         Rc::new(move |icon| output.borrow_mut().push(icon));
                     std::rc::Rc::new(move |event| match event {
-                        openapp_widgets_testkit::WindowSinkEvent::CursorIcon(value) => {
+                        openapp_widget::test_support::WindowSinkEvent::CursorIcon(value) => {
                             callback(value);
                             true
                         }

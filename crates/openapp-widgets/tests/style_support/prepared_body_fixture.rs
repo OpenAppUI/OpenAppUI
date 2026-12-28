@@ -7,7 +7,7 @@ use openapp_widget::{GeometryCtx, PaintCtx, Widget};
 use openapp_widgets_testkit::FixtureGeometry;
 
 // Return authority for callers whose later assertions read the same geometry.
-pub(crate) fn paint(
+pub fn paint(
     widget: &dyn Widget,
     ctx: &mut PaintCtx<'_>,
     bounds: Rect<Committed>,

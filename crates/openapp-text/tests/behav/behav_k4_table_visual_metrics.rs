@@ -386,7 +386,7 @@ fn k4_row_gap_constant_is_retired_from_the_layout_ssot() {
     // stripped) so a doc mention cannot satisfy it and a hidden gap cannot hide.
     let path = format!("{}/src/doc_layout.rs", env!("CARGO_MANIFEST_DIR"));
     let src = fs::read_to_string(&path).expect("doc_layout.rs readable");
-    let code: String = xtask::walk::lex(&src)
+    let code: String = openapp_test_source::walk::lex(&src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned();

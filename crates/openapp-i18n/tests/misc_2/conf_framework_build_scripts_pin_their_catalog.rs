@@ -28,7 +28,7 @@ fn framework_build_scripts_never_read_openapp_i18n_dir() {
         .collect();
     entries.sort();
     for script in entries {
-        let lexed = xtask::walk::read_source(&script).expect("build script lexes");
+        let lexed = openapp_test_source::walk::read_source(&script).expect("build script lexes");
         let code = lexed.without_comments();
         let mentions = code.matches("OPENAPP_I18N_DIR").count();
         if mentions == 0 {

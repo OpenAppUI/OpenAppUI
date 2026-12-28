@@ -303,7 +303,7 @@ fn a_widget_in_the_main_window_gets_its_window_handle() {
                 .0,
             )
         });
-        let mut h = openapp_widgets_testkit::MountSpec::new(DEFAULT_SIZE).install(app);
+        let mut h = openapp_widget::test_support::MountSpec::new(DEFAULT_SIZE).install(app);
         for _ in 0..3 {
             let _ = h.tick();
         }

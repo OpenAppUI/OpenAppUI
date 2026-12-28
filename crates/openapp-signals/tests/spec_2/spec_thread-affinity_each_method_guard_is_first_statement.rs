@@ -194,9 +194,9 @@ fn read_src(relative: &str) -> String {
 /// the "first statement" check sees the first executable token, not a
 /// doc-comment or a blank line.
 fn first_executable_line(body: &str) -> String {
-    // The one lexer (`xtask::walk`) blanks comments, so the first non-blank
+    // The one lexer (`openapp_test_source::walk`) blanks comments, so the first non-blank
     // line of its view is the first executable one.
-    xtask::walk::lex(body)
+    openapp_test_source::walk::lex(body)
         .expect("source-presence input must lex")
         .without_comments()
         .lines()

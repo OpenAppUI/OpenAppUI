@@ -133,8 +133,8 @@ fn src_file(rel: &str) -> String {
 /// writing the spec'd election in a COMMENT cannot green these tests — only real
 /// code can. (Mirrors `tests/spec_red_scale_factor_plumbing.rs`.)
 fn strip_comment_lines(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

@@ -1,7 +1,7 @@
 //! Populated document editors in the canonical widget/style census.
 use openapp_signals::Signal;
 use openapp_widgets::*;
-pub(crate) fn collection() -> CollectionView<openapp_model::VecModel<u32>, Text, u32> {
+pub fn collection() -> CollectionView<openapp_model::VecModel<u32>, Text, u32> {
     collection_view(
         openapp_model::VecModel::from((0..40).collect::<Vec<_>>()),
         // The second tile: a tile with a neighbour on BOTH sides, so either
@@ -18,7 +18,7 @@ pub(crate) fn collection() -> CollectionView<openapp_model::VecModel<u32>, Text,
     )
     .tile_size(120.0, 80.0, 8.0)
 }
-pub(crate) fn paging() -> InfiniteScroll {
+pub fn paging() -> InfiniteScroll {
     use std::rc::Rc;
     let owner = openapp_signals::SignalScope::new();
     let model = Rc::new(openapp_model::PagedListModel::new(
@@ -44,7 +44,7 @@ pub(crate) fn paging() -> InfiniteScroll {
     });
     infinite_scroll(list, paging).manual(true)
 }
-pub(crate) fn timeline() -> TimelineView {
+pub fn timeline() -> TimelineView {
     TimelineView::new(Signal::new(
         TimelineDocument::new(
             TimelineTimebase::default(),
@@ -66,7 +66,7 @@ pub(crate) fn timeline() -> TimelineView {
     ))
     .unwrap()
 }
-pub(crate) fn graph() -> NodeGraph {
+pub fn graph() -> NodeGraph {
     NodeGraph::new(Signal::new(
         GraphDocument::new(
             vec![
@@ -100,14 +100,14 @@ pub(crate) fn graph() -> NodeGraph {
     ))
     .unwrap()
 }
-pub(crate) fn diff() -> DiffView<openapp_text::GapBuffer, openapp_text::GapBuffer> {
+pub fn diff() -> DiffView<openapp_text::GapBuffer, openapp_text::GapBuffer> {
     DiffView::new(
         openapp_text::SharedTextModel::new(openapp_text::GapBuffer::from("before\n")),
         openapp_text::SharedTextModel::new(openapp_text::GapBuffer::from("after\n")),
     )
 }
 
-pub(crate) fn tokens() -> TokenField<u64> {
+pub fn tokens() -> TokenField<u64> {
     TokenField::new(
         Signal::new(vec![1]),
         Signal::new(vec![
@@ -117,7 +117,7 @@ pub(crate) fn tokens() -> TokenField<u64> {
     )
     .label("Assignees")
 }
-pub(crate) fn board() -> KanbanBoard {
+pub fn board() -> KanbanBoard {
     // Three lanes and a lane of two cards: the board scrolls on both axes at
     // EVERY reading scale. (A viewport that only starts to overflow under a
     // larger scale flashes its bar on a fresh mount and not on the change.)
@@ -137,7 +137,7 @@ pub(crate) fn board() -> KanbanBoard {
     .unwrap()
 }
 
-pub(crate) fn preview() -> PrintPreview {
+pub fn preview() -> PrintPreview {
     let mut doc = openapp_text::RichDocModel::new();
     doc.push_paragraph("Native print preview", openapp_text::RichStyle::default());
     // Enough lines for several pages: the page list scrolls at EVERY reading
@@ -164,7 +164,7 @@ pub(crate) fn preview() -> PrintPreview {
     .unwrap()
 }
 
-pub(crate) fn pivot() -> PivotView<u64> {
+pub fn pivot() -> PivotView<u64> {
     use openapp_model::*;
     let mut fields = PivotFields::new();
     let team = fields.field("Team", |r: &(u64, String, i64)| r.1.clone());
@@ -181,7 +181,7 @@ pub(crate) fn pivot() -> PivotView<u64> {
     .unwrap();
     PivotView::new(model)
 }
-pub(crate) fn scheduler() -> SchedulerView {
+pub fn scheduler() -> SchedulerView {
     SchedulerView::new(
         Signal::new(ScheduleDocument::new(vec![ScheduleEvent::new(
             ScheduleEventId::new(1),

@@ -407,8 +407,8 @@ fn read_crate_src(rel: &str) -> String {
 /// (e.g. "the pre-E7 eager `vec![0; sb_pixel_count]` ... is CUT") must not
 /// false-trip the "this token is absent" guard.
 fn strip_line_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

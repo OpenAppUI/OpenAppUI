@@ -19,7 +19,7 @@ exclude = ["tests/"]  # tests and goldens never ship (one-package release; crate
 # propagate to downstream consumers.
 [dependencies]
 [dev-dependencies]
-xtask = { path = "../../xtask" }  # heat 3 / U5-4: the test lane reads source through the one lexer (`xtask::walk`)
+openapp-test-source = { workspace = true }  # the source checks read the workspace through its one lexer
 proptest = { workspace = true }
 # api-h3 lane P (A35): this crate's own integration tests build fixture ids
 # through the `__test-support` door (the self-dev-dep pattern of openapp-model).

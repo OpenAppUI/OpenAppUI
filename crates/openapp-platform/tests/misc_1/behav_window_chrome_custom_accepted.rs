@@ -82,7 +82,7 @@ fn app_rs() -> String {
 /// The source with its comments blanked (the one lexer), so a comment cannot
 /// satisfy a check.
 fn code_only(src: &str) -> String {
-    xtask::walk::lex(src)
+    openapp_test_source::walk::lex(src)
         .expect("src/app.rs lexes")
         .without_comments()
         .to_owned()

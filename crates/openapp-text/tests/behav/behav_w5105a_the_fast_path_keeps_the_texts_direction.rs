@@ -558,7 +558,8 @@ fn no_paragraph_bypasses_the_right_to_left_rule() {
                     stack.push(p);
                 } else if p.extension().is_some_and(|x| x == "rs") {
                     let text = std::fs::read_to_string(&p).expect("read");
-                    let lexed = xtask::walk::lex(&text).expect("source-presence input must lex");
+                    let lexed = openapp_test_source::walk::lex(&text)
+                        .expect("source-presence input must lex");
                     let code: String = lexed
                         .without_comments()
                         .lines()

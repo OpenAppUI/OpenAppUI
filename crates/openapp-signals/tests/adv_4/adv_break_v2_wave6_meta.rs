@@ -148,7 +148,7 @@ fn read_witness(name: &str) -> String {
 /// silently fails to match any assertion message that wrapped mid-phrase,
 /// which is how a source-presence probe rots without anyone noticing.
 fn flattened(body: &str) -> String {
-    xtask::walk::lex(body)
+    openapp_test_source::walk::lex(body)
         .expect("source-presence input must lex")
         .without_delimiters()
         .replace("\\\n", " ")

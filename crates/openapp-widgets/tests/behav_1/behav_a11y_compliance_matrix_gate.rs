@@ -124,10 +124,7 @@ use common::on_main;
 mod ax_catalog;
 use ax_catalog::{Kind, CATALOG, EXPECTED_CATALOG_LEN};
 
-// Shared test support: each family consumes a different census adapter.
-#[allow(dead_code)]
-#[path = "../style_support/census_identities.rs"]
-mod census_identities;
+use openapp_widgets_style_support::census_identities;
 
 // ════════════════════════════════════════════════════════════════════════
 // ENROLLMENT GATE — the census bijection (a new widget FAILS until enrolled).

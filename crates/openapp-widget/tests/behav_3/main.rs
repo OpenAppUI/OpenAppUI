@@ -15,3 +15,9 @@ mod behav_h2_u5_10_file_drop_through_drop_decl;
 mod behav_boxed_widget_answers_activation;
 mod behav_file_drop_operations;
 mod behav_u4_16_one_root_classifier;
+
+// The dump code of `openapp-widgets-testkit`. Depending on that crate would rebuild
+// `openapp-widgets` for this crate's tests after every change to this crate.
+#[allow(dead_code)] // only `dump_with_traces` is used here
+#[path = "../../../openapp-widgets-testkit/src/dump.rs"]
+mod dump;

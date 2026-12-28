@@ -235,7 +235,7 @@ fn read_only_handle_has_no_write_route() {
     //    are blanked first (the one lexer) — this file's own banner and lib.rs's
     //    module doc both say the WORDS "no separate `Memo<T>` type", which is the
     //    contract, not a violation of it.
-    let lib = xtask::walk::lex(LIB_SRC).expect("source-presence input must lex");
+    let lib = openapp_test_source::walk::lex(LIB_SRC).expect("source-presence input must lex");
     let memo_code: Vec<&str> = lib
         .without_comments()
         .lines()

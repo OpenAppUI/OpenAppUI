@@ -107,14 +107,30 @@ fn inspect(items: &[Item], site: &str, missing: &mut Vec<String>) {
         }
     }
 }
+/// Can `source` hold a float literal with one of these digit runs, wherever its point,
+/// exponent and `_` separators are? Text search, so a `false` spares parsing the file.
+fn may_spell_float(source: &str, digits: &[&str]) -> bool {
+    let run: String = source.chars().filter(|c| !matches!(c, '.' | '_')).collect();
+    digits.iter().any(|d| run.contains(d))
+}
+/// Can `inspect` flag anything in `source`? Each of its rules needs a `Color` type, a
+/// `luminance` call or a legacy constant.
+fn may_do_color_math(source: &str) -> bool {
+    source.contains("Color")
+        || source.contains("luminance")
+        || may_spell_float(source, &["3928", "4045", "2126"])
+}
 fn sweep(dir: &Path, missing: &mut Vec<String>) {
     for e in fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
         if p.is_dir() {
             sweep(&p, missing);
         } else if p.extension().is_some_and(|e| e == "rs") {
-            let parsed = syn::parse_file(&fs::read_to_string(&p).unwrap())
-                .expect("color sources must parse");
+            let source = fs::read_to_string(&p).unwrap();
+            if !may_do_color_math(&source) {
+                continue;
+            }
+            let parsed = syn::parse_file(&source).expect("color sources must parse");
             inspect(&parsed.items, &p.display().to_string(), missing);
         }
     }
@@ -158,6 +174,24 @@ fn color_primitives_have_one_home() {
         "missing Color primitives: {absent:?}; duplicate arithmetic:\n{}",
         duplicates.join("\n")
     );
+}
+// SEAM-TEST-TAXONOMY: cell=D7 × L2; kind=structural; mechanism=the text filter that spares parsing keeps every spelling of a curve constant and drops a file without one
+#[test]
+fn the_text_filter_keeps_every_spelling_of_a_constant() {
+    let curve = ["3928", "4045", "31308", "1292"];
+    for spelling in [
+        "0.03928",
+        "3.928e-2",
+        "0.039_28",
+        "12.92",
+        "1.292E1",
+        "0.003_130_8",
+    ] {
+        assert!(may_spell_float(spelling, &curve), "{spelling}");
+    }
+    assert!(!may_spell_float("let a = 0.5 + 2.4;", &curve));
+    assert!(may_do_color_math("fn f(x: f32) -> bool { x > 0.040_45 }"));
+    assert!(!may_do_color_math("fn f(x: f32) -> f32 { x + 1.0 }"));
 }
 // SEAM-TEST-TAXONOMY: cell=D7 × L2; kind=behavioural; mechanism=the actual public glyph pole chooses the higher measured WCAG contrast in the threshold band, with black/white controls
 #[test]

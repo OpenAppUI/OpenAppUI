@@ -8,9 +8,7 @@
 mod rda_source;
 pub use openapp_widgets_testkit as common;
 
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
+use openapp_widgets_style_support as style_support;
 
 mod conf_style_every_focusable_control_shows_a_focus_visual;
 mod conf_style_every_styled_widget_honours_opacity;

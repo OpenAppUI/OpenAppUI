@@ -6,10 +6,8 @@
 #[allow(unused_imports)]
 #[path = "../support/source_tree.rs"]
 mod rda_source;
+use openapp_widgets_style_support as style_support;
 pub use openapp_widgets_testkit as common;
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
 
 mod behav_p62_form_shared_label_column;
 mod behav_p62_form_stub_coverage;

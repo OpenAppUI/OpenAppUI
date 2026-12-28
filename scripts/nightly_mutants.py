@@ -10,7 +10,8 @@ and every run goes on where the last one ended:
 
     plan      lists the mutants, leaves out those with a result, and shares the rest over the
               runners by the time they are expected to take, the quickest crates first
-    run       tests one runner's share
+    reach     records which tests reach which mutants, for the crates in PICKED
+    run       tests one runner's share, with cargo-mutants or, for those crates, judge_mutants.py
     remember  adds the runners' results to the kept ones and reports the state of the workspace
 
 A result belongs to the text of the function it was found in, wherever in its file that moves to.
@@ -21,6 +22,7 @@ change: testing those again would repeat most of the work after every release.
 """
 import argparse
 from collections import Counter, defaultdict
+import gzip
 import hashlib
 import json
 import math
@@ -30,7 +32,11 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+
+import judge_mutants
+import reached_tests
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNNERS = 10
@@ -63,7 +69,7 @@ CRATES = {
     "openapp-text": (31, 390),
     "openapp-trace": (10, 100),
     "openapp-widget": (75, 480),
-    "openapp-widgets": (580, 2700),
+    "openapp-widgets": (40, 2400),
 }
 
 # A share is planned a little too long, so that a runner seldom ends early. What it does not reach
@@ -74,9 +80,28 @@ FILL = 1.1
 # `iter_tsv` does it in three tests at once). That can use up a runner's 16 GB, and GitHub then shuts
 # the runner down, so each test process gets this much address space and fails beyond it.
 TEST_MEMORY = 3 * 1024**3
+TEST_RUNNER = f"prlimit --as={TEST_MEMORY} --core=0"
 
 # Helpers for tests that live among the source files: a mutant there says nothing about the product.
 TEST_CODE = ["**/test_support/**", "**/test_support.rs", "**/*_tests.rs"]
+
+# Extra cargo options for a crate's tests. The tests that draw with the graphics card compile only with
+# this feature; without them every mutant in that code would be missed. They run on the software
+# Vulkan driver that .github/actions/setup-rust installs. The program left out is no test harness: it
+# opens a window as soon as nextest asks it for its tests.
+OPTIONS = {
+    "openapp-paint": ("--features", "openapp-paint/__graphite-test-support",
+                      "-E", "not binary(compositor_resource_churn)"),
+}
+
+# Crates whose mutants are tested with the tests that reach them before all others. That needs a record
+# of every test first, which is only worth it where running all tests takes minutes. openapp-grid is
+# here because it is quick: the trial run of a pull request tests this way of working with it.
+PICKED = ("openapp-grid", "openapp-widgets")
+
+# Crates with other options are tested one after another. The next ones wait for the next run when
+# there are fewer minutes left than this: building and running the unchanged tests comes first.
+NEXT_CRATES = 30
 
 STATUS = {"CaughtMutant": "caught", "MissedMutant": "missed", "Timeout": "timeout", "Unviable": "unviable"}
 
@@ -86,7 +111,8 @@ def crate_of(name):
 
 
 def empty_state():
-    """results: key -> [status, seconds, crate version, name], oldest first.
+    """results: key -> [status, seconds, crate version, name], oldest first. The status "waiting" is no
+    result yet: the tests that reach the mutant did not notice it, and all tests have still to run.
     crates: crate -> {"start": seconds before the first mutant, "unbuilt": files the tests never build}.
     first: crate -> the untested mutants it had when it was first planned; later ones are new code."""
     return {"results": {}, "crates": {}, "first": {}}
@@ -105,20 +131,27 @@ def mutant_key(mutant, lines):
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:20]
 
 
-def list_mutants(crates):
-    """crate -> {key: name} for every mutant of the source as it is now."""
+def listed_mutants(crates):
+    """(key, what cargo-mutants says about it) for every mutant of the source as it is now."""
     line = ["cargo", "mutants", "--list", "--json"]
     for crate in crates:
         line += ["--package", crate]
     for glob in TEST_CODE:
         line += ["--exclude", glob]
     listed = json.loads(subprocess.run(line, cwd=ROOT, stdout=subprocess.PIPE, check=True).stdout)
-    found, texts = {crate: {} for crate in crates}, {}
+    texts = {}
     for mutant in listed:
         path = mutant["file"]
         if path not in texts:
             texts[path] = (ROOT / path).read_text(encoding="utf-8").split("\n")
-        found[mutant["package"]][mutant_key(mutant, texts[path])] = mutant["name"]
+        yield mutant_key(mutant, texts[path]), mutant
+
+
+def list_mutants(crates):
+    """crate -> {key: name}"""
+    found = {crate: {} for crate in crates}
+    for key, mutant in listed_mutants(crates):
+        found[mutant["package"]][key] = mutant["name"]
     return found
 
 
@@ -131,8 +164,9 @@ def crate_versions(crates):
 def costs(state):
     """crate -> (seconds per mutant, seconds before the first one), measured where possible."""
     seconds = defaultdict(list)
-    for _, spent, _, name in state["results"].values():
-        seconds[crate_of(name)].append(spent)
+    for status, spent, _, name in state["results"].values():
+        if status != "waiting":
+            seconds[crate_of(name)].append(spent)
     result = {}
     for crate, (each, start) in CRATES.items():
         recent = seconds[crate][-300:]
@@ -152,7 +186,8 @@ def buildable(current, state):
 def to_test(current, versions, state):
     """What to test, in order, each crate -> [key]: new and changed code, the rest of the first pass,
     and missed mutants whose crate has changed since."""
-    results, first = state["results"], {crate: set(keys) for crate, keys in state["first"].items()}
+    results = {key: result for key, result in state["results"].items() if result[0] != "waiting"}
+    first = {crate: set(keys) for crate, keys in state["first"].items()}
     new = {crate: [key for key in keys if key not in results and key not in first.get(crate, keys)]
            for crate, keys in current.items()}
     rest = {crate: [key for key in keys if key not in results and key in first.get(crate, keys)]
@@ -202,6 +237,8 @@ def plan(args):
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "plan.json").write_text(json.dumps({
         "shares": [{crate: {current[crate][key]: key for key in keys} for crate, keys in share.items()} for share in shares],
+        "waiting": [key for key, (status, _, version, name) in state["results"].items()
+                    if status == "waiting" and versions.get(crate_of(name)) == version],
         "current": current, "versions": versions, "minutes": args.minutes}), encoding="utf-8")
     (args.output / "state.json").write_text(json.dumps(state), encoding="utf-8")
     for number, share in enumerate(shares):
@@ -209,7 +246,42 @@ def plan(args):
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as out:
             out.write(f"runners={json.dumps(list(range(len(shares))))}\n")
+            out.write(f"picked={'+'.join(crate for crate in PICKED if any(crate in share for share in shares))}\n")
     return 0
+
+
+# ---- reach ----
+
+def reach(args):
+    """Write <crate>.json.gz for every planned crate in PICKED, unless it is already there: its tests,
+    and its mutants with the tests that reach them."""
+    planned = json.loads(args.plan.read_text(encoding="utf-8"))
+    args.output.mkdir(parents=True, exist_ok=True)
+    for crate in PICKED:
+        path = args.output / f"{crate}.json.gz"
+        if path.exists() or not any(crate in share for share in planned["shares"]):
+            continue
+        with tempfile.TemporaryDirectory() as folder:
+            reached_tests.record(crate, Path(folder), OPTIONS.get(crate, ()))
+            keys, mutants = zip(*listed_mutants([crate]))
+            found = reached_tests.match(Path(folder), mutants)
+        kept = {key: {name: mutant[name] for name in ("name", "file", "function", "span", "genre", "replacement")}
+                | {"reached_by": reached} for key, mutant, reached in zip(keys, mutants, found["reached"], strict=True)}
+        numbers = sorted(int(reached, 16).bit_count() for reached in found["reached"])
+        print(f"{crate}: {len(found['tests'])} tests; {numbers.count(0)} of {len(numbers)} mutants are reached by none, "
+              f"half of them by at most {numbers[len(numbers) // 2]}", flush=True)
+        with gzip.open(path, "wt", encoding="utf-8") as out:
+            json.dump({"tests": found["tests"], "mutants": kept}, out)
+    return 0
+
+
+def read_reach(path):
+    """(tests, mutants) as judge_mutants.Judge takes them."""
+    with gzip.open(path, "rt", encoding="utf-8") as file:
+        kept = json.load(file)
+    for mutant in kept["mutants"].values():
+        mutant["reached_by"] = int(mutant["reached_by"], 16)
+    return kept["tests"], kept["mutants"]
 
 
 # ---- run ----
@@ -234,7 +306,8 @@ def build(crates):
     found = {}
     for crate in crates:
         started = time.monotonic()
-        subprocess.run(["cargo", "nextest", "run", "--no-run", "--package", crate], cwd=ROOT, check=True)
+        subprocess.run(["cargo", "nextest", "run", "--no-run", "--package", crate, *OPTIONS.get(crate, ())],
+                       cwd=ROOT, check=True)
         found[crate] = {"start": time.monotonic() - started}
     built = sources_read(target / "debug" / "deps")
     for crate in crates:
@@ -246,8 +319,16 @@ def build(crates):
     return found
 
 
+def by_options(crates):
+    """The crates in lists that one cargo-mutants run can test, which has the same options for all."""
+    groups = defaultdict(list)
+    for crate in crates:
+        groups[OPTIONS.get(crate, ())].append(crate)
+    return list(groups.values())
+
+
 def test_command(crates, output):
-    line = ["cargo", "mutants"]
+    line = ["cargo", "mutants", *(f"--cargo-arg={option}" for option in OPTIONS.get(crates[0], ()))]
     for crate in crates:
         line += ["--package", crate]
     for glob in TEST_CODE:
@@ -256,7 +337,7 @@ def test_command(crates, output):
     # does not always cut off the same files. Caught mutants are printed too, so the log still tells
     # the result if the runner is lost.
     return line + ["--iterate", "--shuffle", "--caught", "--unviable", "--in-place", "--test-tool", "nextest",
-                   "--timeout-multiplier", "3", "--minimum-test-timeout", "60", "--output", str(output), "--", "--fail-fast"]
+                   "--timeout-multiplier", "3", "--minimum-test-timeout", "60", "--output", str(output), "--", "--max-fail=1:immediate"]
 
 
 def skip_all_but(names, current, output):
@@ -269,7 +350,7 @@ def skip_all_but(names, current, output):
 
 def run_for(line, seconds):
     """Run `line`; after `seconds`, interrupt it as Ctrl-C would. Returns (exit code, stopped)."""
-    env = dict(os.environ, CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=f"prlimit --as={TEST_MEMORY} --core=0")
+    env = dict(os.environ, CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=TEST_RUNNER)
     process = subprocess.Popen(line, cwd=ROOT, env=env, start_new_session=True)
     try:
         return process.wait(timeout=seconds), False
@@ -327,14 +408,39 @@ def run(args):
     unbuilt = {path for crate in crates for path in built[crate]["unbuilt"]}
     print(f"not built by these tests on Linux, so skipped: {', '.join(sorted(unbuilt)) or 'nothing'}", flush=True)
     keys = {name: key for names in share.values() for name, key in names.items() if name.split(":", 1)[0] not in unbuilt}
-    found, baseline, code, stopped = {}, 0, 0, False
-    if keys:
-        skip_all_but(keys, {crate: planned["current"][crate] for crate in crates}, args.output)
-        left = max(60, planned["minutes"] * 60 - (time.monotonic() - started))
-        code, stopped = run_for(test_command(crates, args.output), left)
-        found, baseline = read_outcomes(args.output)
+    found, codes, broken, stopped = {}, [], [], False
+    wanted = dict.fromkeys(map(crate_of, keys))
+    # Without a record, cargo-mutants tests such a crate too: it needs longer, but nothing is lost.
+    picked = [crate for crate in wanted if args.reach and (args.reach / f"{crate}.json.gz").exists()]
+    groups = by_options(crate for crate in wanted if crate not in picked) + [[crate] for crate in picked]
+    for number, group in enumerate(groups):
+        left = planned["minutes"] * 60 - (time.monotonic() - started)
+        if number and left < NEXT_CRATES * 60:
+            stopped = True
+            break
+        if group[0] in picked:
+            own = [key for name, key in keys.items() if crate_of(name) == group[0]]
+            tests, mutants = read_reach(args.reach / f"{group[0]}.json.gz")
+            judge = judge_mutants.Judge(group[0], mutants, tests, TEST_RUNNER, time.monotonic() + max(60, left))
+            if ready := judge.check_unchanged():
+                found |= {mutants[key]["name"]: result for key, result in judge.run(own, planned["waiting"]).items()}
+                stopped = len(judge.results) < len(own) or bool(judge.waiting)
+            if not ready or judge.broken:
+                broken += group
+            built[group[0]]["start"] += judge.full
+            continue
+        output = args.output / f"part-{number}"
+        skip_all_but(keys, {crate: planned["current"][crate] for crate in group}, output)
+        code, stopped = run_for(test_command(group, output), max(60, left))
+        codes.append(code if not stopped else 0)
+        outcomes, baseline = read_outcomes(output)
+        found.update(outcomes)
+        if baseline is None:
+            broken += group
+        for crate in group:
+            built[crate]["start"] += (baseline or 0) / len(group)
     for crate in crates:
-        built[crate]["start"] = round(built[crate]["start"] + (baseline or 0) / len(crates), 1)
+        built[crate]["start"] = round(built[crate]["start"], 1)
     # A name that is not in the share would be a mistake in the skip list; it must not get a result.
     results = {keys[name]: [status, seconds, versions[crate_of(name)], name]
                for name, (status, seconds) in found.items() if name in keys}
@@ -342,21 +448,23 @@ def run(args):
     (args.output / "results.json").write_text(json.dumps({"results": results, "crates": built}), encoding="utf-8")
     counts = Counter(result[0] for result in results.values())
     lines = [f"### {', '.join(crates)}", "",
-             f"Tested {len(results)} of {len(keys)} changes"
+             f"Tested {len(results) - counts["waiting"]} of {len(keys)} changes"
              + (", then stopped at the time limit" if stopped else "")
-             + f". The tests noticed {percent(counts)}. Only the crate's own tests ran.", ""]
+             + f". The tests noticed {percent(counts)}. Only the crate's own tests ran."
+             + (f" {counts['waiting']} more got past the tests that reach them and wait for a run of all tests."
+                if counts["waiting"] else ""), ""]
     for title, status in (("Missed", "missed"), ("Timed out", "timeout")):
         lines += folded(title, sorted(result[3] for result in results.values() if result[0] == status))
     publish(lines)
-    print(f"{(time.monotonic() - started) / 60:.0f} minutes, cargo-mutants exit {code}")
-    if keys and baseline is None:
-        print("the unchanged tests did not pass, so no mutant was judged", file=sys.stderr)
+    print(f"{(time.monotonic() - started) / 60:.0f} minutes, cargo-mutants exit {codes}")
+    if broken:
+        print(f"the unchanged tests did not pass, or the work stopped for another reason: {', '.join(broken)}", file=sys.stderr)
         return 1
     if len(results) != len(found):
         print("cargo-mutants tested mutants outside this runner's share", file=sys.stderr)
         return 1
     # 0: all caught, 2: some missed, 3: some timed out. Missed mutants are the result, not a failure.
-    return 0 if stopped or code in (0, 2, 3) else 1
+    return 0 if set(codes) <= {0, 2, 3} else 1
 
 
 # ---- remember ----
@@ -398,7 +506,7 @@ def remember(args):
              "| --- | --- | --- | --- | --- | --- | --- |"]
     missed, seconds = [], 0.0
     for crate, keys in current.items():
-        results = [state["results"][key] for key in keys if key in state["results"]]
+        results = [state["results"][key] for key in keys if key in state["results"] and state["results"][key][0] != "waiting"]
         counts = Counter(result[0] for result in results)
         missed += [result[3] for result in results if result[0] == "missed"]
         left = len(new[crate]) + len(rest[crate])
@@ -423,8 +531,13 @@ def main(argv=None):
     one.add_argument("--minutes", type=float, default=300, help="time for each runner, builds included")
     one.add_argument("--limit", type=int, help="the most mutants per runner")
     one.add_argument("--salt", default="", help="changes the order in which mutants are taken")
+    one = commands.add_parser("reach")
+    one.set_defaults(do=reach)
+    one.add_argument("--plan", type=Path, required=True)
+    one.add_argument("--output", type=Path, required=True)
     one = commands.add_parser("run")
     one.set_defaults(do=run)
+    one.add_argument("--reach", type=Path, help="the folder that `reach` wrote")
     one.add_argument("--plan", type=Path, required=True)
     one.add_argument("--runner", type=int, required=True)
     one.add_argument("--output", type=Path, required=True)

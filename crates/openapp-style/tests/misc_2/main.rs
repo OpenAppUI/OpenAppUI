@@ -39,8 +39,6 @@ mod seam_accessibility_signal_default_backend;
 mod seam_accessibility_signal_set_if_changed_drops_duplicate;
 mod seam_d7_l2_per_widget_per_pseudo_state_semantic_cascade;
 #[cfg(feature = "hot-reload")]
-mod seam_hot_reload_about_to_wait_auto_pump;
-#[cfg(feature = "hot-reload")]
 mod seam_hot_reload_b3_token_vocab_end_to_end;
 #[cfg(feature = "hot-reload")]
 mod seam_hot_reload_editor_save_patterns;

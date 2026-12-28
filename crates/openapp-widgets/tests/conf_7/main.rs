@@ -5,10 +5,8 @@
 //! `cargo nextest run -p openapp-widgets -E "test(<module>::)"`.
 #[path = "../support/source_tree.rs"]
 mod rda_source;
+use openapp_widgets_style_support as style_support;
 pub use openapp_widgets_testkit as common;
-#[allow(dead_code, unused_imports)]
-#[path = "../style_support/mod.rs"]
-mod style_support;
 // The shared clip constructors are exercised by conf_6; these fixtures use full-window clips.
 #[path = "../style_support/findbar_fixture.rs"]
 mod findbar_fixture;

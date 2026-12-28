@@ -27,15 +27,15 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(src_dir().join(rel)).expect("source file is readable")
 }
 
-fn lexed(source: &str) -> xtask::walk::Lexed {
-    xtask::walk::lex(source).expect("source lexes")
+fn lexed(source: &str) -> openapp_test_source::walk::Lexed {
+    openapp_test_source::walk::lex(source).expect("source lexes")
 }
 
 /// `(line number, text)` of every doc comment, read through the one lexer.
 fn doc_lines(source: &str) -> Vec<(usize, String)> {
     lexed(source)
         .comments()
-        .filter(|c| c.kind != xtask::walk::CommentKind::Plain)
+        .filter(|c| c.kind != openapp_test_source::walk::CommentKind::Plain)
         .map(|c| (c.line, c.text.trim().to_owned()))
         .collect()
 }
@@ -43,7 +43,7 @@ fn doc_lines(source: &str) -> Vec<(usize, String)> {
 fn module_doc(source: &str) -> String {
     lexed(source)
         .comments()
-        .filter(|c| c.kind == xtask::walk::CommentKind::InnerDoc)
+        .filter(|c| c.kind == openapp_test_source::walk::CommentKind::InnerDoc)
         .map(|c| c.text.trim().to_owned())
         .collect::<Vec<_>>()
         .join("\n")

@@ -525,6 +525,11 @@ fn the_memo_equality_tier_is_declared_where_every_crate_can_reach_it() {
              `R` belongs to the caller; this crate has no value-type memo-equality declarations.",
         ),
         (
+            "openapp-test-source",
+            "dev-dependency-only reader of the workspace's own source for source checks. No \
+             app links it, so its types are never the output of a `derived`.",
+        ),
+        (
             "openapp-widgets-testkit",
             "dev-dependency-only test helper crate (the former openapp-widgets/tests/common): it \
          owns no public value types that flow through a `derived` output — everything it \

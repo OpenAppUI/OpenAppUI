@@ -103,7 +103,16 @@ impl<'ast> Visit<'ast> for Reads {
         visit::visit_expr_call(self, node);
     }
 }
+/// Whether the file names an environment module and one of its readers. Without
+/// both, neither detector below has anything to find, so it need not be parsed.
+fn may_read_the_environment(source: &str) -> bool {
+    let named = |words: &[&str]| words.iter().any(|word| xtask::walk::has_word(source, word));
+    named(&["env", "openapp_env"]) && named(&["var", "var_os", "env_flag"])
+}
 fn reads(source: &str) -> Vec<(String, String, String)> {
+    if !may_read_the_environment(source) {
+        return Vec::new();
+    }
     let parsed = syn::parse_file(source).expect("valid framework source");
     let mut r = Reads::default();
     r.visit_file(&parsed);
@@ -490,6 +499,9 @@ impl<'ast> Visit<'ast> for PresenceReads {
     }
 }
 fn presence_reads(source: &str) -> Vec<String> {
+    if !may_read_the_environment(source) {
+        return Vec::new();
+    }
     let mut r = PresenceReads::default();
     r.visit_file(&syn::parse_file(source).unwrap());
     r.offenders

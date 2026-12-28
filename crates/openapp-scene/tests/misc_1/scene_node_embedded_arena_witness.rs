@@ -23,7 +23,7 @@
 //!    re-homed capability: mount the container node DIRECTLY (it is a
 //!    `Widget`); its embedded leaf is arena-reachable and focusable.
 //!    (The end-to-end dispatch/caret/multi-cursor witness lives in
-//!    `scene_embedded_caret_dispatch_seam.rs`.)
+//!    `openapp-widgets`' `scene_embedded_caret_dispatch_seam.rs`.)
 //! 2. `scene_mounted_nodes_stay_out_of_the_arena` — the canvas leaf
 //!    contract: mounting the SAME node type through a `SceneView`
 //!    contributes ZERO arena nodes; scene nodes are canvas content.

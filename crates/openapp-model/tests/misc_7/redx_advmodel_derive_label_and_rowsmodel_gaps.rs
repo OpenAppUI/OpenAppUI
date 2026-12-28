@@ -92,8 +92,8 @@ fn read_crate_source(rel: &str) -> String {
 /// inside a doc comment cannot satisfy the assertions below (the AP#15
 /// comment-match robustness fix).
 fn code_only(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

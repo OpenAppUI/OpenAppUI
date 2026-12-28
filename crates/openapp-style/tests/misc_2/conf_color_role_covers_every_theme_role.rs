@@ -49,8 +49,8 @@ fn style_src(rel: &str) -> String {
 /// Code with `//` line comments removed, so a name that appears only in prose
 /// cannot stand in for a declaration (AP#15).
 fn strip_line_comments(src: &str) -> String {
-    // Heat 3 / U5-4: the one source view (`xtask::walk`).
-    xtask::walk::lex(src)
+    // Heat 3 / U5-4: the one source view (`openapp_test_source::walk`).
+    openapp_test_source::walk::lex(src)
         .expect("source-presence input must lex")
         .without_comments()
         .to_owned()

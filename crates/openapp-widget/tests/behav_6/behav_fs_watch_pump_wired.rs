@@ -37,7 +37,7 @@ fn a_harness_tick_pumps_a_live_fs_watch_into_its_signal() {
             width: 200.0,
             height: 100.0,
         };
-        openapp_widgets_testkit::MountSpec::new(__w606_mount_size)
+        openapp_widget::test_support::MountSpec::new(__w606_mount_size)
             .unpainted()
             .install(__w606_mount_app)
     };

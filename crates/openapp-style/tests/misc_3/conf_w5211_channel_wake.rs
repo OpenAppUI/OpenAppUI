@@ -130,7 +130,11 @@ fn every_channel_producer_feeding_a_registered_drain_wakes_after_send() {
             continue;
         }
         for p in files(&src) {
-            drains.visit_file(&syn::parse_file(&std::fs::read_to_string(p).unwrap()).unwrap());
+            let source = std::fs::read_to_string(p).unwrap();
+            // Parsing every crate takes seconds, and only a file that spells a drain call has one.
+            if source.contains("pending_reloads") {
+                drains.visit_file(&syn::parse_file(&source).unwrap());
+            }
         }
     }
     // One hot-reload engine: the runtime drains exactly one reload queue.

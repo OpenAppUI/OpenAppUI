@@ -250,6 +250,19 @@ pub mod test_support;
 mod box_border;
 pub use box_border::paint_box_border;
 
+/// How many samples a cost report takes: `full` of them, divided like the
+/// other long tests by `OPENAPP_STRESS_DIVISOR` (10 unless set, 1 in full
+/// runs), and at least one.
+#[cfg(test)]
+fn test_samples(full: usize) -> usize {
+    let divisor = openapp_env::var("OPENAPP_STRESS_DIVISOR")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|&divisor| divisor > 0)
+        .unwrap_or(10);
+    (full / divisor).max(1)
+}
+
 mod local_paint;
 pub use local_paint::{LocalPaintScope, PaintAuthority, PaintOwnerGuard, PaintOwnerKey};
 

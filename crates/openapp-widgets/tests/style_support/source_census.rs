@@ -62,14 +62,14 @@ fn production(attrs: &[syn::Attribute]) -> bool {
 /// Exact trait/type identity pairs. Callers reconcile both set differences;
 /// fixture variants must not inflate the source identity set.
 #[derive(Default, Debug)]
-pub(crate) struct Inventory {
-    pub(crate) styleable: BTreeSet<String>,
-    pub(crate) widget: BTreeSet<String>,
-    pub(crate) qualified_widgets: BTreeSet<String>,
-    pub(crate) qualified_styleable: BTreeSet<String>,
+pub struct Inventory {
+    pub styleable: BTreeSet<String>,
+    pub widget: BTreeSet<String>,
+    pub qualified_widgets: BTreeSet<String>,
+    pub qualified_styleable: BTreeSet<String>,
     /// Macros mentioning either trait need an explicit expansion adapter. An
     /// unresolved producer is a finding, never an empty contribution.
-    pub(crate) unresolved_producers: BTreeSet<String>,
+    pub unresolved_producers: BTreeSet<String>,
 }
 
 fn contains_ident(tokens: proc_macro2::TokenStream, wanted: &str) -> bool {
@@ -81,7 +81,7 @@ fn contains_ident(tokens: proc_macro2::TokenStream, wanted: &str) -> bool {
 }
 
 impl Inventory {
-    pub(crate) fn add_source(&mut self, owner: &str, source: &str) {
+    pub fn add_source(&mut self, owner: &str, source: &str) {
         let file = syn::parse_file(source).unwrap_or_else(|e| panic!("{owner}: {e}"));
         self.items(owner, &file.items);
     }
@@ -193,7 +193,7 @@ impl Inventory {
 
 /// Reconciliation preserves exact names in both directions and rejects a
 /// vacuous universe. Adapters reconcile their observed identities too.
-pub(crate) fn reconcile(source: &BTreeSet<String>, represented: &BTreeSet<String>) -> Vec<String> {
+pub fn reconcile(source: &BTreeSet<String>, represented: &BTreeSet<String>) -> Vec<String> {
     let mut errors = Vec::new();
     if source.is_empty() {
         errors.push("source census is empty".into());
@@ -217,11 +217,11 @@ pub(crate) fn reconcile(source: &BTreeSet<String>, represented: &BTreeSet<String
 /// A crate-root module graph. Reads only declared, non-test modules; a stray
 /// `.rs` file is not production. Feature-gated declarations remain in the union.
 #[derive(Default, Debug)]
-pub(crate) struct CrateGraph {
-    pub(crate) inventory: Inventory,
-    pub(crate) exports: BTreeSet<String>,
-    pub(crate) export_targets: std::collections::BTreeMap<String, String>,
-    pub(crate) files: BTreeSet<std::path::PathBuf>,
+pub struct CrateGraph {
+    pub inventory: Inventory,
+    pub exports: BTreeSet<String>,
+    pub export_targets: std::collections::BTreeMap<String, String>,
+    pub files: BTreeSet<std::path::PathBuf>,
     modules: std::collections::BTreeMap<String, ModuleSurface>,
 }
 
@@ -284,7 +284,7 @@ fn absolute_path(module: &str, path: &[String]) -> String {
 }
 
 impl CrateGraph {
-    pub(crate) fn read(root: &std::path::Path) -> Self {
+    pub fn read(root: &std::path::Path) -> Self {
         let mut graph = Self::default();
         graph.file(root, "", root.parent().expect("crate src directory"));
         graph.resolve_exports();
@@ -303,7 +303,10 @@ impl CrateGraph {
         );
         let source =
             std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let parsed = syn::parse_file(&source).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        // Every roster test reads the whole crate here, and only its items.
+        let lexed = xtask::walk::lex(&source).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let parsed = syn::parse_file(&xtask::outline::without_function_bodies(&lexed))
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         self.items(&parsed.items, module, path.parent().unwrap(), child_dir);
     }
 
@@ -663,7 +666,7 @@ impl CrateGraph {
         self.inventory.qualified_styleable = styleable;
     }
 
-    pub(crate) fn public_widget_identities(&self) -> BTreeSet<String> {
+    pub fn public_widget_identities(&self) -> BTreeSet<String> {
         // `__private` is the workspace support boundary, not an app-facing
         // widget export. Filter export paths, keeping public aliases of types
         // implemented inside that boundary in the fixture population.
@@ -683,7 +686,7 @@ impl CrateGraph {
 
 /// Inventory each mandated source owner even when a feature is disabled in the
 /// current build. Keeping owner-qualified identities prevents homonym collapse.
-pub(crate) fn owner_inventory(
+pub fn owner_inventory(
     crates_dir: &std::path::Path,
 ) -> std::collections::BTreeMap<String, CrateGraph> {
     [
@@ -708,7 +711,7 @@ pub(crate) fn owner_inventory(
 /// Resolve fixture identities without ever discarding source qualification.
 /// A short mounted spelling is accepted only when the source makes it unique;
 /// homonyms require explicit qualified fixture identities.
-pub(crate) fn reconcile_widget_identities(
+pub fn reconcile_widget_identities(
     source: &BTreeSet<String>,
     represented: &BTreeSet<String>,
 ) -> Vec<String> {
