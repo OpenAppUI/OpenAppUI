@@ -33,6 +33,9 @@ class KeyTests(unittest.TestCase):
         self.assertNotEqual(nightly.mutant_key(mutant(1, 3, 2), ["fn f() {", "    1235", "}"]), key)
         self.assertNotEqual(nightly.mutant_key(mutant(1, 3, 2, "1"), lines), key)
 
+    def test_two_functions_with_the_same_text_have_keys_of_their_own(self):
+        self.assertEqual(nightly.own_keys(["a", "b", "a", "c", "a"]), ["a-1", "b", "a-2", "c", "a-3"])
+
 
 class PlanTests(unittest.TestCase):
     def test_new_code_comes_first_and_missed_mutants_wait_for_a_change_of_their_crate(self):
