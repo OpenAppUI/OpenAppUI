@@ -162,6 +162,7 @@ jobs:
           name: mutants-plan
           path: target/mutants-plan
       - uses: actions/download-artifact@v4
+        if: needs.reach.result == 'success'
         continue-on-error: true
         with:
           name: mutants-reach
@@ -172,6 +173,15 @@ jobs:
           CARGO_INCREMENTAL: "1"
           RUNNER_NUMBER: ${{ matrix.runner }}
         run: |
+          # Some changes make tests collect values without end. When everything started here together
+          # goes beyond this limit, Linux stops the largest process, which is such a test. Without it
+          # the whole machine runs out of memory, and the runner is lost with all its results.
+          group=/sys/fs/cgroup/mutants
+          sudo mkdir "$group"
+          echo 13G | sudo tee "$group/memory.max"
+          echo 0 | sudo tee "$group/memory.swap.max"
+          echo $$ | sudo tee "$group/cgroup.procs"
+          trap 'echo "most memory used: $(cat "$group/memory.peak") bytes"; grep oom_kill "$group/memory.events" || true' EXIT
           scripts/with_linux_test_fonts.sh xvfb-run -a -s "-screen 0 1280x800x24" \
             python3 scripts/nightly_mutants.py run --plan target/mutants-plan/plan.json --reach target/mutants-reach \
             --runner "$RUNNER_NUMBER" --output target/nightly-mutants
