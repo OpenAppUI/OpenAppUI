@@ -1,8 +1,9 @@
 name: skia-binaries-source
 
 # Build the m158 Skia archives from the patched, pinned source
-# (`scripts/skia_prebuilt.py build-source`, third_party/rust_skia_m158) and
-# publish them to the `skia-binaries-<skia-bindings version>` release, which
+# (`scripts/skia_prebuilt.py build-source`, third_party/rust_skia_m158). They stay
+# artifacts of the run unless a run by hand sets `publish`; then they go to the
+# `skia-binaries-<skia-bindings version>` release, which
 # `scripts/skia_prebuilt.py fetch` (and so CI) reads.
 #
 # skia-binaries.yml builds from rust-skia's own Skia checkout; m158 needs
@@ -25,6 +26,10 @@ on:
         description: "Comma-separated skia-safe features (forwarded to skia-bindings)"
         type: string
         default: "binary-cache,graphite,jpeg,pdf,textlayout,wgpu"
+      publish:
+        description: "Upload the archives to the release (otherwise they stay artifacts of the run)"
+        type: boolean
+        default: false
   push:
     branches: ["skia-source/**"]
 
@@ -174,7 +179,7 @@ jobs:
   publish:
     name: publish
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.publish }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -201,5 +206,8 @@ jobs:
               --title "Prebuilt Skia (skia-bindings ${TAG#skia-binaries-})" \
               --notes "From-source, patched Skia built by .github/workflows/skia-binaries-source.yml (scripts/skia_prebuilt.py build-source). Fetch with: python3 scripts/skia_prebuilt.py fetch. LICENSE_SKIA inside each archive."
           fi
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          # No --clobber: published crates accept an archive only with the SHA-256 they list
+          # (skia-binaries.sha256), so replacing one breaks every app that downloads it.
+          # New archives need a new skia-bindings version, which names a new release.
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "${files[@]}"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'

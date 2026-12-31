@@ -38,7 +38,7 @@ class SkiaArchiveTests(unittest.TestCase):
         )
         with ExitStack() as stack:
             stack.enter_context(patch.object(prebuilt, "make_probe_crate", return_value=root))
-            stack.enter_context(patch.object(prebuilt, "cargo_build"))
+            self.build = stack.enter_context(patch.object(prebuilt, "cargo_build"))
             stack.enter_context(patch.object(
                 prebuilt, "build_script_output", return_value=(output, root / "output")))
             prebuilt.cmd_build(args)
@@ -51,6 +51,13 @@ class SkiaArchiveTests(unittest.TestCase):
             with tarfile.open(archive) as tar:
                 self.assertEqual(
                     tar.extractfile("skia-binaries/skia-defines.txt").read(), definitions)
+
+    def test_skia_is_built_optimized(self):
+        # skia-bindings passes the probe's OPT_LEVEL to Skia as -O<n>, after GN's -O3.
+        with tempfile.TemporaryDirectory() as folder:
+            self.package(Path(folder), b"-DSK_RELEASE\n")
+            env = self.build.call_args.args[3]
+            self.assertEqual(env["CARGO_PROFILE_DEV_OPT_LEVEL"], "3")
 
     def test_rejects_archive_without_native_definitions(self):
         with tempfile.TemporaryDirectory() as folder:

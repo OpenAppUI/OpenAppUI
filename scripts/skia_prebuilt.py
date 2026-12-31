@@ -360,6 +360,12 @@ def cargo_build(crate: Path, target: str, target_dir: Path, env: dict[str, str])
         die(f"probe crate resolved skia-bindings {got}, workspace pins {want}")
 
 
+# skia-bindings appends `-O<OPT_LEVEL>` to Skia's cflags (except on Windows), after
+# GN's own `-O3`, and the probe crates build in the dev profile, where OPT_LEVEL is 0:
+# Skia would be compiled unoptimized. The archive key does not record the profile.
+SKIA_BUILD_PROFILE_ENV = {"CARGO_PROFILE_DEV_OPT_LEVEL": "3"}
+
+
 def file_url(path: Path) -> str:
     # skia-bindings strips `file://` and opens the rest as a path, so a Windows path
     # must stay `C:/...` (no third slash); a POSIX path brings its own leading `/`.
@@ -417,7 +423,7 @@ def cmd_build(args: argparse.Namespace) -> None:
     # the key it wants and (b) falls back to building Skia from source. `--binaries-url`
     # overrides this for local tests of the packaging path.
     url = args.binaries_url or file_url(work / "no-such-archive" / "skia-binaries-{key}.tar.gz")
-    cargo_build(crate, args.target, target_dir, {"SKIA_BINARIES_URL": url})
+    cargo_build(crate, args.target, target_dir, {"SKIA_BINARIES_URL": url, **SKIA_BUILD_PROFILE_ENV})
 
     text, output_path = build_script_output(target_dir, args.target)
     m = TRY_RE.search(text)
@@ -583,7 +589,8 @@ def cmd_build_source(args: argparse.Namespace) -> None:
     # Pass 2: the offline build from the patched tree.
     tree = patched_skia_tree(Path(args.skia_source).resolve(), Path(args.skia_patches).resolve(), work)
     build_env = {"SKIA_SOURCE_DIR": str(tree),
-                 "SKIA_BINARIES_URL": file_url(work / "no-such-archive" / "skia-binaries-{key}.tar.gz")}
+                 "SKIA_BINARIES_URL": file_url(work / "no-such-archive" / "skia-binaries-{key}.tar.gz"),
+                 **SKIA_BUILD_PROFILE_ENV}
     for name in ("SKIA_NINJA_COMMAND", "CURL_HOME"):
         if os.environ.get(name):
             build_env[name] = os.environ[name]
@@ -598,6 +605,8 @@ def cmd_build_source(args: argparse.Namespace) -> None:
     text, output_path = build_script_output(target_dir, args.target)
     if "STARTING OFFLINE BUILD" not in text:
         die(f"{output_path}: the build did not build Skia from {tree}")
+    if not args.target.endswith("-msvc") and re.search(r'^Skia args: .*"-O0"', text, re.M):
+        die(f"{output_path}: Skia was configured with -O0")
     archive = package(text, output_path, tag, key, work, out, msvc=args.target.endswith("-msvc"),
                       license_path=tree / "LICENSE")
     receipt = {
