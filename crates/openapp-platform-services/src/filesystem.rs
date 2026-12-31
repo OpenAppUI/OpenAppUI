@@ -490,7 +490,7 @@ pub fn pump_fs_watches() -> usize {
 ///
 /// A flush delivers only the last value that was set, so the pump flushes
 /// between two events of one watch: each reaches the subscribers. More than
-/// [`FS_WATCH_BURST`] at once arrive as one [`FsEvent::Overflow`], which costs
+/// `FS_WATCH_BURST` at once arrive as one [`FsEvent::Overflow`], which costs
 /// the app one look at the folder and not one step for every file.
 ///
 /// # When to call

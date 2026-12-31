@@ -246,6 +246,10 @@ const MODULES: &[(&str, &str)] = &[
         include_str!("../../../openapp-widgets/src/rich_doc_area/query_tests.rs"),
     ),
     (
+        "rich_doc_area/typed_text_tests.rs",
+        include_str!("../../../openapp-widgets/src/rich_doc_area/typed_text_tests.rs"),
+    ),
+    (
         "rich_doc_area/session.rs",
         include_str!("../../../openapp-widgets/src/rich_doc_area/session.rs"),
     ),
@@ -1517,7 +1521,7 @@ const MODULES: &[(&str, &str)] = &[
 // PR #230: +3 (announcement, roving_focus, number/input_policy); only RovingFocus's
 // remembered member index is a Cell field (classified PairedOneState like toolbar's).
 // +1 `modal_card.rs` (the card layout the dialogs share; no fields).
-const EXPECTED_MODULE_COUNT: usize = 316;
+const EXPECTED_MODULE_COUNT: usize = 317;
 
 /// Benign classification of an enumerated `Cell`/`RefCell` field.
 ///
