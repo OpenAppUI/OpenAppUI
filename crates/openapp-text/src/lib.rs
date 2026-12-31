@@ -66,6 +66,7 @@ pub mod styled_string;
 // rich-text paste branch in `openapp-widgets` calls this on the raw bytes
 // `Clipboard::get_html()` yields. TOTAL / panic-free (attacker-influenced
 // input).
+mod html_tags;
 pub mod normalize_html;
 
 // Card V5 / peer G113 engine half: the ONE clipboard-transfer codec for every

@@ -336,6 +336,22 @@ impl StyledString {
         value.normalize_runs();
         value
     }
+    /// Build a string from `text` and the byte length and style of its consecutive
+    /// pieces, which must cover it. The result equals appending the pieces one by
+    /// one, without a history of doing so.
+    pub(crate) fn from_pieces(text: String, pieces: Vec<(usize, RichStyle)>) -> Self {
+        let mut value = Self {
+            runs: pieces
+                .into_iter()
+                .map(|(len, style)| StyleRun { len, style })
+                .collect(),
+            text,
+            ..Self::new()
+        };
+        snap_style_runs(&value.text, &mut value.runs, None);
+        value.normalize_runs();
+        value
+    }
     pub(crate) fn restyle_source(&mut self, range: Range<BytePos>, style: RichStyle) {
         if range.start >= range.end
             || range.end.0 > self.text.len()
@@ -610,10 +626,7 @@ impl StyledString {
         if start == end && with.is_empty() {
             return Ok(BytePos(end));
         }
-        // Style for the inserted text = the run style at `start` (so plain
-        // `replace` preserves the surrounding style), or default for an
-        // empty doc.
-        let insert_style = self.style_at_internal(start);
+        let insert_style = self.typed_style(start..end);
         let caret_before = recorded_caret
             .map(|caret| CaretPos(caret.0.min(self.text.chars().count())))
             .unwrap_or_else(|| self.byte_to_caret_pos(BytePos(start)));
@@ -1426,15 +1439,7 @@ impl TextModel for StyledString {
             self.text.len(),
             |byte| self.text.is_char_boundary(byte),
         );
-        // Style for the composed text = the LEFT-bias boundary style — the
-        // SAME convention directly-typed keystrokes use
-        // (`boundary_insertion_style(pos, Active)`, which resolves to the run
-        // immediately BEFORE the boundary). Using `style_at_internal(start)`
-        // (the RIGHT run) would make IME-composed text at a boundary between
-        // two distinct styles disagree with a normally-typed character at the
-        // same caret position. See styled_model.rs:90-101 + boundary_insertion_style.
-        let insert_style = self
-            .boundary_insertion_style(BytePos(safe_range.start), BoundaryInsertionStyle::Active);
+        let insert_style = self.typed_style(safe_range.clone());
         self.text.replace_range(safe_range.clone(), text);
         self.splice_runs(safe_range.start, safe_range.end, text.len(), insert_style);
         self.splice_objects(safe_range.start, safe_range.end, text.len());
@@ -1504,6 +1509,17 @@ impl StyledString {
     /// Owned style at `pos` (the run covering `pos`, or default). Internal
     /// (returns owned, not a reference, so it composes inside `&mut self`
     /// methods).
+    /// The style of plain text that is typed, composed or pasted over
+    /// `replaced`: that of the first character it replaces, at a caret that of
+    /// the text before it, and at the start that of the first character.
+    fn typed_style(&self, replaced: Range<usize>) -> RichStyle {
+        if replaced.is_empty() && replaced.start > 0 {
+            self.boundary_insertion_style(BytePos(replaced.start), BoundaryInsertionStyle::Active)
+        } else {
+            self.style_at_internal(replaced.start)
+        }
+    }
+
     fn style_at_internal(&self, pos: usize) -> RichStyle {
         let mut cursor = 0usize;
         for run in &self.runs {
@@ -1666,13 +1682,19 @@ impl StyledTextModel for StyledString {
             }
             // No separate "active caret style" state on the bare model — the
             // widget owns the just-toggled style; the model falls back to the
-            // left run (left-bias), matching the typing convention.
+            // left run (left-bias), matching the typing convention. A link ends
+            // where its text ends: what is typed there is not part of it.
             BoundaryInsertionStyle::Active => {
                 if p == 0 {
-                    self.default_style.clone()
-                } else {
-                    self.style_at_internal(p - 1)
+                    return self.default_style.clone();
                 }
+                let mut style = self.style_at_internal(p - 1);
+                if style.link.is_some()
+                    && (p == self.text.len() || self.style_at_internal(p).link != style.link)
+                {
+                    style.link = None;
+                }
+                style
             }
         }
     }

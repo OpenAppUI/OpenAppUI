@@ -1279,7 +1279,7 @@ impl FindBar {
         let query = self.current_search_query();
         let inputs = self.find_inputs(arena);
         let (matches, owners) = self.enumerate_matches(arena, &query, self.options.get());
-        self.publish_matches(arena, query, inputs, matches, owners);
+        self.publish_matches(arena, query, inputs, matches, owners, None);
     }
 
     fn publish_matches(
@@ -1289,6 +1289,7 @@ impl FindBar {
         inputs: Vec<(MatchOwner, Option<u64>, Option<String>)>,
         matches: Vec<FindMatch>,
         owners: Vec<MatchOwner>,
+        kept: Option<usize>,
     ) {
         self.update_query_validation(arena, &query);
         self.clear_current_highlight(arena);
@@ -1303,10 +1304,13 @@ impl FindBar {
         if count == 0 {
             self.current_index.set(None);
         } else {
-            self.current_index.set(Some(anchor));
+            self.current_index.set(Some(kept.unwrap_or(anchor)));
         }
         // Highlight the anchor match on its owner.
-        self.highlight_current(arena);
+        self.show_highlight(arena);
+        if kept.is_none() {
+            self.scroll_current_into_view(arena);
+        }
     }
 
     /// **Enumerate the page's matches, flattened.**
@@ -1443,29 +1447,52 @@ impl FindBar {
             *self.last_find_inputs.borrow_mut() = inputs;
             return false;
         }
-        let selected = self.current_index.peek().and_then(|i| {
-            self.matches
-                .peek()
-                .get(i)
-                .cloned()
-                .zip(self.match_owners.borrow().get(i).cloned())
-        });
-        self.publish_matches(arena, query, inputs, matches, owners);
-        if query_same {
-            if let Some((selected, owner)) = selected {
-                let index = self
-                    .matches
-                    .peek()
-                    .iter()
-                    .zip(self.match_owners.borrow().iter())
-                    .position(|(m, o)| m == &selected && o == &owner);
-                if let Some(index) = index {
-                    self.current_index.set(Some(index));
-                    self.highlight_current(arena);
-                }
-            }
-        }
+        // Over a text that was edited the bar stays at the current match and
+        // scrolls nowhere: the user is where they are typing.
+        let kept = query_same.then(|| self.kept(&matches, &owners)).flatten();
+        self.publish_matches(arena, query, inputs, matches, owners, kept);
         true
+    }
+
+    /// Where the current match is among the `matches` found after an edit: the
+    /// matches before the edit are where they were, and those after it moved
+    /// together. When the edit took the current match itself, the next one. In a
+    /// list, whose matches are rows and not places in a text, only the same row.
+    fn kept(&self, matches: &[FindMatch], owners: &[MatchOwner]) -> Option<usize> {
+        fn of<'a>(
+            owners: &[MatchOwner],
+            matches: &'a [FindMatch],
+            owner: &MatchOwner,
+        ) -> (usize, &'a [FindMatch]) {
+            let own = |at: &MatchOwner| at == owner;
+            let from = owners.iter().position(own).unwrap_or(0);
+            let count = owners[from..].iter().take_while(|at| own(at)).count();
+            (from, &matches[from..from + count])
+        }
+        let current = self.current_index.peek()?;
+        let old_owners = self.match_owners.borrow();
+        let owner = old_owners.get(current)?;
+        let (to, new) = of(owners, matches, owner);
+        let last = new.len().checked_sub(1)?;
+        let old = self.matches.peek();
+        let (from, old) = of(&old_owners, &old, owner);
+        let at = current.checked_sub(from)?;
+        let before = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        if at < before {
+            return Some(to + at);
+        }
+        if old[at].byte_range().is_none() {
+            return Some(to + new.iter().position(|found| *found == old[at])?);
+        }
+        let behind = &old[at..];
+        let moved = new.len().checked_sub(behind.len()).filter(|moved| {
+            let start = |found: &FindMatch| Some(found.byte_range()?.start);
+            let by = |(old, new)| Some(start(new)?.wrapping_sub(start(old)?));
+            let mut by = behind.iter().zip(&new[*moved..]).map(by);
+            let first = by.next().flatten();
+            *moved >= before && first.is_some() && by.all(|by| by == first)
+        });
+        Some(to + moved.unwrap_or(before.min(last)))
     }
 
     /// **The start-anchor flat index.**
@@ -1568,6 +1595,11 @@ impl FindBar {
     /// Retire the previous owner, then highlight and scroll to the new current
     /// match. Target, page and fallback search share this single lifecycle.
     fn highlight_current(&self, arena: &WidgetArena) {
+        self.show_highlight(arena);
+        self.scroll_current_into_view(arena);
+    }
+
+    fn show_highlight(&self, arena: &WidgetArena) {
         let cur = self.current_index.peek();
         let owners = self.match_owners.borrow();
         let cur_owner = cur.and_then(|idx| owners.get(idx).cloned());
@@ -1595,7 +1627,6 @@ impl FindBar {
                 });
             }
         }
-        self.scroll_current_into_view(arena);
     }
 
     fn scroll_current_into_view(&self, arena: &WidgetArena) {
@@ -4340,6 +4371,7 @@ mod tests {
     struct MutableFindTarget {
         text: RefCell<String>,
         revision: Cell<u64>,
+        scrolls: Cell<usize>,
     }
     impl Findable for MutableFindTarget {
         fn find(&self, q: &str, opts: FindOptions) -> Vec<FindMatch> {
@@ -4350,6 +4382,9 @@ mod tests {
         }
         fn find_revision(&self) -> Option<u64> {
             Some(self.revision.get())
+        }
+        fn scroll_to(&self, _: FindMatch) {
+            self.scrolls.set(self.scrolls.get() + 1);
         }
         fn find_text_len(&self) -> Option<usize> {
             Some(self.text.borrow().len())
@@ -4368,6 +4403,7 @@ mod tests {
             let target = Rc::new(MutableFindTarget {
                 text: RefCell::new("foo foo".into()),
                 revision: Cell::new(0),
+                scrolls: Cell::new(0),
             });
             let mut bar = find_bar().build();
             bar.install_target_for_test(target.clone());
@@ -4386,6 +4422,46 @@ mod tests {
             target.revision.set(100);
             assert!(bar.recompute_if_query_changed(&arena));
             assert_eq!(bar.match_count_for_test(), 1);
+        });
+    }
+
+    /// A find bar stays open while the user goes on writing.
+    #[test]
+    fn an_edit_of_the_text_keeps_the_current_match() {
+        openapp_test_worker::on_main(|| {
+            for (edited, current) in [
+                // Before the match, behind it, in it, and over the ones before it.
+                ("x one one one one", Some((2, 10..13))),
+                ("one one one one x", Some((2, 8..11))),
+                ("one one oxne one", Some((2, 13..16))),
+                ("one one one oxne", Some((2, 8..11))),
+                ("two one one", Some((0, 4..7))),
+                ("one new one one one", Some((2, 12..15))),
+                ("one one", Some((1, 4..7))),
+                ("none", Some((0, 1..4))),
+                ("two", None),
+            ] {
+                let target = Rc::new(MutableFindTarget {
+                    text: RefCell::new("one one one one".into()),
+                    revision: Cell::new(0),
+                    scrolls: Cell::new(0),
+                });
+                let mut bar = find_bar().build();
+                bar.install_target_for_test(target.clone());
+                bar.set_search_query_for_test("one");
+                bar.find_next_for_test();
+                bar.find_next_for_test();
+                let scrolls = target.scrolls.get();
+                *target.text.borrow_mut() = edited.into();
+                target.revision.set(1);
+                bar.recompute_if_query_changed(&WidgetArena::new());
+                let found = bar.current_index.peek().map(|at| {
+                    let range = bar.matches.peek()[at].byte_range();
+                    (at, range.expect("a place in the text"))
+                });
+                assert_eq!(found, current, "{edited}");
+                assert_eq!(target.scrolls.get(), scrolls, "{edited}");
+            }
         });
     }
 

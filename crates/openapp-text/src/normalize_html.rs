@@ -5,7 +5,7 @@
 //!
 //! A `StyledTextModel`-producing normalizer cannot live in
 //! `openapp-platform`: [`StyledString`] /
-//! [`StyledTextModel`] live in
+//! [`StyledTextModel`](crate::StyledTextModel) live in
 //! `openapp-text`, which already depends on `openapp-widget`
 //! (`openapp-text/Cargo.toml`), which depends transitively on
 //! `openapp-platform`. A `StyledString`-producing fn in `openapp-platform`
@@ -41,22 +41,29 @@
 //!    `mso-*` / `margin` / `line-height` / … remain ignored.
 //! 4. **Maps surviving inline tags + CSS → [`RichStyle`]** with a
 //!    depth-capped style stack: `<b>`/`<strong>`/`font-weight:bold|≥600` →
-//!    bold; `<i>`/`<em>`/`font-style:italic` → italic; `<u>`/underline →
+//!    bold; `<i>`/`<em>`/`font-style:italic` → italic; `<u>`/`<ins>`/underline →
 //!    underline; `<s>`/`<strike>`/`<del>`/line-through → strikethrough;
+//!    `<code>`/`<kbd>`/`<samp>`/`<tt>` → inline code;
 //!    `<a href="…">` → link; `color:#rgb|rgb(…)` → text-color;
 //!    `<mark>` / `background[-color]:<color>` → highlight;
 //!    `<sub>`/`<sup>` / `vertical-align:sub|super` → subscript/superscript
 //!    (mutually exclusive — the style-stack TOP decides, so the innermost of a
 //!    nested `<sub><sup>` wins); `font-family` / `font-size` → the run's
-//!    family / pixel size. Block tags (`<p>` / `<div>` / `<br>` / `<li>`) emit a
-//!    `\n` boundary; unknown tags are skipped, their text content kept.
-//! 5. **Decodes HTML entities** (`&amp;` / `&lt;` / `&gt;` / `&quot;` /
-//!    `&apos;` / `&nbsp;` / `&#NN;` / `&#xNN;`) in text content; an
-//!    unrecognized entity passes through verbatim.
-//! 6. **Accumulates a [`StyledString`]** by appending each text token with
-//!    the current top-of-stack [`RichStyle`] via `replace_styled` at the tail,
-//!    so adjacent same-style runs coalesce and grapheme alignment holds for
-//!    free (the run-merge contract).
+//!    family / pixel size. The text of a block tag (`<p>` / `<li>` / `<pre>` /
+//!    `<section>` / …) stands on lines of its own and `<br>` ends a line; the
+//!    cells of a table row stand on one line with tabs between them. Headings
+//!    are bold, and a block keeps the emphasis its CSS gives it. Unknown
+//!    tags are skipped, their text content kept. Which tags those are, and what
+//!    the inline ones do, is one list with the HTML in Markdown (`html_tags`).
+//! 5. **Reads the text as a browser shows it**: a run of spaces and line ends
+//!    is one space, and none at the ends of a line, except in a `<pre>` and
+//!    where `white-space` keeps them. What is not displayed is dropped. HTML
+//!    entities are decoded; an unrecognized one passes through verbatim.
+//! 6. **Collects each text token with the current top-of-stack [`RichStyle`]**
+//!    and builds the [`StyledString`] once at the end, which coalesces adjacent
+//!    same-style runs and aligns them to graphemes (the run-merge contract).
+//!    The whole pass takes time proportional to the input: it runs on the main
+//!    thread, on up to 8 MiB of clipboard HTML.
 //!
 //! # TOTAL / panic-free (required, not optional)
 //!
@@ -77,8 +84,10 @@
 //! here; only the platform-side stub seam
 //! (`openapp-platform/src/clipboard.rs`) names the deferred work.
 
+use std::collections::HashMap;
+
+use crate::html_tags::{is_block, TextMark};
 use crate::rich_style::RichStyle;
-use crate::styled_model::StyledTextModel;
 use crate::styled_string::StyledString;
 use openapp_paint::Color;
 
@@ -93,7 +102,7 @@ const MAX_STYLE_DEPTH: usize = 256;
 /// The default highlight wash a bare `<mark>` contributes — standard browser
 /// yellow (`#ffff00`), consumed from the canonical palette. An
 /// explicit `background[-color]` on the same element overrides it.
-const MARK_HIGHLIGHT: Color = openapp_style::palette::MARK_HIGHLIGHT_YELLOW;
+pub(crate) const MARK_HIGHLIGHT: Color = openapp_style::palette::MARK_HIGHLIGHT_YELLOW;
 
 /// Longest `font-family` token (bytes) the normalizer will store. Attacker
 /// clipboard HTML can carry kilobyte "family" strings; a name past this cap is
@@ -138,86 +147,131 @@ pub fn normalize_html(fragment: &str) -> StyledString {
     // (1) Peel the <!--StartFragment-->..<!--EndFragment--> envelope if present.
     let body = peel_fragment_envelope(fragment);
 
-    let mut out = StyledString::new();
-    // The scope stack: each OPEN inline tag (`<b>`, `<span>`, `<a>`, …) pushes a
+    let mut out = StyledPieces::default();
+    let mut tags = TagScanner::new(body);
+    // The scope stack: each OPEN styled tag (`<b>`, `<span>`, `<a>`, …) pushes a
     // NAMED scope carrying the style it contributes, so a close tag can pop the
     // scope it actually MATCHES rather than blindly popping the top — stray /
     // mismatched / interleaved closes (the norm in Word/Pages/Blink HTML) no
     // longer demote the wrong text. Depth is capped (hostile deep nesting),
     // with clamped opens still name-tracked so their close balances correctly.
     let mut scopes = ScopeStack::new();
-
-    // Pending text accumulated for the current run; flushed (with the current
-    // top-of-stack style) when a tag or block boundary is reached. Buffering
-    // lets entity-decoded text join adjacent literal text into one run so
-    // `replace_styled` coalesces correctly.
-    let mut pending = String::new();
-
-    // Whether the previous text char emitted was a CR (collapsed to a space).
-    // A LF that follows it — whether a LITERAL `\n` OR an entity `&#10;` — is
-    // swallowed so a CRLF / `&#13;&#10;` pair collapses to ONE space (matching
-    // the literal CRLF policy). Reset by any non-LF char.
-    let mut prev_was_cr = false;
     let mut pre_depth = 0usize;
+    // The element that is not displayed, and how many of its name are open.
+    let mut hidden: Option<(String, usize)> = None;
 
     let bytes = body.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
         let b = bytes[i];
-        if b == b'<' {
-            // Flush buffered text before processing the tag.
-            flush_text(&mut out, &mut pending, scopes.top_style());
-            prev_was_cr = false;
-
+        if b == b'<' && starts_markup(bytes, i) {
             // Comment / declaration / Office-conditional: <!-- ... -->,
-            // <![endif]...>, <!DOCTYPE ...>.
+            // <![endif]...>, <!DOCTYPE ...>, <?xml ...>.
             if starts_with_at(bytes, i, b"<!--") {
                 i = skip_comment(bytes, i);
                 continue;
             }
-            if starts_with_at(bytes, i, b"<!") {
+            if matches!(bytes.get(i + 1), Some(b'!' | b'?')) {
                 // <!DOCTYPE ...>, <![if ...]>, <![endif]> — drop to the next '>'.
                 i = skip_to_gt(bytes, i);
                 continue;
             }
 
             // A real tag: parse <name ...> or </name>.
-            let Some(tag) = parse_tag(body, i) else {
+            let Some(tag) = tags.parse(i) else {
                 // A lone '<' with no closing '>' (unbalanced) — keep it as
                 // literal text and advance one byte (total / no panic).
-                pending.push('<');
+                if hidden.is_none() {
+                    out.push('<', scopes.top_style(), Spaces::Collapse);
+                }
                 i += 1;
                 continue;
             };
             let next = tag.end;
+
+            // <style>…</style> / <script>…</script> and their like: drop the
+            // whole block (not just the tag), so that their text never becomes
+            // document content.
+            if !tag.is_close
+                && matches!(tag.name.as_str(), "style" | "script" | "title" | "template")
+            {
+                i = skip_raw_block(body, next, &tag.name);
+                continue;
+            }
+
+            if let Some((name, open)) = &mut hidden {
+                if *name == tag.name {
+                    *open = if tag.is_close { *open - 1 } else { *open + 1 };
+                }
+                if *open == 0 {
+                    hidden = None;
+                }
+                i = next;
+                continue;
+            }
+
+            let css = (!tag.is_close)
+                .then(|| extract_attr(tag.inner, "style"))
+                .flatten()
+                .map(|css| decode_attr_value(&css));
+            if css.as_deref().is_some_and(is_not_displayed) && !is_void(&tag.name) {
+                hidden = Some((tag.name, 1));
+                i = next;
+                continue;
+            }
+
+            // The style of what follows can be another one.
+            out.end_piece();
             if tag.name == "pre" {
                 if tag.is_close {
                     pre_depth = pre_depth.saturating_sub(1);
                 } else {
                     pre_depth = pre_depth.saturating_add(1);
                 }
+                out.edge_of_block();
                 i = next;
                 continue;
             }
 
-            // <style>…</style> / <script>…</script>: drop the whole block
-            // (not just the tag), so their CSS / JS text never becomes
-            // document content.
-            if !tag.is_close && (tag.name == "style" || tag.name == "script") {
-                i = skip_raw_block(body, next, &tag.name);
+            // `<pre><code>` is a code block, not inline code in a sentence:
+            // the text and its line breaks are kept, the mark is not. Our own
+            // clipboard text is one `<pre>`, so it says which code is inline.
+            if pre_depth > 0
+                && !tag.is_close
+                && TextMark::of(&tag.name) == Some(TextMark::Code)
+                && extract_attr(tag.inner, "data-inline").is_none()
+            {
+                i = next;
                 continue;
             }
 
-            // `pending` was just flushed, so "any text emitted yet?" is exactly
-            // "is the output document non-empty?" — used for the leading-block
-            // newline collapse (a block tag that opens before ANY text must not
-            // inject a spurious leading '\n').
-            let text_emitted = <StyledString as crate::model::TextModel>::len(&out).0 > 0;
-            handle_tag(&tag, &mut scopes, &mut pending, text_emitted);
+            if is_block(&tag.name) || matches!(tag.name.as_str(), "html" | "head" | "body") {
+                out.edge_of_block();
+            }
+            match (tag.name.as_str(), tag.is_close) {
+                ("br", false) => out.break_line(scopes.top_style()),
+                // An empty paragraph is a blank line.
+                ("p" | "li", false) => out.empty_paragraph = true,
+                ("p" | "li", true) if std::mem::take(&mut out.empty_paragraph) => {
+                    out.break_line(scopes.top_style());
+                    out.edge_of_block();
+                }
+                ("table", false) => out.rows.push(Row::default()),
+                ("table", true) => out.end_table(),
+                ("tr", false) => out.start_row(),
+                ("td" | "th", false) => out.start_cell(),
+                _ => {}
+            }
+            handle_tag(&tag, css.as_deref(), &mut scopes);
             i = next;
             continue;
         }
 
+        let spaces = if pre_depth > 0 {
+            Spaces::Keep
+        } else {
+            scopes.top_spaces()
+        };
         if b == b'&' {
             // Entity reference: decode, then push each decoded char through the
             // SAME whitespace-collapse the literal text path uses — so a
@@ -225,61 +279,58 @@ pub fn normalize_html(fragment: &str) -> StyledString {
             // space exactly like a literal CR/LF/TAB, instead of injecting a
             // raw control char (esp. a `\n` into a single-line field).
             let (decoded, consumed) = decode_entity(body, i);
-            for ch in decoded.chars() {
-                if pre_depth > 0 {
-                    pending.push(ch);
-                } else {
-                    push_text_char(&mut pending, &mut prev_was_cr, ch);
+            if hidden.is_none() {
+                for ch in decoded.chars() {
+                    out.push(ch, scopes.top_style(), spaces);
                 }
             }
             i += consumed.max(1);
             continue;
         }
 
-        // Ordinary text byte. Copy the whole UTF-8 char so we never split a
+        // Ordinary text. Copy the whole UTF-8 char so we never split a
         // multi-byte sequence (totality on valid &str input).
-        let ch_len = utf8_char_len(bytes, i);
-        match b {
-            b'\r' | b'\n' | b'\t' => {
-                // Whitespace control byte → routed through the collapse helper
-                // (CR/LF/TAB → one space; a LF after a CR is swallowed).
-                if pre_depth > 0 {
-                    pending.push(b as char);
-                } else {
-                    push_text_char(&mut pending, &mut prev_was_cr, b as char);
-                }
-            }
-            _ => {
-                // Push the exact char slice (valid boundary by construction).
-                let end = (i + ch_len).min(bytes.len());
-                if let Some(s) = body.get(i..end) {
-                    // Decode the (single) char so the collapse helper can reset
-                    // the CR-state; a normal char is pushed verbatim.
-                    if let Some(ch) = s.chars().next() {
-                        if pre_depth > 0 {
-                            pending.push(ch);
-                        } else {
-                            push_text_char(&mut pending, &mut prev_was_cr, ch);
-                        }
-                    } else {
-                        pending.push_str(s);
-                        prev_was_cr = false;
-                    }
-                } else {
-                    // Defensive: should be unreachable on a valid &str, but
-                    // never index past a boundary — emit U+FFFD instead of
-                    // panicking.
-                    pending.push('\u{FFFD}');
-                    prev_was_cr = false;
-                }
-            }
+        let ch = body.get(i..).and_then(|rest| rest.chars().next());
+        // Defensive: should be unreachable on a valid &str, but never index
+        // past a boundary — emit U+FFFD instead of panicking.
+        let ch = ch.unwrap_or('\u{FFFD}');
+        if hidden.is_none() {
+            out.push(ch, scopes.top_style(), spaces);
         }
-        i += ch_len.max(1);
+        i += ch.len_utf8();
     }
+    out.finish(scopes.top_style())
+}
 
-    // Flush any trailing text.
-    flush_text(&mut out, &mut pending, scopes.top_style());
-    out
+/// Whether the `<` at `i` begins a tag, a comment or a declaration. Any other
+/// is a character of the text, as in `5 < 6`.
+fn starts_markup(bytes: &[u8], i: usize) -> bool {
+    match bytes.get(i + 1) {
+        Some(b'!' | b'?' | b'/') => true,
+        Some(next) => next.is_ascii_alphabetic(),
+        None => false,
+    }
+}
+
+/// The tags that have no content and no close tag.
+fn is_void(name: &str) -> bool {
+    matches!(
+        name,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -289,14 +340,15 @@ pub fn normalize_html(fragment: &str) -> StyledString {
 /// A `'static` plain fallback so `top_style` can return a reference even if the
 /// stack were ever empty (it is by construction always non-empty for emitted
 /// runs — defensive totality).
-/// One open inline scope: the (lowercased) tag NAME that opened it plus the
-/// active style WHILE it is open. Storing the name lets a close tag pop the
+/// One open inline scope: the [`Scope`] of the tag that opened it plus the
+/// active style WHILE it is open. Storing it lets a close tag pop the
 /// scope it actually matches instead of blindly popping the top — so a stray /
 /// mismatched / interleaved close (`<b>A<foo>B</span>C</b>` — the `</span>`
 /// has no matching open) does NOT demote the styling of still-in-scope text.
 struct OpenScope {
-    name: String,
+    scope: Scope,
     style: RichStyle,
+    spaces: Spaces,
 }
 
 /// The stack of open inline scopes. The active style for emitted text is the
@@ -306,6 +358,9 @@ struct OpenScope {
 /// correctly and never pops a real scope it should not.
 struct ScopeStack {
     scopes: Vec<OpenScope>,
+    /// How many of `scopes` each kind has open, so a stray close is known
+    /// without a walk of the stack.
+    open_by_scope: HashMap<Scope, usize>,
     plain: RichStyle,
 }
 
@@ -313,6 +368,7 @@ impl ScopeStack {
     fn new() -> Self {
         Self {
             scopes: Vec::new(),
+            open_by_scope: HashMap::new(),
             plain: RichStyle::plain(),
         }
     }
@@ -323,11 +379,16 @@ impl ScopeStack {
         self.scopes.last().map(|s| &s.style).unwrap_or(&self.plain)
     }
 
+    /// What the active scope does with spaces and line ends.
+    fn top_spaces(&self) -> Spaces {
+        self.scopes.last().map_or(Spaces::Collapse, |s| s.spaces)
+    }
+
     /// Open a NAMED scope carrying `style`. Beyond the depth cap the scope is
     /// still recorded by name (so its close balances) but contributes the
     /// CURRENT top style (no further nesting depth) — the deepest tracked style
     /// still applies, and boolean attrs are idempotent under re-nesting.
-    fn open(&mut self, name: &str, style: RichStyle) {
+    fn open(&mut self, scope: Scope, style: RichStyle, spaces: Spaces) {
         let style = if self.scopes.len() < MAX_STYLE_DEPTH {
             style
         } else {
@@ -335,108 +396,326 @@ impl ScopeStack {
             // are unchanged, but still push a name so the close pops THIS scope.
             self.top_style().clone()
         };
+        *self.open_by_scope.entry(scope).or_default() += 1;
         self.scopes.push(OpenScope {
-            name: name.to_string(),
+            scope,
             style,
+            spaces,
         });
     }
 
-    /// Close the nearest matching open scope for `name`. If the top scope
+    fn has_open(&self, scope: Scope) -> bool {
+        self.open_by_scope.get(&scope).is_some_and(|open| *open > 0)
+    }
+
+    /// Close the nearest open `scope`. If the top scope
     /// matches, pop it. If a matching scope exists DEEPER in the stack (crossed
     /// / interleaved tags), unwind down to and including it (HTML adoption-
-    /// agency-lite). If NO scope matches `name`, the close is STRAY → ignore it
+    /// agency-lite). If NONE matches, the close is STRAY → ignore it
     /// entirely (do not pop, so in-scope text keeps its style).
     ///
-    /// Matching is by tag-name EQUIVALENCE CLASS so that, e.g., a `</strong>`
-    /// closes a `<b>`-opened scope when they map to the same style intent —
-    /// editors emit either. (`b`≡`strong`, `i`≡`em`, `s`≡`strike`≡`del`.)
-    fn close(&mut self, name: &str) {
-        let class = close_class(name);
-        // Find the deepest (top-most) scope whose name is in the same class.
-        let idx = self
-            .scopes
-            .iter()
-            .rposition(|s| close_class(&s.name) == class);
-        if let Some(idx) = idx {
-            // Unwind everything from `idx` to the top (inclusive).
-            self.scopes.truncate(idx);
+    /// Matching is by what the tag does, so that, e.g., a `</strong>` closes a
+    /// `<b>`-opened scope — editors emit either ([`TextMark`]).
+    fn close(&mut self, scope: Scope) {
+        if !self.has_open(scope) {
+            return; // stray close — ignore.
         }
-        // else: stray close — ignore.
-    }
-}
-
-/// The close-matching equivalence class of an inline tag name. Tags that map to
-/// the same style intent share a class so a `</strong>` can close a `<b>` scope
-/// (editors emit either form interchangeably). `span` / `font` / `a` each form
-/// their own class; an unknown name is its own class (never matches a real
-/// scope, so a stray unknown close is a no-op).
-fn close_class(name: &str) -> &'static str {
-    match name {
-        "b" | "strong" => "bold",
-        "i" | "em" => "italic",
-        "u" => "underline",
-        "s" | "strike" | "del" => "strike",
-        "sub" => "sub",
-        "sup" => "sup",
-        "mark" => "mark",
-        "a" => "a",
-        "span" => "span",
-        "font" => "font",
-        // Dead-defensive default: `close_class` is only ever called (from
-        // `ScopeStack::close` + its rposition predicate over STORED scope
-        // names) with inline-carrier names, all of which match an arm above.
-        // No public-API input routes a non-carrier name here, so this arm is
-        // unreachable + carries no behavioral witness (a mutation on it
-        // survives — documented in the hardening suite, NOT faked).
-        _ => "other",
-    }
-}
-
-/// Flush the pending text buffer into `out` as a run carrying `style`,
-/// appending at the model's tail (`replace_styled` at `[len, len)`), then clear
-/// the buffer. Empty buffers are a no-op (no zero-length runs).
-fn flush_text(out: &mut StyledString, pending: &mut String, style: &RichStyle) {
-    if pending.is_empty() {
-        return;
-    }
-    let len = <StyledString as crate::model::TextModel>::len(out);
-    out.replace_styled(
-        len..len,
-        &crate::transfer::normalize_line_endings(pending),
-        style.clone(),
-    );
-    pending.clear();
-}
-
-/// Push one text-content char into `pending`, applying the insignificant-
-/// whitespace collapse HTML mandates: CR / LF / TAB each become a single space,
-/// and a LF that immediately follows a CR is SWALLOWED (so a CRLF — whether
-/// literal or via `&#13;&#10;` entities — collapses to ONE space). `prev_was_cr`
-/// carries the CR state ACROSS the literal/entity boundary so the asymmetry that
-/// let `&#10;` inject a raw newline is gone. Any other char is pushed verbatim
-/// and resets the CR state.
-fn push_text_char(pending: &mut String, prev_was_cr: &mut bool, ch: char) {
-    match ch {
-        '\r' => {
-            pending.push(' ');
-            *prev_was_cr = true;
-        }
-        '\n' => {
-            if *prev_was_cr {
-                // Swallow the LF half of a CRLF pair (already emitted one space).
-                *prev_was_cr = false;
-            } else {
-                pending.push(' ');
+        // Unwind to the top-most scope of the kind, inclusive.
+        while let Some(popped) = self.scopes.pop() {
+            if let Some(open) = self.open_by_scope.get_mut(&popped.scope) {
+                *open -= 1;
+            }
+            if popped.scope == scope {
+                break;
             }
         }
-        '\t' => {
-            pending.push(' ');
-            *prev_was_cr = false;
+    }
+}
+
+/// What an open inline tag is to the close tags after it: tags that do the
+/// same to their text end each other (editors emit either form).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Scope {
+    Mark(TextMark),
+    Link,
+    Span,
+    Font,
+    /// A block or a table cell that has a style of its own.
+    Block(&'static str),
+}
+
+impl Scope {
+    /// The scope of the inline tag `name`, or `None` for a tag that styles
+    /// nothing.
+    fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "a" => Self::Link,
+            "span" => Self::Span,
+            "font" => Self::Font,
+            _ => Self::Mark(TextMark::of(name)?),
+        })
+    }
+}
+
+/// What the text does with its spaces and line ends (CSS `white-space`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Spaces {
+    /// A run of them is one space, and none at the ends of a line.
+    #[default]
+    Collapse,
+    /// The same, but a line end ends the line (`pre-line`).
+    KeepLines,
+    /// They stay as they are.
+    Keep,
+}
+
+impl Spaces {
+    /// The value the last `white-space` in `css` gives.
+    fn of(css: &str) -> Option<Self> {
+        let mut found = None;
+        for declaration in css.split(';') {
+            let Some((property, value)) = declaration.split_once(':') else {
+                continue;
+            };
+            if property.trim().eq_ignore_ascii_case("white-space") {
+                found = match strip_css_priority(value)
+                    .trim()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "normal" | "nowrap" | "initial" => Some(Self::Collapse),
+                    "pre-line" => Some(Self::KeepLines),
+                    "pre" | "pre-wrap" | "break-spaces" => Some(Self::Keep),
+                    _ => found,
+                };
+            }
         }
-        _ => {
-            pending.push(ch);
-            *prev_was_cr = false;
+        found
+    }
+}
+
+/// Where the next words go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Line {
+    /// At the start of the text, before any block.
+    #[default]
+    Start,
+    /// On this line, which has no words yet.
+    Blank,
+    /// After the words of this line.
+    Open,
+    /// On a line of their own, not begun yet.
+    Due,
+    /// In the next cell of the row, `tabs` cells further on.
+    Cell { new_line: bool, tabs: usize },
+}
+
+/// A table row, as far as it was read.
+#[derive(Clone, Copy, Default)]
+struct Row {
+    cells: usize,
+    has_words: bool,
+}
+
+/// The space that several spaces make, until the next word shows that it is not
+/// the last of its line.
+#[derive(Default)]
+enum Space {
+    #[default]
+    None,
+    /// In the style of the open piece, or of the one that comes next.
+    Here,
+    /// In a piece of its own.
+    Styled(Box<RichStyle>),
+}
+
+/// The text read so far and the style of each piece of it. The [`StyledString`]
+/// is built once at the end: appending to one costs time that grows with its
+/// length, on every tag.
+#[derive(Default)]
+struct StyledPieces {
+    text: String,
+    /// Byte length and style of consecutive pieces of `text`.
+    pieces: Vec<(usize, RichStyle)>,
+    /// The style did not change since the last piece began.
+    piece_open: bool,
+    line: Line,
+    space: Space,
+    /// The line that is due was asked for by a `<br>`, not by a block.
+    broken: bool,
+    /// A `<p>` or `<li>` began and nothing followed yet.
+    empty_paragraph: bool,
+    /// The last character was a carriage return, kept as a line end.
+    returned: bool,
+    /// The rows being read, one for each table around this place.
+    rows: Vec<Row>,
+}
+
+impl StyledPieces {
+    /// Read one character of the text.
+    fn push(&mut self, ch: char, style: &RichStyle, spaces: Spaces) {
+        let collapses = spaces != Spaces::Keep;
+        match ch {
+            '\n' if spaces == Spaces::KeepLines => self.break_line(style),
+            ' ' | '\t' | '\n' | '\r' | '\u{c}' if collapses => {
+                if matches!(self.line, Line::Start | Line::Open)
+                    && matches!(self.space, Space::None)
+                {
+                    self.space = Space::Here;
+                    if !self.piece_open {
+                        self.space = Space::Styled(style.clone().into());
+                    }
+                }
+            }
+            // `&#13;&#10;` in text that keeps its line ends is one of them.
+            '\n' if self.returned => self.returned = false,
+            _ => {
+                self.words(style);
+                self.returned = ch == '\r';
+                self.write(if self.returned { '\n' } else { ch }, style);
+            }
         }
+    }
+
+    /// Words follow: write what stands between them and the ones before.
+    fn words(&mut self, style: &RichStyle) {
+        let space = std::mem::take(&mut self.space);
+        match std::mem::replace(&mut self.line, Line::Open) {
+            Line::Start | Line::Open => match space {
+                Space::None => {}
+                Space::Here => self.write(' ', style),
+                Space::Styled(style) => {
+                    self.end_piece();
+                    self.write(' ', &style);
+                    self.end_piece();
+                }
+            },
+            Line::Blank => {}
+            Line::Due => self.write('\n', style),
+            Line::Cell { new_line, tabs } => {
+                if new_line {
+                    self.write('\n', style);
+                }
+                for _ in 0..tabs {
+                    self.write('\t', style);
+                }
+            }
+        }
+        self.broken = false;
+        self.empty_paragraph = false;
+        if let Some(row) = self.rows.last_mut() {
+            row.has_words = true;
+        }
+    }
+
+    fn write(&mut self, ch: char, style: &RichStyle) {
+        if !self.piece_open {
+            self.pieces.push((0, style.clone()));
+            self.piece_open = true;
+        }
+        self.text.push(ch);
+        if let Some((len, _)) = self.pieces.last_mut() {
+            *len += ch.len_utf8();
+        }
+    }
+
+    /// A tag: what follows can have another style.
+    fn end_piece(&mut self) {
+        if let (Space::Here, Some((_, style))) = (&self.space, self.pieces.last()) {
+            self.space = Space::Styled(style.clone().into());
+        }
+        self.piece_open = false;
+    }
+
+    /// A block begins or ends here: the next words stand on a line of their
+    /// own. No blank line comes of several blocks that begin or end at one
+    /// place, and none of a `<br>` at the end of a block.
+    fn edge_of_block(&mut self) {
+        self.space = Space::None;
+        self.broken = false;
+        self.line = match self.line {
+            Line::Start | Line::Blank => Line::Blank,
+            // Text that keeps its line ends has begun the line itself.
+            Line::Open if self.text.ends_with('\n') => Line::Blank,
+            Line::Open | Line::Due => Line::Due,
+            // The first block of a cell stands in the cell's line.
+            cell @ Line::Cell { .. } => cell,
+        };
+    }
+
+    /// End the line. Before the first words this does nothing.
+    fn break_line(&mut self, style: &RichStyle) {
+        self.space = Space::None;
+        self.empty_paragraph = false;
+        if self.text.is_empty() {
+            self.line = Line::Blank;
+            return;
+        }
+        if self.line == Line::Due {
+            self.write('\n', style);
+        }
+        if !matches!(self.line, Line::Cell { .. }) {
+            self.line = Line::Due;
+            self.broken = true;
+        }
+    }
+
+    fn end_table(&mut self) {
+        let inner = self.rows.pop().is_some_and(|row| row.has_words);
+        if let Some(row) = self.rows.last_mut() {
+            row.has_words |= inner;
+        }
+    }
+
+    fn start_row(&mut self) {
+        self.edge_of_block();
+        // The empty cells at the end of the row before.
+        if let Line::Cell { .. } = self.line {
+            self.line = if self.text.is_empty() {
+                Line::Blank
+            } else {
+                Line::Due
+            };
+        }
+        match self.rows.last_mut() {
+            Some(row) => *row = Row::default(),
+            None => self.rows.push(Row::default()),
+        }
+    }
+
+    /// The cells of a row stand on one line, with a tab between them.
+    fn start_cell(&mut self) {
+        if self.rows.is_empty() {
+            self.rows.push(Row::default());
+        }
+        let Some(row) = self.rows.last_mut() else {
+            return;
+        };
+        row.cells += 1;
+        if row.cells == 1 {
+            return;
+        }
+        self.space = Space::None;
+        self.line = match self.line {
+            Line::Cell { new_line, tabs } => Line::Cell {
+                new_line,
+                tabs: tabs + 1,
+            },
+            line => Line::Cell {
+                new_line: line == Line::Due && !row.has_words,
+                tabs: 1,
+            },
+        };
+    }
+
+    fn finish(mut self, style: &RichStyle) -> StyledString {
+        match self.line {
+            // A part of a line can end in a space or in a line end.
+            Line::Start | Line::Open if !matches!(self.space, Space::None) => self.words(style),
+            Line::Due if self.broken => self.write('\n', style),
+            _ => {}
+        }
+        StyledString::from_pieces(self.text, self.pieces)
     }
 }
 
@@ -445,87 +724,112 @@ fn push_text_char(pending: &mut String, prev_was_cr: &mut bool, ch: char) {
 // ─────────────────────────────────────────────────────────────────────────
 
 /// A parsed `<...>` tag span.
-struct ParsedTag<'a> {
+pub(crate) struct ParsedTag<'a> {
     /// Lowercased tag name (e.g. `"b"`, `"a"`, `"o:p"`).
-    name: String,
+    pub(crate) name: String,
     /// `true` for a close tag (`</name>`).
-    is_close: bool,
+    pub(crate) is_close: bool,
     /// The raw inner text between `<` (exclusive of `</`) and `>` — used to
     /// extract attributes (`style="..."`, `href="..."`). Borrowed from `body`.
-    inner: &'a str,
+    pub(crate) inner: &'a str,
     /// Byte index just past the closing `>`.
-    end: usize,
+    pub(crate) end: usize,
 }
 
-/// Parse a tag beginning at `start` (which must point at `<`). Returns `None`
-/// if there is no closing `>` (unbalanced) so the caller can degrade
-/// gracefully. Never panics: all slicing is on byte indices the scanner
-/// located on the `&str`'s own bytes (char boundaries are guaranteed because
-/// `<`, `>`, `/`, and ASCII tag names are single-byte; the `inner` slice is
-/// taken on byte offsets the search produced inside the ASCII tag header).
-fn parse_tag(body: &str, start: usize) -> Option<ParsedTag<'_>> {
-    let bytes = body.as_bytes();
-    debug_assert_eq!(bytes[start], b'<');
-    // Find the matching '>' that is NOT inside a quoted attribute value. A
-    // value like `title="a > b"` or `href="a>b"` legitimately contains '>';
-    // tracking quote state stops that '>' from truncating the tag (which would
-    // leak the attribute soup as document text + mis-map/lose the style).
-    let mut j = start + 1;
-    let mut quote: Option<u8> = None;
-    while j < bytes.len() {
-        let c = bytes[j];
-        match quote {
-            Some(q) => {
-                if c == q {
-                    quote = None;
-                }
-            }
-            None => {
-                if c == b'"' || c == b'\'' {
-                    quote = Some(c);
-                } else if c == b'>' {
-                    break;
-                }
-            }
+/// Finds the tags of `body`, front to back.
+pub(crate) struct TagScanner<'a> {
+    body: &'a str,
+    /// One bit per byte of `body`: a search for a closing `>` passed this byte
+    /// outside a quoted value. Such a search ran to the end of the input when it
+    /// failed, so a later one that arrives here fails too and can stop. Without
+    /// this, every unclosed `<` scans the rest of the input again.
+    passed: Vec<u64>,
+}
+
+impl<'a> TagScanner<'a> {
+    pub(crate) fn new(body: &'a str) -> Self {
+        Self {
+            body,
+            passed: vec![0; body.len().div_ceil(64)],
         }
-        j += 1;
     }
-    if j >= bytes.len() {
-        return None; // unbalanced: no (unquoted) closing '>'
+
+    /// Record a visit to byte `at` outside a quoted value. Returns `false` if an
+    /// earlier search was already here.
+    fn first_pass(&mut self, at: usize) -> bool {
+        let word = &mut self.passed[at / 64];
+        let bit = 1 << (at % 64);
+        let first = *word & bit == 0;
+        *word |= bit;
+        first
     }
-    let end = j + 1; // past '>'
-                     // Inner text between '<' and '>'.
-    let inner_start = start + 1;
-    let inner = body.get(inner_start..j)?;
-    let trimmed = inner.trim_start();
-    let is_close = trimmed.starts_with('/');
-    let after_slash = trimmed.strip_prefix('/').unwrap_or(trimmed);
-    // Tag name = leading run of name chars (letters, digits, ':' for
-    // namespaced Office tags, '-').
-    let name: String = after_slash
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == ':' || *c == '-')
-        .collect::<String>()
-        .to_ascii_lowercase();
-    Some(ParsedTag {
-        name,
-        is_close,
-        inner,
-        end,
-    })
+
+    /// Parse a tag beginning at `start` (which must point at `<`). Returns `None`
+    /// if there is no closing `>` (unbalanced) so the caller can degrade
+    /// gracefully. Never panics: all slicing is on byte indices the scanner
+    /// located on the `&str`'s own bytes (char boundaries are guaranteed because
+    /// `<`, `>`, `/`, and ASCII tag names are single-byte; the `inner` slice is
+    /// taken on byte offsets the search produced inside the ASCII tag header).
+    pub(crate) fn parse(&mut self, start: usize) -> Option<ParsedTag<'a>> {
+        let body = self.body;
+        let bytes = body.as_bytes();
+        debug_assert_eq!(bytes[start], b'<');
+        // Find the matching '>' that is NOT inside a quoted attribute value. A
+        // value like `title="a > b"` or `href="a>b"` legitimately contains '>';
+        // tracking quote state stops that '>' from truncating the tag (which would
+        // leak the attribute soup as document text + mis-map/lose the style).
+        let mut j = start + 1;
+        let mut quote: Option<u8> = None;
+        while j < bytes.len() {
+            let c = bytes[j];
+            match quote {
+                Some(q) => {
+                    if c == q {
+                        quote = None;
+                    }
+                }
+                None => {
+                    if !self.first_pass(j) {
+                        return None;
+                    }
+                    if c == b'"' || c == b'\'' {
+                        quote = Some(c);
+                    } else if c == b'>' {
+                        break;
+                    }
+                }
+            }
+            j += 1;
+        }
+        if j >= bytes.len() {
+            return None; // unbalanced: no (unquoted) closing '>'
+        }
+        let end = j + 1; // past '>'
+                         // Inner text between '<' and '>'.
+        let inner_start = start + 1;
+        let inner = body.get(inner_start..j)?;
+        let trimmed = inner.trim_start();
+        let is_close = trimmed.starts_with('/');
+        let after_slash = trimmed.strip_prefix('/').unwrap_or(trimmed);
+        // Tag name = leading run of name chars (letters, digits, ':' for
+        // namespaced Office tags, '-').
+        let name: String = after_slash
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == ':' || *c == '-')
+            .collect::<String>()
+            .to_ascii_lowercase();
+        Some(ParsedTag {
+            name,
+            is_close,
+            inner,
+            end,
+        })
+    }
 }
 
-/// Apply a parsed tag to the scope stack / block boundaries / pending text.
-///
-/// `text_emitted` is whether any document text already exists (used for the
-/// leading-block newline collapse — a block tag opening before any text must
-/// not inject a spurious leading `\n`).
-fn handle_tag(
-    tag: &ParsedTag<'_>,
-    scopes: &mut ScopeStack,
-    pending: &mut String,
-    text_emitted: bool,
-) {
+/// Apply a parsed tag, whose decoded `style` attribute is `css`, to the scope
+/// stack.
+fn handle_tag(tag: &ParsedTag<'_>, css: Option<&str>, scopes: &mut ScopeStack) {
     let name = tag.name.as_str();
 
     // Office-namespaced tags (<o:p>, <w:*>, <m:*>) and the bare <xml> wrapper:
@@ -534,136 +838,154 @@ fn handle_tag(
         return;
     }
 
-    // Block-level tags emit a newline boundary. We emit on OPEN only (closing
-    // tags are absorbed, avoiding doubling).
-    if is_block_tag(name) {
-        if !tag.is_close {
-            // Leading-block COLLAPSE (the documented contract): only emit a
-            // newline if some text already exists OR text is pending — a block
-            // tag that opens before ANY text injects no spurious leading '\n'.
-            // `pending` is flushed before `handle_tag` runs, so it is empty
-            // here; `text_emitted` carries the "any output text yet?" fact.
-            if text_emitted {
-                pending.push('\n');
+    let Some(scope) = Scope::of(name) else {
+        // An unknown or a grouping tag: skip it, keep its text and, of a
+        // block, the emphasis.
+        if let Some(block) = block_scope(name) {
+            if tag.is_close {
+                scopes.close(block);
+            } else {
+                open_block(block, css, scopes);
             }
         }
         return;
-    }
+    };
 
     if tag.is_close {
-        // Close: pop the nearest MATCHING open scope by name (stray/mismatched
-        // closes are ignored so in-scope text keeps its style). Only inline
-        // style carriers participate; an unknown close is a no-op.
-        if is_inline_style_tag(name) || name == "span" || name == "font" {
-            scopes.close(name);
-        }
+        // Close: pop the nearest MATCHING open scope (stray/mismatched closes
+        // are ignored so in-scope text keeps its style).
+        scopes.close(scope);
         return;
     }
 
     // Opening tag: compute the style this tag contributes, layered over the
     // current top-of-stack style.
     let mut style = scopes.top_style().clone();
-    let mut contributes = false;
-
-    match name {
-        "b" | "strong" => {
-            style.bold = true;
-            contributes = true;
-        }
-        "i" | "em" => {
-            style.italic = true;
-            contributes = true;
-        }
-        "u" => {
-            style.underline = true;
-            contributes = true;
-        }
-        "s" | "strike" | "del" => {
-            style.strikethrough = true;
-            contributes = true;
-        }
-        "sub" => {
-            // Sub/superscript are MUTUALLY EXCLUSIVE — opening one clears the
-            // sibling so the style-stack top always carries at most one script;
-            // the innermost of a nested `<sub><sup>` therefore wins (matching the
-            // model's apply-time exclusivity, decision 3).
-            style.subscript = true;
-            style.superscript = false;
-            contributes = true;
-        }
-        "sup" => {
-            style.superscript = true;
-            style.subscript = false;
-            contributes = true;
-        }
-        "mark" => {
-            // `<mark>` is the highlight/emphasis tag; the browser default wash is
-            // yellow. An explicit `background[-color]` in the tag's own `style`
-            // overrides this (applied below, after the default is seeded).
-            style.highlight = Some(MARK_HIGHLIGHT);
-            contributes = true;
-        }
-        "a" => {
-            // D9: `link` is a first-class recoverable attribute. The href is an
-            // attribute VALUE, so it must be entity-decoded (e.g. a query-string
-            // `&amp;` → `&`) — the same decoder text content uses.
+    match scope {
+        Scope::Mark(TextMark::Bold) => style.bold = true,
+        Scope::Mark(TextMark::Italic) => style.italic = true,
+        Scope::Mark(TextMark::Underline) => style.underline = true,
+        Scope::Mark(TextMark::Strikethrough) => style.strikethrough = true,
+        // Styled text has no mark for code. The scope only pairs with its close.
+        Scope::Mark(TextMark::Code) => {}
+        // Sub/superscript are MUTUALLY EXCLUSIVE — opening one clears the
+        // sibling so the style-stack top always carries at most one script;
+        // the innermost of a nested `<sub><sup>` therefore wins (matching the
+        // model's apply-time exclusivity, decision 3).
+        Scope::Mark(TextMark::Subscript) => (style.subscript, style.superscript) = (true, false),
+        Scope::Mark(TextMark::Superscript) => (style.subscript, style.superscript) = (false, true),
+        // The browser default wash is yellow. An explicit `background[-color]`
+        // in the tag's own `style` overrides this (applied below, after the
+        // default is seeded).
+        Scope::Mark(TextMark::Highlight) => style.highlight = Some(MARK_HIGHLIGHT),
+        // D9: `link` is a first-class recoverable attribute. The href is an
+        // attribute VALUE, so it must be entity-decoded (e.g. a query-string
+        // `&amp;` → `&`) — the same decoder text content uses. An anchor
+        // without href still opens a scope so its </a> pops correctly.
+        Scope::Link => {
             if let Some(href) = extract_attr(tag.inner, "href") {
                 style.link = Some(decode_attr_value(&href));
             }
-            // An anchor (with or without href) still opens a scope so its </a>
-            // pops correctly.
-            contributes = true;
         }
-        "span" | "font" => {
-            // Pure style carriers — they push a scope (so their close balances)
-            // and pick up any CSS / legacy color below.
-            contributes = true;
-        }
-        _ => {
-            // Unknown inline/structural tag: skip the tag, keep text. Do NOT
-            // push a scope (so there is no stray pop expectation) — an unknown
-            // tag's closing partner is also unknown and equally skipped.
-        }
+        // Pure style carriers: the CSS / legacy color below.
+        Scope::Span | Scope::Font | Scope::Block(_) => {}
     }
 
     // Layer in any D9-relevant CSS from a style="..." attribute, regardless of
-    // the tag (so <span style="font-weight:bold"> both work). Block tags already
-    // returned above, so this only runs for inline carriers + known inline tags.
-    if contributes {
-        if let Some(css) = extract_attr(tag.inner, "style") {
-            apply_inline_css(&decode_attr_value(&css), &mut style);
-        }
-        // Also honor a legacy <font color="..."> attribute.
-        if name == "font" {
-            if let Some(c) = extract_attr(tag.inner, "color")
-                .and_then(|v| parse_css_color(&decode_attr_value(&v)))
-            {
-                style.color = Some(c);
-            }
-        }
-        scopes.open(name, style);
+    // the tag (so <span style="font-weight:bold"> and <b style="…"> both work).
+    if let Some(css) = css {
+        apply_inline_css(css, &mut style);
     }
+    // Also honor a legacy <font color="..."> attribute.
+    if scope == Scope::Font {
+        if let Some(c) =
+            extract_attr(tag.inner, "color").and_then(|v| parse_css_color(&decode_attr_value(&v)))
+        {
+            style.color = Some(c);
+        }
+    }
+    let spaces = css.and_then(Spaces::of).unwrap_or(scopes.top_spaces());
+    scopes.open(scope, style, spaces);
+}
+
+/// The scope of the block or table cell `name`.
+fn block_scope(name: &str) -> Option<Scope> {
+    const NAMES: [&str; 22] = [
+        "p",
+        "div",
+        "li",
+        "td",
+        "th",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "center",
+        "section",
+        "article",
+        "main",
+        "table",
+        "tr",
+        "ul",
+        "ol",
+        "dt",
+        "dd",
+    ];
+    let name = NAMES.iter().find(|known| **known == name)?;
+    Some(Scope::Block(name))
+}
+
+/// A block gives its text the emphasis it has: headings and the heads of a
+/// table are bold. Its fonts, sizes and colors are those of the page it comes
+/// from, which browsers write on every block they copy, and stay there.
+fn open_block(block: Scope, css: Option<&str>, scopes: &mut ScopeStack) {
+    // A paragraph ends where the next one begins, with or without a `</p>`.
+    if block == Scope::Block("p") {
+        scopes.close(block);
+    }
+    let heading = matches!(
+        block,
+        Scope::Block("th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+    );
+    // One that adds nothing matters only to the close tag of another around it.
+    if css.is_none() && !heading && !scopes.has_open(block) {
+        return;
+    }
+    let mut style = scopes.top_style().clone();
+    style.bold |= heading;
+    let mut spaces = scopes.top_spaces();
+    if let Some(css) = css {
+        let mut own = style.clone();
+        apply_inline_css(css, &mut own);
+        style.bold = own.bold;
+        style.italic = own.italic;
+        style.underline = own.underline;
+        style.strikethrough = own.strikethrough;
+        spaces = Spaces::of(css).unwrap_or(spaces);
+    }
+    scopes.open(block, style, spaces);
+}
+
+/// Whether `css` says that the element is not displayed.
+fn is_not_displayed(css: &str) -> bool {
+    css.split(';').any(|declaration| {
+        declaration
+            .split_once(':')
+            .is_some_and(|(property, value)| {
+                property.trim().eq_ignore_ascii_case("display")
+                    && strip_css_priority(value)
+                        .trim()
+                        .eq_ignore_ascii_case("none")
+            })
+    })
 }
 
 /// Office-namespaced tag? (`o:p`, `w:WordDocument`, `m:something`, …)
 fn is_office_namespaced(name: &str) -> bool {
     name.starts_with("o:") || name.starts_with("w:") || name.starts_with("m:")
-}
-
-/// Inline style tags whose close pops a scope.
-fn is_inline_style_tag(name: &str) -> bool {
-    matches!(
-        name,
-        "b" | "strong" | "i" | "em" | "u" | "s" | "strike" | "del" | "sub" | "sup" | "mark" | "a"
-    )
-}
-
-/// Block-level tags that emit a newline boundary.
-fn is_block_tag(name: &str) -> bool {
-    matches!(
-        name,
-        "p" | "div" | "br" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote"
-    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -773,7 +1095,7 @@ fn find_last_fragment_comment(lower: &str, from: usize, token: &str) -> Option<C
 ///   * `<!--->` — "comment start dash" sees `>` → abrupt close.
 ///   * `<!-- … -->` / `<!-- … --!>` — the normal / legacy closes.
 /// If there is no close at all (unbalanced), consume to end (totality).
-fn skip_comment(bytes: &[u8], i: usize) -> usize {
+pub(crate) fn skip_comment(bytes: &[u8], i: usize) -> usize {
     let n = bytes.len();
     let start = i + 4; // first byte after "<!--"
 
@@ -820,16 +1142,18 @@ fn skip_to_gt(bytes: &[u8], i: usize) -> usize {
 /// past the matching `</style>`/`</script>` close (case-insensitive). If no
 /// close is found, consume to end (totality). `from` is a byte index past the
 /// opening tag's `>`.
-fn skip_raw_block(body: &str, from: usize, name: &str) -> usize {
+pub(crate) fn skip_raw_block(body: &str, from: usize, name: &str) -> usize {
+    let bytes = body.as_bytes();
     let close = format!("</{name}");
-    let lower = body.to_ascii_lowercase();
-    if let Some(rel) = lower[from.min(lower.len())..].find(&close) {
-        let close_start = from + rel;
-        // Advance past the close tag's '>'.
-        skip_to_gt(body.as_bytes(), close_start)
-    } else {
-        body.len()
+    let mut at = from;
+    while at + close.len() <= bytes.len() {
+        if bytes[at..at + close.len()].eq_ignore_ascii_case(close.as_bytes()) {
+            // Advance past the close tag's '>'.
+            return skip_to_gt(bytes, at);
+        }
+        at += 1;
     }
+    bytes.len()
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -841,7 +1165,7 @@ fn skip_raw_block(body: &str, from: usize, name: &str) -> usize {
 /// (best-effort) unquoted `attr=value`. Returns `None` if absent. Never
 /// panics: all slicing uses byte offsets located within the ASCII attribute
 /// header / the matched value span on the `&str`'s own bytes.
-fn extract_attr(inner: &str, attr: &str) -> Option<String> {
+pub(crate) fn extract_attr(inner: &str, attr: &str) -> Option<String> {
     let lower = inner.to_ascii_lowercase();
     let attr_lower = attr.to_ascii_lowercase();
     let mut search_from = 0usize;
@@ -1108,7 +1432,8 @@ fn strip_css_priority(val: &str) -> &str {
 }
 
 /// Parse a CSS color value — `#rgb`, `#rrggbb`, `rgb(r,g,b)`, `rgb(r g b)`, or
-/// a small set of named colors. Returns `None` for anything unrecognized
+/// a small set of named colors. Returns `None` for a fully transparent color and
+/// for anything unrecognized
 /// (never panics; never partially-parses garbage).
 fn parse_css_color(val: &str) -> Option<Color> {
     let v = val.trim();
@@ -1129,6 +1454,12 @@ fn parse_css_color(val: &str) -> Option<Color> {
             let r = parts[0].trim().parse::<u32>().ok()?;
             let g = parts[1].trim().parse::<u32>().ok()?;
             let b = parts[2].trim().parse::<u32>().ok()?;
+            // A fully transparent color paints nothing. Browsers write one as the
+            // computed background of text that has none. A partly transparent one
+            // keeps its RGB: a run's color has no alpha.
+            if parts.get(3).is_some_and(|alpha| is_zero_alpha(alpha)) {
+                return None;
+            }
             if r <= 255 && g <= 255 && b <= 255 {
                 return Some(Color::rgb(r as u8, g as u8, b as u8));
             }
@@ -1148,6 +1479,15 @@ fn parse_css_color(val: &str) -> Option<Color> {
     }
 }
 
+/// Is a CSS alpha value (`0`, `0.0`, `0%`) zero, or below it?
+fn is_zero_alpha(alpha: &str) -> bool {
+    alpha
+        .strip_suffix('%')
+        .unwrap_or(alpha)
+        .parse::<f32>()
+        .is_ok_and(|alpha| alpha <= 0.0)
+}
+
 /// Parse a `#rgb` / `#rrggbb` hex color body (no leading `#`). Never panics.
 fn parse_hex_color(hex: &str) -> Option<Color> {
     let h = hex.trim();
@@ -1163,7 +1503,7 @@ fn parse_hex_color(hex: &str) -> Option<Color> {
 /// `&` and trailing `;` if matched). An unrecognized entity is passed through
 /// verbatim (consuming only the `&`, so the rest is re-scanned as text) so
 /// nothing is silently dropped. Never panics.
-fn decode_entity(body: &str, i: usize) -> (String, usize) {
+pub(crate) fn decode_entity(body: &str, i: usize) -> (String, usize) {
     let bytes = body.as_bytes();
     debug_assert_eq!(bytes[i], b'&');
     // Find the terminating ';' within a small window (entities are short;
@@ -1188,29 +1528,18 @@ fn decode_entity(body: &str, i: usize) -> (String, usize) {
     };
     let name = body.get(i + 1..semi).unwrap_or("");
     let consumed = semi - i + 1;
-    let decoded = match name {
-        "amp" => Some("&".to_string()),
-        "lt" => Some("<".to_string()),
-        "gt" => Some(">".to_string()),
-        "quot" => Some("\"".to_string()),
-        "apos" => Some("'".to_string()),
-        "nbsp" => Some("\u{00A0}".to_string()),
-        _ => {
-            if let Some(num) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
-                u32::from_str_radix(num, 16)
-                    .ok()
-                    .and_then(char::from_u32)
-                    .map(|c| c.to_string())
-            } else if let Some(num) = name.strip_prefix('#') {
-                num.parse::<u32>()
-                    .ok()
-                    .and_then(char::from_u32)
-                    .map(|c| c.to_string())
-            } else {
-                None
-            }
-        }
+    let number = match name.strip_prefix('#') {
+        Some(number) => match number.strip_prefix(['x', 'X']) {
+            Some(hex) => u32::from_str_radix(hex, 16).ok(),
+            None => number.parse::<u32>().ok(),
+        },
+        None => None,
     };
+    let decoded = match number {
+        Some(number) => crate::html_tags::numbered_character(number),
+        None => crate::html_tags::named_character(name),
+    }
+    .map(String::from);
     match decoded {
         Some(s) => (s, consumed),
         // Unknown named entity: pass the WHOLE `&name;` through verbatim so it
@@ -1230,7 +1559,7 @@ fn decode_entity(body: &str, i: usize) -> (String, usize) {
 /// Never panics. Unlike text content, attribute values are NOT whitespace-
 /// collapsed (the value is taken literally; an href with a stray control char is
 /// the producer's problem, not ours to fuse).
-fn decode_attr_value(raw: &str) -> String {
+pub(crate) fn decode_attr_value(raw: &str) -> String {
     if !raw.contains('&') {
         // Fast path: no entities → return as-is (avoids reallocation for the
         // overwhelmingly common no-entity attribute value).
@@ -1289,6 +1618,7 @@ fn utf8_char_len(bytes: &[u8], i: usize) -> usize {
 mod tests {
     use super::*;
     use crate::model::TextModel;
+    use crate::styled_model::StyledTextModel;
     use crate::CaretPos;
     use core::ops::Range;
 
@@ -1353,5 +1683,123 @@ mod tests {
         // Touch CaretPos so the import is not flagged unused in this module's
         // test build (it documents the model's caret type the splice advances).
         let _ = CaretPos(0);
+    }
+
+    /// The text of `html` and the style of each letter, for the checks below.
+    fn letters(html: &str) -> Vec<(char, RichStyle)> {
+        let text = normalize_html(html);
+        let mut found = Vec::new();
+        for (range, style) in runs(&text) {
+            found.extend(
+                text.as_str()[range]
+                    .chars()
+                    .map(|letter| (letter, style.clone())),
+            );
+        }
+        found
+    }
+
+    fn style_of(html: &str, letter: char) -> RichStyle {
+        let found = letters(html)
+            .into_iter()
+            .find(|(found, _)| *found == letter);
+        found
+            .unwrap_or_else(|| panic!("no {letter:?} in {html:?}"))
+            .1
+    }
+
+    #[test]
+    fn line_breaks_written_as_entities_are_kept_only_in_preformatted_text() {
+        let text = |html: &str| normalize_html(html).as_str().to_owned();
+        assert_eq!(text("<pre>a&#10;b&#9;c</pre>"), "a\nb\tc");
+        assert_eq!(text("a&#10;b&#9;c"), "a b c");
+        // A carriage return takes the line feed right after it, not a later one.
+        assert_eq!(text("a&#13;&#10;b"), "a b");
+        assert_eq!(text("a&#13;b&#10;c"), "a b c");
+    }
+
+    #[test]
+    fn named_entities_read_as_their_characters() {
+        let text = normalize_html("&quot;a&quot; &apos;b&apos; c&nbsp;d");
+        assert_eq!(text.as_str(), "\"a\" 'b' c\u{a0}d");
+    }
+
+    #[test]
+    fn a_font_tag_colors_only_the_text_inside_it() {
+        let html = "a<font color=\"#ff0000\">b</font>c";
+        assert_eq!(style_of(html, 'b').color, Some(Color::rgb(255, 0, 0)));
+        assert_eq!(style_of(html, 'a').color, None);
+        assert_eq!(style_of(html, 'c').color, None);
+    }
+
+    #[test]
+    fn a_comment_ends_only_where_html_ends_it() {
+        let text = |html: &str| normalize_html(html).as_str().to_owned();
+        for (html, left) in [
+            ("a<!-->b", "ab"),
+            ("a<!--->b", "ab"),
+            ("a<!--x-->b", "ab"),
+            ("a<!--x--!>b", "ab"),
+            // None of these end it.
+            ("a<!--x>y-->b", "ab"),
+            ("a<!--x->y-->b", "ab"),
+            ("a<!--x-y>z-->b", "ab"),
+            ("a<!--x--yz-->b", "ab"),
+            ("a<!--x--y>z-->b", "ab"),
+            ("a<!--x--!y-->b", "ab"),
+            // It has no end, at each place it can stop.
+            ("a<!--", "a"),
+            ("a<!---", "a"),
+            ("a<!--x", "a"),
+            ("a<!--x-", "a"),
+            ("a<!--x--", "a"),
+            ("a<!--x--!", "a"),
+            ("a<!--x--y", "a"),
+        ] {
+            assert_eq!(text(html), left, "{html}");
+        }
+    }
+
+    #[test]
+    fn an_attribute_is_found_by_its_whole_name() {
+        let bold = |html: &str| style_of(html, 'x').bold;
+        assert!(bold("<span style=\"font-weight:bold\">x</span>"));
+        assert!(bold("<span class=\"c\"style=\"font-weight:bold\">x</span>"));
+        assert!(bold("<span class='c'style='font-weight:bold'>x</span>"));
+        assert!(bold("<span lang=en;style=\"font-weight:bold\">x</span>"));
+        assert!(bold("<span style = \"font-weight:bold\">x</span>"));
+        assert!(!bold("<span data-style=\"font-weight:bold\">x</span>"));
+        // Named without a value, at the very end of the tag.
+        for html in ["<a href>x</a>", "<a href >x</a>", "<a href=>x</a>"] {
+            assert_eq!(style_of(html, 'x').link, None, "{html}");
+        }
+        // Found inside another attribute, where its own quote does not close.
+        assert!(!bold("<span title='style=\"q'>x</span>"));
+    }
+
+    #[test]
+    fn a_lighter_weight_ends_bold_and_an_unknown_one_does_not() {
+        let html = |weight| format!("<b>a<span style=\"font-weight:{weight}\">x</span></b>");
+        assert!(!style_of(&html("lighter"), 'x').bold);
+        assert!(!style_of(&html("normal"), 'x').bold);
+        assert!(style_of(&html("inherit"), 'x').bold);
+    }
+
+    #[test]
+    fn a_font_name_loses_only_quotes_that_pair_up() {
+        let family = |name: &str| {
+            let html = format!("<span style=\"font-family:{name}\">x</span>");
+            style_of(&html, 'x').font_family
+        };
+        let is = |name: &str| Some(name.to_owned());
+        assert_eq!(family("Open Sans"), is("Open Sans"));
+        assert_eq!(family("&quot;Open Sans&quot;"), is("Open Sans"));
+        assert_eq!(family("'Open Sans'"), is("Open Sans"));
+        for unpaired in ["\"Open", "Open\"", "'Open", "Open'", "\"Open'", "'Open\""] {
+            assert_eq!(family(&unpaired.replace('"', "&quot;")), is(unpaired));
+        }
+        let longest = "n".repeat(MAX_FONT_FAMILY_LEN);
+        assert_eq!(family(&longest), is(&longest));
+        assert_eq!(family(&format!("{longest}n")), None);
     }
 }

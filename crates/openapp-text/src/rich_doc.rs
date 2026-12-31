@@ -6186,6 +6186,14 @@ impl RichDocModel {
         self.clamp(at)
     }
 
+    /// Write `text` over `[a, b]` in the look of the first character it
+    /// replaces, `\n` splitting paragraphs. Returns the caret after it.
+    #[doc(hidden)]
+    pub fn replace_range(&mut self, a: DocCaret, b: DocCaret, text: &str) -> DocCaret {
+        let (start, end) = self.selection_range(a, b);
+        story_edit::write_over(self, start, end, text)
+    }
+
     /// **Clipboard.** Extract `[a, b]` as a portable
     /// [`DocClipSlice`]: the range's text (blocks `\n`-joined, exactly like
     /// [`Self::text_in_range`]) PLUS every inline object's shared payload

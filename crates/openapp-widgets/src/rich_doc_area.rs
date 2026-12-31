@@ -3291,6 +3291,9 @@ mod f9c_current_projection_tests;
 mod preedit_cache;
 #[path = "rich_doc_area/preedit_cache_admission.rs"]
 mod preedit_cache_admission;
+#[cfg(test)]
+#[path = "rich_doc_area/typed_text_tests.rs"]
+mod typed_text_tests;
 
 #[path = "rich_doc_area/preedit_resources.rs"]
 mod preedit_resources;

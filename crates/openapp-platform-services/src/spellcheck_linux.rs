@@ -6,6 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+#[path = "hunspell_text.rs"]
+mod hunspell_text;
+
 #[derive(Default)]
 struct State {
     dictionaries: HashMap<String, Option<spellbook::Dictionary>>,
@@ -78,8 +81,9 @@ impl HunspellProvider {
             let names = [tag.replace('-', "_"), locale.language().to_string()];
             for root in self.roots.iter() {
                 for name in &names {
-                    let Ok(aff) = std::fs::read_to_string(root.join(format!("{name}.aff"))) else { continue; };
-                    let Ok(dic) = std::fs::read_to_string(root.join(format!("{name}.dic"))) else { continue; };
+                    let Ok(aff) = std::fs::read(root.join(format!("{name}.aff"))) else { continue; };
+                    let Ok(dic) = std::fs::read(root.join(format!("{name}.dic"))) else { continue; };
+                    let (aff, dic) = hunspell_text::read(&aff, &dic);
                     match spellbook::Dictionary::new(&aff, &dic) {
                         Ok(dict) => return Some(dict),
                         Err(error) => log::warn!("Hunspell dictionary {name} in {}: {error}", root.display()),
@@ -202,6 +206,60 @@ impl SpellCheckProvider for HunspellProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Dictionaries from before UTF-8, with a flag that is no ASCII letter, as
+    /// Polish and Hungarian have them.
+    #[test]
+    fn a_dictionary_in_another_encoding_is_read() {
+        let root = std::env::temp_dir().join(format!("openapp-spell-set-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let write = |name: &str, aff: &[u8], dic: &[u8]| {
+            std::fs::write(root.join(format!("{name}.aff")), aff).unwrap();
+            std::fs::write(root.join(format!("{name}.dic")), dic).unwrap();
+        };
+        write(
+            "pl_PL",
+            b"SET ISO8859-2\nTRY \xbf\xf3\xb3w\nSFX \xb1 Y 1\nSFX \xb1 0 ie .\nSFX \xb2 Y 1\nSFX \xb2 0 em .\n",
+            b"2\n\xbf\xf3\xb3w/\xb1\nkot/\xb2\n",
+        );
+        write(
+            "hu_HU",
+            b"SET UTF-8\nAF 2\nAF \xc3\xb6\nAF \xb6\nSFX \xc3 Y 1\nSFX \xc3 0 ek .\nSFX \xb6 Y 1\nSFX \xb6 0 et .\n",
+            "2\nkönyv/1\nszék/2\n".as_bytes(),
+        );
+        let provider = HunspellProvider::from_roots(vec![root.clone()], Some(root.join("own")));
+        for (tag, right, wrong) in [
+            (
+                "pl-PL",
+                ["żółw", "żółwie", "kotem"],
+                ["żółwem", "kotie", "zolw"],
+            ),
+            (
+                "hu-HU",
+                ["könyvek", "könyvet", "széket"],
+                ["székek", "konyv", "szék1"],
+            ),
+        ] {
+            let locale: Locale = tag.parse().unwrap();
+            assert!(provider.supports_locale(&locale), "{tag}");
+            let correct = |word: &&str| provider.check_word(word, &locale) == WordVerdict::Correct;
+            assert_eq!(
+                right.iter().filter(|word| !correct(word)).count(),
+                0,
+                "{tag}"
+            );
+            assert_eq!(
+                wrong.iter().filter(|word| correct(word)).count(),
+                0,
+                "{tag}"
+            );
+        }
+        let polish: Locale = "pl-PL".parse().unwrap();
+        assert!(provider
+            .suggestions("żołw", &polish, 3)
+            .contains(&"żółw".to_string()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn fixture_dictionary_personal_words_and_missing_locales() {
         let root = std::env::temp_dir().join(format!("openapp-spell-{}", std::process::id()));

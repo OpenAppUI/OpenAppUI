@@ -224,7 +224,7 @@ fn leading_block_tag_emits_no_leading_newline() {
 fn interior_block_tag_still_separates() {
     // A block that opens AFTER text still injects exactly one newline.
     assert_eq!(text(&normalize_html("a<p>b</p>")), "a\nb");
-    assert_eq!(text(&normalize_html("a<p>b</p>c")), "a\nbc");
+    assert_eq!(text(&normalize_html("a<p>b</p>c")), "a\nb\nc");
 }
 
 #[test]

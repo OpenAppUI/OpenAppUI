@@ -12088,6 +12088,7 @@ openapp::RichDocModel::reorder_table_cols: fn(&mut self, table: openapp::BlockId
 openapp::RichDocModel::reorder_table_rows: fn(&mut self, table: openapp::BlockId, ids: &[openapp::RowId]) -> bool
 openapp::RichDocModel::replace_embed_payload: fn(&mut self, block: usize, payload: rc::Rc<dyn any::Any>) -> bool
 openapp::RichDocModel::replace_object_payload_at_address: fn(&mut self, address: openapp::DocAddress, id: openapp::ObjectId, payload: rc::Rc<dyn any::Any>) -> result::Result<bool, openapp::DocObjectError>
+openapp::RichDocModel::replace_range: fn(&mut self, a: openapp::DocCaret, b: openapp::DocCaret, text: &str) -> openapp::DocCaret
 openapp::RichDocModel::replace_region_content: fn(&mut self, region: openapp::RegionId, content: vec::Vec<openapp::RegionParagraphContent>) -> result::Result<(), openapp::RegionError>
 openapp::RichDocModel::resize_col: fn(&mut self, table_idx: usize, col: u32, width: f32) -> bool
 openapp::RichDocModel::resize_row: fn(&mut self, table_idx: usize, row: u32, min_height: f32) -> bool
@@ -13525,6 +13526,7 @@ openapp::SharedRichDocEdit::reorder_table_cols: fn(&mut self, table: openapp::Bl
 openapp::SharedRichDocEdit::reorder_table_rows: fn(&mut self, table: openapp::BlockId, ids: &[openapp::RowId]) -> bool [in impl openapp::SharedRichDocEdit<'_>]
 openapp::SharedRichDocEdit::replace_embed_payload: fn(&mut self, block: usize, payload: rc::Rc<dyn any::Any>) -> bool [in impl openapp::SharedRichDocEdit<'_>]
 openapp::SharedRichDocEdit::replace_object_payload_at_address: fn(&mut self, address: openapp::DocAddress, id: openapp::ObjectId, payload: rc::Rc<dyn any::Any>) -> result::Result<bool, openapp::DocObjectError> [in impl openapp::SharedRichDocEdit<'_>]
+openapp::SharedRichDocEdit::replace_range: fn(&mut self, a: openapp::DocCaret, b: openapp::DocCaret, text: &str) -> openapp::DocCaret [in impl openapp::SharedRichDocEdit<'_>]
 openapp::SharedRichDocEdit::replace_region_content: fn(&mut self, region: openapp::RegionId, content: vec::Vec<openapp::RegionParagraphContent>) -> result::Result<(), openapp::RegionError> [in impl openapp::SharedRichDocEdit<'_>]
 openapp::SharedRichDocEdit::resize_col: fn(&mut self, table_idx: usize, col: u32, width: f32) -> bool [in impl openapp::SharedRichDocEdit<'_>]
 openapp::SharedRichDocEdit::resize_row: fn(&mut self, table_idx: usize, row: u32, min_height: f32) -> bool [in impl openapp::SharedRichDocEdit<'_>]
