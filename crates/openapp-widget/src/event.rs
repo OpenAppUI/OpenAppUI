@@ -205,6 +205,8 @@ pub struct EventCtx<'a> {
     /// released-outside captured `MouseUp` — so the gate is inert unless a
     /// genuine drag-out is in flight.
     pub(crate) press_released_outside: bool,
+    /// The recipient is disabled, by itself or by an ancestor.
+    pub(crate) recipient_disabled: bool,
     /// **Scroll-gesture LATCH delivery flag (macOS semantics).**
     ///
     /// `true` only while the runtime is delivering a mid-gesture
@@ -331,6 +333,7 @@ impl<'a> EventCtx<'a> {
             // pointer-capture drag-out signal, so a `MouseUp` fed here always
             // reads as a normal (release-inside) click — no suppression.
             press_released_outside: false,
+            recipient_disabled: false,
             // Latch flag: only the runtime's latched-gesture delivery arm
             // sets this; every other constructor path is a normal spatial
             // dispatch.
@@ -504,11 +507,25 @@ impl<'a> EventCtx<'a> {
     /// thumb, slider) does NOT consult it and finalizes its drag on the same
     /// delivery, so pointer capture keeps working for drags.
     ///
-    /// `false` for every event that is not a released-outside captured
+    /// Also `true` for the release that ends a drag, wherever it lands: that
+    /// press was a drag and not a click.
+    ///
+    /// `false` for every event that is not such a captured
     /// primary-button `MouseUp`, and for the direct-drive `EventCtx`,
     /// so the gate is inert on the normal press-release-inside click path.
     pub fn press_released_outside(&self) -> bool {
         self.press_released_outside
+    }
+
+    /// Whether the widget handling this event is disabled, by itself or
+    /// because it stands in a disabled container.
+    ///
+    /// A disabled widget gets no presses and no keys, but still gets the
+    /// wheel, so that a disabled list can be scrolled. A control that changes
+    /// its value with the wheel asks here first.
+    #[doc(hidden)]
+    pub fn recipient_disabled(&self) -> bool {
+        self.recipient_disabled
     }
 
     /// **Scroll-gesture LATCH delivery** — `true` only while the runtime is

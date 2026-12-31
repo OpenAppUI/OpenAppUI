@@ -423,6 +423,8 @@ pub struct TabPanel<T: Clone + Eq + Send + 'static> {
     /// The header under the live pointer (index parallel to [`Self::tabs`]),
     /// written by the `MouseMove` arm — which ONE tab a pointer rung paints.
     items: openapp_widget::ItemPointerState<usize>,
+    /// The held press began beside the tabs, so its release selects none.
+    pressed_beside: Cell<bool>,
     /// Whether the per-tab close ("×") affordance is shown + active.
     closable: bool,
     /// The tab labels' LABEL part (ink + type size).
@@ -683,6 +685,7 @@ impl<T: Clone + Eq + Send + 'static> TabPanel<T> {
             slots: StyleSlots::default(),
             is_disabled: openapp_widget::MaybeSignal::value(false),
             items: openapp_widget::ItemPointerState::new(),
+            pressed_beside: Cell::new(false),
             closable: false,
             tab_label_style: openapp_widget::LabelStyle::new(),
             closed_event: crate::lazy_event::LazyEvent::new(),
@@ -1702,6 +1705,7 @@ impl<T: Clone + Eq + Send + 'static> Widget for TabPanel<T> {
             } => {
                 self.pressed_close
                     .set(Some(self.close_at(self.geometry_bounds.to_local(*pos))));
+                self.pressed_beside.set(self.items.peek().active.is_none());
                 if self.detachable {
                     *self.tear.armed.borrow_mut() = self
                         .items
@@ -1718,6 +1722,9 @@ impl<T: Clone + Eq + Send + 'static> Widget for TabPanel<T> {
                 pos,
                 ..
             } => {
+                // A press that began beside the tabs, in the body or on the
+                // empty bar, selects none of them.
+                let pressed_beside = self.pressed_beside.take();
                 // Disarm the tear press cell — the payload (if a drag
                 // promoted) was snapshotted at threshold-cross time, well
                 // before any release; a plain click must not leave a stale
@@ -1778,6 +1785,9 @@ impl<T: Clone + Eq + Send + 'static> Widget for TabPanel<T> {
                         }
                     });
                     return EventResult::Handled;
+                }
+                if pressed_beside {
+                    return EventResult::Ignored;
                 }
                 // Header rect → the RadioGroup `select` idiom. Resolve the
                 // clicked header index, then route through the production

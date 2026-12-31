@@ -2043,12 +2043,15 @@ where
                     // routine of the row collections (card w6-07b) — Shift
                     // extends over the visible rows, the accelerator toggles,
                     // the selection's mode decides.
-                    crate::row_keys::click_row(
-                        &self.selected_id,
-                        id,
-                        *modifiers,
-                        self.visible_ids().as_slice(),
-                    );
+                    let mut rows = self.visible_ids();
+                    if modifiers.shift {
+                        // The range leaves out the disabled rows.
+                        let anchor = self.selected_id.peek().anchor().copied();
+                        rows.retain(|row| {
+                            *row == id || Some(*row) == anchor || self.row_is_enabled(*row)
+                        });
+                    }
+                    crate::row_keys::click_row(&self.selected_id, id, *modifiers, rows.as_slice());
                     // **P4.7-fix1 — populate the drag-source payload cell
                     // for the runtime's MouseDown→DragEvent::Start
                     // translation arm.** The runtime's translation arm

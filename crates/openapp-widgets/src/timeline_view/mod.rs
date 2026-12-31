@@ -524,6 +524,12 @@ impl SceneNode for Node {
             }
         }
     }
+    /// The clips. The ruler, the track headers and the markers follow the view.
+    fn scene_fit_bounds(&self) -> Option<Rect<Local>> {
+        let s = self.state.upgrade()?;
+        let d = s.edit.document();
+        Some(s.clip_rect(s.clips(&d, self.id)?, &d))
+    }
     fn scene_bounds(&self) -> Rect<Local> {
         let Some(s) = self.state.upgrade() else {
             return Rect::new(0., 0., 0., 0.);

@@ -819,12 +819,22 @@ impl<T: Clone + Eq + 'static> Widget for DropdownBody<T> {
         event: &UiEvent<openapp_geo::space::Committed>,
     ) -> EventResult {
         match event {
-            UiEvent::KeyDown { key, modifiers, .. } => {
+            UiEvent::KeyDown {
+                key,
+                modifiers,
+                repeat,
+                ..
+            } => {
                 if let Some(step) = crate::row_cursor::RowStep::for_key(key, *modifiers, false) {
                     self.navigate(step);
                     return EventResult::Handled;
                 }
-                if *key == Key::Enter {
+                if matches!(key, Key::Enter | Key::Space) {
+                    // The key that opened the list may still be held: only a
+                    // fresh press chooses.
+                    if *repeat {
+                        return EventResult::Handled;
+                    }
                     self.cursor.reconcile(
                         &crate::row_cursor::IndexRows(self.options.len()),
                         false,

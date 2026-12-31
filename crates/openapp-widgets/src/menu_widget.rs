@@ -1634,7 +1634,7 @@ impl Widget for Menu {
         //     Action) row, clamping at the last (NSMenu semantics).
         //   - ArrowUp: highlight the previous selectable row, clamping
         //     at the first.
-        //   - Enter: activate the highlighted row's action (the same
+        //   - Enter / Space: activate the highlighted row's action (the same
         //     sink the MouseDown arm fires).
         //
         // Esc-close is owned by the `Popup<Menu>` primitive's
@@ -1642,7 +1642,13 @@ impl Widget for Menu {
         // claim Esc, so the popup-stack Esc arm dismisses the (sub)menu
         // uniformly with outside-click. This keeps a single dismiss
         // path (D4 BINDING — no parallel dismiss).
-        if let UiEvent::KeyDown { key, modifiers, .. } = event {
+        if let UiEvent::KeyDown {
+            key,
+            modifiers,
+            repeat,
+            ..
+        } = event
+        {
             // ARCH §3.8 — in-menu accelerator routing (FIRST, before the
             // Arrow/Enter nav model). A cmd/ctrl-modified chord matching an
             // ENABLED Action/Command row's accelerator fires that row and
@@ -1672,7 +1678,10 @@ impl Widget for Menu {
                 return EventResult::Handled;
             }
             match ctx.direction().horizontal_key(key) {
-                Key::Enter => {
+                // The key that opened the menu may still be held: only a fresh
+                // press chooses.
+                Key::Enter | Key::Space if *repeat => return EventResult::Handled,
+                Key::Enter | Key::Space => {
                     if self.activate_highlighted(ctx) {
                         return EventResult::Handled;
                     }

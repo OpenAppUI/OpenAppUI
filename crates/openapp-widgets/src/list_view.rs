@@ -213,7 +213,13 @@ where
         let Some(key) = self.items.peek().hovered else {
             return false;
         };
-        crate::row_keys::click_row(&self.selection, key, modifiers, (self.keys)());
+        crate::row_keys::click_enabled_row(
+            &self.selection,
+            key,
+            modifiers,
+            (self.keys)(),
+            self.enabled_rows().as_deref(),
+        );
         true
     }
 
@@ -431,6 +437,14 @@ where
         if let Some(node) = self.mounted.get() {
             node.reveal_content(row);
         }
+    }
+
+    /// [`Self::row_is_enabled`] to keep, or `None` where every row is enabled.
+    fn enabled_rows(&self) -> Option<Rc<dyn Fn(usize) -> bool>> {
+        let (model, enabled) = (self.inner.model_handle(), self.row_enabled.clone()?);
+        Some(Rc::new(move |row| {
+            model.item_untracked(row).is_some_and(|item| enabled(&item))
+        }))
     }
 
     fn row_is_enabled(&self, index: usize) -> bool {
@@ -958,7 +972,12 @@ where
                     EventResult::Ignored
                 }
             }
-            UiEvent::KeyDown { key, modifiers, .. } => {
+            UiEvent::KeyDown {
+                key,
+                modifiers,
+                repeat,
+                ..
+            } => {
                 // A real editor/control receives its own arrows and activation.
                 if ctx.bubbled_from().is_some() {
                     if matches!(key, openapp_platform::Key::Escape) {
@@ -980,7 +999,7 @@ where
                 }
                 if matches!(key, openapp_platform::Key::Enter) {
                     if let Some(key) = self.selection.peek().current().cloned() {
-                        if keys.position(&key).is_some_and(|i| self.row_is_enabled(i)) {
+                        if !*repeat && keys.position(&key).is_some_and(|i| self.row_is_enabled(i)) {
                             self.activated.fire(key);
                         }
                     }
@@ -988,7 +1007,7 @@ where
                 }
                 if matches!(key, openapp_platform::Key::Space) {
                     if let Some(key) = self.selection.peek().current().cloned() {
-                        if keys.position(&key).is_some_and(|i| self.row_is_enabled(i)) {
+                        if !*repeat && keys.position(&key).is_some_and(|i| self.row_is_enabled(i)) {
                             // Space toggles the current row: the accelerator
                             // click of the one row-click routine.
                             crate::row_keys::click_row(
@@ -1002,6 +1021,7 @@ where
                     return EventResult::Handled;
                 }
                 let (selection, order) = (self.selection.clone(), keys.clone());
+                let enabled = self.enabled_rows();
                 let modifiers = *modifiers;
                 let focus_only = self.inner.tiles.is_some()
                     && modifiers.is_accelerator_chord(crate::editor::caret_edit::nav_platform())
@@ -1015,7 +1035,13 @@ where
                 let cursor = self.cursor.with_publish(move |next| {
                     if let Some(key) = next {
                         if modifiers.shift {
-                            crate::row_keys::click_row(&selection, key, modifiers, order.clone());
+                            crate::row_keys::click_enabled_row(
+                                &selection,
+                                key,
+                                modifiers,
+                                order.clone(),
+                                enabled.as_deref(),
+                            );
                         } else if focus_only {
                             selection.update_if_changed(|s| s.set_current(Some(key)));
                         } else {
