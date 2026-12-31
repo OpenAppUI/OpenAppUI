@@ -406,24 +406,36 @@ pub(crate) fn click_row<K, O>(
     }
 }
 
-/// [`click_row`] over rows of which some are not `enabled`. A range that Shift
-/// extends leaves those out, as Select All does.
-pub(crate) fn click_enabled_row<K>(
-    selection: impl Into<openapp_signals::SignalBinding<Selection<K>>>,
-    key: K,
-    modifiers: openapp_platform::Modifiers,
-    keys: Rc<dyn RowKeys<K>>,
-    enabled: Option<&dyn Fn(usize) -> bool>,
-) where
-    K: Clone + Eq + Hash + Send + Sync + 'static,
-{
-    let selection = selection.into();
-    let range = enabled
-        .filter(|_| modifiers.shift)
-        .and_then(|enabled| enabled_range(&selection.peek(), &key, &*keys, enabled));
-    match range {
-        Some(range) => click_row(selection, key, modifiers, range),
-        None => click_row(selection, key, modifiers, keys),
+/// The order that [`click_row`] takes over rows of which some are not
+/// `enabled`: a range that Shift extends leaves those out, as Select All does.
+pub(crate) enum ClickOrder<K: 'static> {
+    /// Every row of the view.
+    All(Rc<dyn RowKeys<K>>),
+    /// The rows of the range that can be selected.
+    Range(RowOrder<K>),
+}
+
+impl<K: Clone + Eq + Hash + Send + Sync + 'static> From<ClickOrder<K>> for RowOrder<K> {
+    fn from(order: ClickOrder<K>) -> Self {
+        match order {
+            ClickOrder::All(keys) => keys.into(),
+            ClickOrder::Range(rows) => rows,
+        }
+    }
+}
+
+impl<K: Clone + Eq + Hash + Send + Sync + 'static> ClickOrder<K> {
+    pub(crate) fn new(
+        selection: &openapp_signals::SignalBinding<Selection<K>>,
+        key: &K,
+        modifiers: openapp_platform::Modifiers,
+        keys: Rc<dyn RowKeys<K>>,
+        enabled: Option<&dyn Fn(usize) -> bool>,
+    ) -> Self {
+        let range = enabled
+            .filter(|_| modifiers.shift)
+            .and_then(|enabled| enabled_range(&selection.peek(), key, &*keys, enabled));
+        range.map_or(Self::All(keys), Self::Range)
     }
 }
 

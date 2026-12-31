@@ -507,13 +507,14 @@ where
         let Some(key) = self.items.peek().hovered else {
             return false;
         };
-        crate::row_keys::click_enabled_row(
+        let rows = crate::row_keys::ClickOrder::new(
             &self.selected,
-            key,
+            &key,
             modifiers,
             self.keys(),
             self.enabled_rows().as_deref(),
         );
+        crate::row_keys::click_row(&self.selected, key, modifiers, rows);
         true
     }
 
@@ -2460,13 +2461,14 @@ where
                 let cursor = self.cursor.with_publish(move |next| {
                     if let Some(key) = next {
                         if held.shift {
-                            crate::row_keys::click_enabled_row(
+                            let rows = crate::row_keys::ClickOrder::new(
                                 &selection,
-                                key,
+                                &key,
                                 held,
                                 order.clone(),
                                 enabled.as_deref(),
                             );
+                            crate::row_keys::click_row(&selection, key, held, rows);
                         } else {
                             selection.update_if_changed(|s| s.select_only(key));
                         }
