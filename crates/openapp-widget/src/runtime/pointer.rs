@@ -230,6 +230,15 @@ impl Runtime {
         self.pointer.invalidate();
     }
 
+    /// The left button came up at an unknown place: an in-app drag, begun or
+    /// about to begin, has nowhere to land and ends here. Left alone, the next
+    /// move would carry it on with no button held.
+    pub(crate) fn cancel_drag_without_position(&mut self) {
+        if self.pending_drag.is_some() || self.runtime_active_drag.is_some() {
+            self.cancel_internal_drag();
+        }
+    }
+
     /// Maintain pointer presentation without dispatching synthetic input or
     /// entering a paint frame. WidgetApp calls this before choosing its wake.
     pub(crate) fn reconcile_pointer(&mut self) {

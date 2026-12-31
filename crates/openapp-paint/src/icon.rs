@@ -665,7 +665,24 @@ mod skia_render {
             path: &usvg::Path,
             effective_tint: Option<Color>,
         ) {
-            // Fill first, then stroke (SVG default paint order).
+            match path.paint_order() {
+                usvg::PaintOrder::FillAndStroke => {
+                    self.draw_fill(canvas, path, effective_tint);
+                    self.draw_stroke(canvas, path, effective_tint);
+                }
+                usvg::PaintOrder::StrokeAndFill => {
+                    self.draw_stroke(canvas, path, effective_tint);
+                    self.draw_fill(canvas, path, effective_tint);
+                }
+            }
+        }
+
+        fn draw_fill(
+            &self,
+            canvas: &skia_safe::Canvas,
+            path: &usvg::Path,
+            effective_tint: Option<Color>,
+        ) {
             if let Some(fill) = path.fill() {
                 let mut skia_path = build_skia_path(path.data());
                 // Honour the fill-rule: a self-overlapping/hole geometry fills
@@ -685,6 +702,14 @@ mod skia_render {
                     canvas.draw_path(&skia_path, &paint);
                 }
             }
+        }
+
+        fn draw_stroke(
+            &self,
+            canvas: &skia_safe::Canvas,
+            path: &usvg::Path,
+            effective_tint: Option<Color>,
+        ) {
             if let Some(stroke) = path.stroke() {
                 let skia_path = build_skia_path(path.data());
                 let mut paint = base_paint();
@@ -792,12 +817,12 @@ mod skia_render {
 
         /// Build a tiled image shader for an SVG `pattern` paint server.
         ///
-        /// Rasterizes ONE tile of the pattern's content into an offscreen
-        /// surface sized to the pattern's (user-space) rect, then wraps it in a
-        /// `Repeat`/`Repeat` image shader positioned at the rect origin and
-        /// carrying the `patternTransform`. Returns `None` for a degenerate
-        /// (non-finite / sub-pixel) rect or if the tile surface cannot be
-        /// allocated — the caller then skips the paint rather than drawing junk.
+        /// Records ONE tile of the pattern's content and repeats the recording
+        /// over the pattern's (user-space) rect, carrying the
+        /// `patternTransform`. The tile is drawn at the size the shape is, and
+        /// repeats at the rect's exact size, whole or not. Returns `None` for a
+        /// degenerate (empty / non-finite) rect: the caller then skips the
+        /// paint rather than drawing junk.
         ///
         /// Known hole: a pattern `viewBox` is ignored — `usvg::Pattern`'s
         /// `view_box` field is `pub(crate)` in usvg 0.45 with no public getter,
@@ -809,31 +834,32 @@ mod skia_render {
             effective_tint: Option<Color>,
         ) -> Option<skia_safe::Shader> {
             let rect = pattern.rect();
-            let tile_w = rect.width().ceil();
-            let tile_h = rect.height().ceil();
-            if !tile_w.is_finite() || !tile_h.is_finite() || tile_w < 1.0 || tile_h < 1.0 {
+            let (width, height) = (rect.width(), rect.height());
+            if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
                 return None;
             }
-            let info = skia_safe::ImageInfo::new_n32_premul((tile_w as i32, tile_h as i32), None);
-            let mut surface = skia_safe::surfaces::raster(&info, None, None)?;
-            surface
-                .canvas()
-                .clear(skia_safe::Color::from_argb(0, 0, 0, 0));
+            let tile = skia_safe::Rect::from_wh(width, height);
+            let mut recorder = skia_safe::PictureRecorder::new();
             // Pattern CONTENT coordinates are relative to the tile origin (SVG
             // semantics: the rect's `(x, y)` positions the tile in user space,
             // it does NOT offset the content), so the content draws at the
             // tile's own (0, 0) with no extra translation.
-            self.walk_group(surface.canvas(), pattern.root(), effective_tint);
-            let tile = surface.image_snapshot();
+            self.walk_group(
+                recorder.begin_recording(tile, false),
+                pattern.root(),
+                effective_tint,
+            );
+            let picture = recorder.finish_recording_as_picture(Some(&tile))?;
             // Place the tile at the rect origin in user space and carry the
             // `patternTransform`; `Repeat` tiling fills the whole shape.
             let mut local = usvg_matrix(pattern.transform());
             local.pre_concat(&skia_safe::Matrix::translate((rect.x(), rect.y())));
-            tile.to_shader(
+            Some(picture.to_shader(
                 (skia_safe::TileMode::Repeat, skia_safe::TileMode::Repeat),
-                skia_safe::SamplingOptions::default(),
+                skia_safe::FilterMode::Linear,
                 &local,
-            )
+                &tile,
+            ))
         }
 
         /// Composite a `usvg::Mask` over the group content already drawn into the

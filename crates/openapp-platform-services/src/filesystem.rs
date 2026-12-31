@@ -70,7 +70,8 @@ pub enum FsEvent {
         /// The new path.
         to: PathBuf,
     },
-    /// The backend's event queue overflowed — events were dropped. A subscriber
+    /// The backend's event queue overflowed, or more than 256 events came at
+    /// once, and events were dropped. A subscriber
     /// should re-scan (e.g. re-`read_dir`) rather than trust an incremental view.
     Overflow,
 }
@@ -487,6 +488,11 @@ pub fn pump_fs_watches() -> usize {
 /// `hot_reload.rs:532-556` `pump_pending_reloads`. Returns the number of
 /// `Signal::set`s made (test-assertable).
 ///
+/// A flush delivers only the last value that was set, so the pump flushes
+/// between two events of one watch: each reaches the subscribers. More than
+/// [`FS_WATCH_BURST`] at once arrive as one [`FsEvent::Overflow`], which costs
+/// the app one look at the folder and not one step for every file.
+///
 /// # When to call
 ///
 /// Between an fs change (the worker has sent into the channel) and an `events()`
@@ -504,18 +510,51 @@ pub fn pump_fs_watches() -> usize {
 #[cfg(feature = "fs-watch")]
 #[cfg_attr(debug_assertions, inline(never))]
 pub fn pump_fs_watches() -> usize {
+    // Taken once, so that a subscriber that writes to the folder it watches
+    // cannot keep this pump going.
+    let mut queues: Vec<(u64, std::vec::IntoIter<FsEvent>)> =
+        fs_watch_pump::PUMP_REGISTRY.with(|reg| {
+            reg.borrow()
+                .iter()
+                .map(|entry| {
+                    let mut events: Vec<FsEvent> = entry.rx.try_iter().collect();
+                    events.dedup();
+                    if events.len() > FS_WATCH_BURST {
+                        events = vec![FsEvent::Overflow];
+                    }
+                    (entry.id, events.into_iter())
+                })
+                .collect()
+        });
     let mut total = 0;
-    fs_watch_pump::PUMP_REGISTRY.with(|reg| {
-        for entry in reg.borrow().iter() {
-            // Non-blocking drain of everything the worker has sent.
-            while let Ok(ev) = entry.rx.try_recv() {
-                entry.signal.set(Some(ev));
-                total += 1;
-            }
+    loop {
+        // The next event of each watch.
+        let next: Vec<(u64, FsEvent)> = queues
+            .iter_mut()
+            .filter_map(|(id, events)| Some((*id, events.next()?)))
+            .collect();
+        if next.is_empty() {
+            return total;
         }
-    });
-    total
+        if total > 0 {
+            // With nothing borrowed: a subscriber may start or drop a watch.
+            openapp_signals::SignalRuntime::flush();
+        }
+        fs_watch_pump::PUMP_REGISTRY.with(|reg| {
+            let reg = reg.borrow();
+            for (id, event) in next {
+                if let Some(entry) = reg.iter().find(|entry| entry.id == id) {
+                    entry.signal.set(Some(event));
+                    total += 1;
+                }
+            }
+        });
+    }
 }
+
+/// The most events of one watch that [`pump_fs_watches`] delivers one by one.
+#[cfg(feature = "fs-watch")]
+const FS_WATCH_BURST: usize = 256;
 
 /// Resolve a trash request without following symlinks. Windows ignores
 /// FOF_ALLOWUNDO for relative paths, so its destructive shell call must receive

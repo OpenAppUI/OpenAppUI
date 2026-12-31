@@ -255,6 +255,57 @@ fn pattern_tiles_repeat_at_expected_device_positions() {
     }
 }
 
+/// `paint-order="stroke"` puts the fill over the inner half of the outline, as
+/// the halo around a label does.
+#[test]
+fn a_stroke_painted_first_stays_under_the_fill() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+      <rect x="30" y="30" width="40" height="40" fill="#00C800" stroke="#FF0000" stroke-width="20" paint-order="stroke"/>
+    </svg>"##;
+    let icon = Icon::template(svg).expect("parse outlined square");
+    let (w, _h, rgba) = icon
+        .rasterize_to_rgba_for_test(100.0, 100.0, 1.0)
+        .expect("rasterize outlined square");
+    assert_eq!(px(&rgba, w, 25, 50), (255, 0, 0, 255), "outside");
+    assert_eq!(px(&rgba, w, 35, 50), (0, 200, 0, 255), "inside");
+}
+
+/// A tile whose size is not a whole number repeats at that size: the 12.5-unit
+/// tile starts again at 87.5, not at 91 (seven tiles of 13).
+#[test]
+fn pattern_tile_of_a_fractional_size_repeats_at_that_size() {
+    let svg = TILED_CELL_SVG
+        .replace(r#"width="20" height="20""#, r#"width="12.5" height="12.5""#)
+        .replace(r#"width="10" height="10""#, r#"width="6" height="6""#);
+    let icon = Icon::template(&svg).expect("parse fractional tile");
+    let (w, _h, rgba) = icon
+        .rasterize_to_rgba_for_test(100.0, 100.0, 1.0)
+        .expect("rasterize fractional tile");
+    assert_covered(&rgba, w, 2, 2, "first tile");
+    assert_covered(&rgba, w, 89, 89, "eighth tile");
+    assert_empty_cell(&rgba, w, 96, 96, "eighth tile");
+}
+
+/// A pattern in an icon drawn on a small grid: its tile is smaller than one
+/// unit and still many pixels.
+#[test]
+fn pattern_tile_smaller_than_a_unit_is_drawn() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" viewBox="0 0 1 1">
+      <defs>
+        <pattern id="p" x="0" y="0" width="0.2" height="0.2" patternUnits="userSpaceOnUse">
+          <rect x="0" y="0" width="0.1" height="0.1" fill="#00C800"/>
+        </pattern>
+      </defs>
+      <rect x="0" y="0" width="1" height="1" fill="url(#p)"/>
+    </svg>"##;
+    let icon = Icon::template(svg).expect("parse small-grid pattern");
+    let (w, _h, rgba) = icon
+        .rasterize_to_rgba_for_test(100.0, 100.0, 1.0)
+        .expect("rasterize small-grid pattern");
+    assert_covered(&rgba, w, 45, 5, "small grid");
+    assert_empty_cell(&rgba, w, 55, 15, "small grid");
+}
+
 /// (6) The pattern rect's `(x, y)` origin phases the tiling: with
 /// `x="5" y="5"` the cell interiors shift by (5, 5) — a cell now covers
 /// `((x-5) mod 20, (y-5) mod 20)` in `[0,10)²`.

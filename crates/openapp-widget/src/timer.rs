@@ -88,6 +88,9 @@ pub(crate) trait TimerTickable: 'static {
     /// min-fold across entries; this returns the per-entry contribution.
     fn tick(&mut self, now: Instant) -> (bool, Option<Instant>);
 
+    /// `false` once the handle was dropped: the entry never fires again.
+    fn is_live(&self) -> bool;
+
     /// `true` iff the underlying handle is still alive AND the entry is
     /// armed (period `Some`, not paused). Used by the registry's
     /// `has_armed` parity with animation's `has_active`. Pure read — must
@@ -137,6 +140,10 @@ struct TimerEntry {
 }
 
 impl TimerTickable for TimerEntry {
+    fn is_live(&self) -> bool {
+        self.inner.strong_count() > 0
+    }
+
     fn tick(&mut self, now: Instant) -> (bool, Option<Instant>) {
         // Handle dropped → self-evict (mirrors AnimatedTickable:563).
         let Some(inner) = self.inner.upgrade() else {
@@ -340,7 +347,11 @@ pub(crate) fn tick_all(registry: &TimerRegistry, now: Instant) -> TimerTick {
             }
         }
     }
-    guard.entries.retain(|(id, _)| !retired.contains(id));
+    // A handle dropped by an action found its entry detached and could not take
+    // it out of the registry.
+    guard
+        .entries
+        .retain(|(id, entry)| !retired.contains(id) && entry.is_live());
     drop(guard);
     result
 }
@@ -1228,6 +1239,24 @@ mod tests {
             d_p.is_none(),
             "paused entry reports NO armed deadline — (false, None)"
         );
+    }
+
+    /// An action may drop any timer, its own included. The entries are out of
+    /// the registry while they tick, so the drop cannot take its entry out.
+    #[test]
+    fn a_timer_dropped_by_an_action_leaves_the_registry() {
+        let registry: TimerRegistry = Rc::new(RefCell::new(TimerRegistryInner::new()));
+        let start = Instant::now();
+        let other: Rc<RefCell<Option<IntervalHandle>>> = Rc::default();
+        let victim = Rc::clone(&other);
+        let _first = with_timer_scope(&registry, || {
+            let first = interval(Duration::from_secs(1), move || drop(victim.take()));
+            *other.borrow_mut() = Some(interval(Duration::from_secs(1), || {}));
+            first
+        });
+        assert_eq!(registry.borrow().len(), 2);
+        let _ = tick_all(&registry, start + Duration::from_secs(2)).finish();
+        assert_eq!(registry.borrow().len(), 1);
     }
 
     /// Min-fold across multiple armed entries reports the EARLIEST

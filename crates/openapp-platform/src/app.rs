@@ -3848,16 +3848,11 @@ impl<A: App> winit::application::ApplicationHandler for OpenAppHandler<A> {
 
         // Lifecycle changes invalidate coordinates before any spatial dispatch.
         // Focus is only a resampling trigger; it never grants authority.
-        if matches!(
-            &event,
-            winit::event::WindowEvent::CursorEntered { .. }
-                | winit::event::WindowEvent::CursorLeft { .. }
-                | winit::event::WindowEvent::Moved(_)
-                | winit::event::WindowEvent::Resized(_)
-                | winit::event::WindowEvent::ScaleFactorChanged { .. }
-                | winit::event::WindowEvent::Focused(_)
-                | winit::event::WindowEvent::Occluded(_)
-        ) {
+        let told = self
+            .owned_windows
+            .get(&our_id)
+            .is_some_and(|window| crate::pointer::told_by_events(&window.inner));
+        if crate::pointer::place_is_stale(&event, told) {
             self.cursor_pos.invalidate(our_id);
         }
         if let Some(window) = self.owned_windows.get(&our_id) {

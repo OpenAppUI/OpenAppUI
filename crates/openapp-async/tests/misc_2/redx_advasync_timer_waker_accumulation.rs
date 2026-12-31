@@ -225,3 +225,10 @@ fn c_control_an_already_elapsed_timer_arms_nothing() {
 
     drop(waker);
 }
+
+/// A delay past the end of the clock is a timer that never fires.
+#[test]
+fn a_timer_for_longer_than_the_clock_runs_waits() {
+    let timer = Timer::after(Duration::MAX);
+    assert!(timer.deadline() > std::time::Instant::now() + Duration::from_secs(1_000_000_000 / 2));
+}

@@ -30,7 +30,9 @@ pub const DEFAULT_CAPACITY: usize = 64;
 /// Opaque cache key for `GradientCache::get_or_build`.
 ///
 /// The internal representation quantizes positional parameters to 0.5px
-/// granularity. Color stops
+/// granularity, and finer for a gradient under 16px long: that one is drawn
+/// larger, on a canvas scaled to it, where half a pixel is a part of it one
+/// can see. Color stops
 /// and the gradient kind (Linear / Radial) also participate in the
 /// key. Equality compares the full quantized inputs, so two
 /// gradients whose endpoints differ by < 0.5px AND share identical
@@ -43,22 +45,30 @@ pub struct GradientKey {
 }
 
 impl GradientKey {
-    /// Quantize a logical-pixel position to 0.5px granularity.
-    /// `(f * 2.0).round() as i32` produces the
-    /// canonical bucket; mapping back to f32 is not necessary for exact key comparison.
-    fn quantize_pos(p: f32) -> i32 {
-        (p * 2.0).round() as i32
+    /// The buckets of `positions` for a gradient `extent` long, after the
+    /// number of halvings under 0.5px they were made with. Mapping back to f32
+    /// is not necessary for exact key comparison.
+    fn quantize<const N: usize>(extent: f32, positions: [f32; N]) -> Vec<i32> {
+        let finer = if extent > 0.0 && extent < 16.0 {
+            (16.0 / extent).log2().ceil().min(24.0)
+        } else {
+            0.0
+        };
+        let per_px = 2.0 * finer.exp2();
+        std::iter::once(finer as i32)
+            .chain(positions.map(|p| (p * per_px).round() as i32))
+            .collect()
     }
 
     /// Retain exact colors (R, G, B, A). Stop positions are
     /// quantized to milliprecision: `(pos * 1000.0).round() as i32`.
-    fn build<I>(kind_tag: u8, positional_bytes: &[i32], stops: I) -> Self
+    fn build<I>(kind_tag: u8, positions: Vec<i32>, stops: I) -> Self
     where
         I: IntoIterator<Item = (f32, Color)>,
     {
         Self {
             kind: kind_tag,
-            positions: positional_bytes.to_vec(),
+            positions,
             stops: stops
                 .into_iter()
                 .map(|(pos, color)| ((pos * 1000.0).round() as i32, color))
@@ -68,28 +78,20 @@ impl GradientKey {
 
     /// Build a [`GradientKey`] from a [`LinearGradient`].
     ///
-    /// Quantizes `(start.x, start.y, end.x, end.y)` to 0.5px buckets
+    /// Quantizes `(start.x, start.y, end.x, end.y)` to 0.5px buckets or less
     /// and folds the color stops into the
     /// exact key. Identical inputs → identical key; sub-0.5px positional
     /// drift hits the same key.
     pub fn from_linear(g: &LinearGradient) -> Self {
-        let buckets = [
-            Self::quantize_pos(g.start.x),
-            Self::quantize_pos(g.start.y),
-            Self::quantize_pos(g.end.x),
-            Self::quantize_pos(g.end.y),
-        ];
-        Self::build(0u8, &buckets, g.stops.iter().copied())
+        let extent = (g.end.x - g.start.x).hypot(g.end.y - g.start.y);
+        let buckets = Self::quantize(extent, [g.start.x, g.start.y, g.end.x, g.end.y]);
+        Self::build(0u8, buckets, g.stops.iter().copied())
     }
 
     /// Build a [`GradientKey`] from a [`RadialGradient`].
     pub fn from_radial(g: &RadialGradient) -> Self {
-        let buckets = [
-            Self::quantize_pos(g.center.x),
-            Self::quantize_pos(g.center.y),
-            Self::quantize_pos(g.radius),
-        ];
-        Self::build(1u8, &buckets, g.stops.iter().copied())
+        let buckets = Self::quantize(g.radius, [g.center.x, g.center.y, g.radius]);
+        Self::build(1u8, buckets, g.stops.iter().copied())
     }
 }
 
@@ -310,6 +312,23 @@ mod tests {
             1,
             "warn-dedup set must hold exactly the one failing key"
         );
+    }
+
+    /// A chart that draws in a space one unit wide, on a canvas scaled to it.
+    #[test]
+    fn small_gradients_are_told_apart() {
+        let key = |to| GradientKey::from_linear(&lin(Point::new(0.0, 0.0), Point::new(to, 0.0)));
+        assert_ne!(key(1.0), key(0.8));
+        assert_ne!(key(0.02), key(0.01));
+        assert_eq!(key(0.8), key(0.8));
+        let round = |radius| {
+            GradientKey::from_radial(&RadialGradient {
+                center: Point::new(0.5, 0.5),
+                radius,
+                stops: vec![(0.0, Color::rgba(255, 0, 0, 255))],
+            })
+        };
+        assert_ne!(round(0.5), round(0.3));
     }
 
     #[test]
