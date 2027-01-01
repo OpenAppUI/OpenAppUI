@@ -1872,7 +1872,7 @@ impl<T: Clone + 'static> Widget for Breadcrumb<T> {
         // chip on that side ON SCREEN (by the prepared chips' geometry, so a
         // mirrored RTL row follows), Home / End to the first / last chip, and
         // Space / Enter activate the cursor chip through the click's path.
-        if let UiEvent::KeyDown { key, .. } = event {
+        if let UiEvent::KeyDown { key, repeat, .. } = event {
             let count = self.chip_geometry.get().map_or(0, |g| g.chips.len());
             if count == 0 {
                 return EventResult::Ignored;
@@ -1895,7 +1895,9 @@ impl<T: Clone + 'static> Widget for Breadcrumb<T> {
                 return EventResult::Handled;
             }
             if matches!(key, Key::Space | Key::Enter) {
-                self.activate_chip(ctx, cursor);
+                if !*repeat {
+                    self.activate_chip(ctx, cursor);
+                }
                 return EventResult::Handled;
             }
         }

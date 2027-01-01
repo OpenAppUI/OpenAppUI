@@ -1191,7 +1191,13 @@ impl<T: Clone + Send + 'static> Widget for ComboboxBody<T> {
         // reaches here. IME (`ImeComposition` / `ImeCommit`) never reaches this
         // method at all — the runtime IME pre-dispatch arm routes it straight to
         // the focused field's registered `TextModel`.
-        if let UiEvent::KeyDown { key, modifiers, .. } = event {
+        if let UiEvent::KeyDown {
+            key,
+            modifiers,
+            repeat,
+            ..
+        } = event
+        {
             if self
                 .input
                 .borrow()
@@ -1205,6 +1211,8 @@ impl<T: Clone + Send + 'static> Widget for ComboboxBody<T> {
                 return EventResult::Handled;
             }
             match key {
+                // A held Enter chooses or submits once.
+                Key::Enter if *repeat => return EventResult::Handled,
                 Key::Enter => {
                     self.dispatch_enter();
                     return EventResult::Handled;

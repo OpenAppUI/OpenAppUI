@@ -1816,7 +1816,12 @@ impl<I: Clone + Send + 'static> Widget for PaletteBody<I> {
             return EventResult::Ignored;
         }
         match event {
-            UiEvent::KeyDown { key, modifiers, .. } => {
+            UiEvent::KeyDown {
+                key,
+                modifiers,
+                repeat,
+                ..
+            } => {
                 if let Some(step) = crate::row_cursor::RowStep::for_key(key, *modifiers, true) {
                     self.navigate(step);
                     return EventResult::Handled;
@@ -1839,6 +1844,9 @@ impl<I: Clone + Send + 'static> Widget for PaletteBody<I> {
                         self.scroll.scroll_to_top();
                         EventResult::Handled
                     }
+                    // The key that opened the palette may still be held: only
+                    // a fresh press runs a command.
+                    Key::Enter if *repeat => EventResult::Handled,
                     Key::Enter => {
                         self.dispatch_select();
                         EventResult::Handled

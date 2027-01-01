@@ -250,7 +250,9 @@ fn gallery_grid_selection_geometry_rtl_and_reflow_anchor_agree() {
         }
         assert_eq!(selected.peek().anchor(), Some(&2));
         assert_eq!(selected.peek().current(), Some(&10));
-        assert_eq!(selected.peek().len(), 9);
+        // The range from 2 to 10 leaves out the disabled 3.
+        assert!(!selected.peek().contains(&3));
+        assert_eq!(selected.peek().len(), 8);
         let mut accelerator = openapp_platform::Modifiers::NONE;
         accelerator.ctrl = !cfg!(target_os = "macos");
         accelerator.cmd = cfg!(target_os = "macos");
@@ -259,7 +261,7 @@ fn gallery_grid_selection_geometry_rtl_and_reflow_anchor_agree() {
             h.raw_key(key.clone(), true, accelerator, None);
             h.raw_key(key, false, accelerator, None);
             h.tick_until_presented();
-            assert_eq!(selected.peek().len(), 9);
+            assert_eq!(selected.peek().len(), 8);
         }
         assert_eq!(selected.peek().current(), Some(&10));
         let publication = h

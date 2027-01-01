@@ -2667,6 +2667,9 @@ impl App for WidgetApp {
     ) {
         if let Some(runtime) = self.runtimes.get_mut(&window) {
             runtime.pointer_released_without_position(button);
+            if button == openapp_platform::MouseButton::Left {
+                runtime.cancel_drag_without_position();
+            }
         }
     }
 

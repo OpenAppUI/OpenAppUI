@@ -1094,6 +1094,9 @@ impl<T: Lerp> AnimationTickable for AnimatedTickable<T> {
                 inner_ref.spring_ticks = inner_ref.spring_ticks.saturating_add(1);
                 if inner_ref.elapsed.as_secs_f32() >= SPRING_MAX_INTEGRATION_SECS
                     || inner_ref.spring_ticks >= SPRING_MAX_TICKS
+                    // The last tick writes the target itself, not a value
+                    // within the threshold of it.
+                    || spring_settled(p, v)
                 {
                     p = 1.0;
                     v = 0.0;
@@ -1105,7 +1108,13 @@ impl<T: Lerp> AnimationTickable for AnimatedTickable<T> {
                 // EMITTED value finite (SPRING-5: a non-finite `target` would
                 // lerp to NaN/Inf even with finite `p`) — never write garbage
                 // through the signal.
-                let lerped = inner_ref.start.lerp(&inner_ref.target, p);
+                // At rest it is the target itself: `a + (b - a) * 1` is not
+                // always `b` in floating point.
+                let lerped = if p == 1.0 {
+                    inner_ref.target.clone()
+                } else {
+                    inner_ref.start.lerp(&inner_ref.target, p)
+                };
                 let new_value =
                     finite_or(lerped, inner_ref.target.clone(), inner_ref.start.clone());
                 inner_ref.current = new_value.clone();

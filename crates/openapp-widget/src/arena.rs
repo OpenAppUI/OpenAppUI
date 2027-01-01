@@ -1843,6 +1843,12 @@ impl WidgetArena {
             .read(node, |c| c.drag_source.as_ref().map(|s| s.allowed.clone()))
             .flatten()
             .is_some_and(|allowed| allowed())
+            && !self.is_disabled_here(node)
+    }
+    /// The DISABLED bit: `node`'s own or an ancestor's. Nothing can be dragged
+    /// out of a disabled part of the window, nor dropped into it.
+    fn is_disabled_here(&self, node: WidgetId) -> bool {
+        self.pseudo_state_bits(node) & pseudo::DISABLED != 0
     }
     pub(crate) fn drag_operations(&self, node: WidgetId) -> crate::DragOperations {
         self.capabilities
@@ -2059,6 +2065,9 @@ impl WidgetArena {
             .read(node, |c| c.drops.get(&kind).cloned())
             .flatten()?;
         if entry.own_drags_only && source.is_some_and(|source| source != node) {
+            return None;
+        }
+        if self.is_disabled_here(node) {
             return None;
         }
         let operation = offered.negotiate(entry.operations, modifiers)?;

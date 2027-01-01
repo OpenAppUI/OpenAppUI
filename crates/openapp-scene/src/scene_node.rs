@@ -138,6 +138,15 @@ pub trait SceneNode: Widget {
     /// hit-test time.
     fn scene_bounds(&self) -> Rect<Local>;
 
+    /// What a fit of the view shows of this node, in the coordinates of
+    /// [`Self::scene_bounds`]. It must not depend on where the view is: a fit
+    /// moves the view, and would then have something else to fit. `None` for a
+    /// node whose place follows the view, such as a ruler along its edge.
+    #[doc(hidden)]
+    fn scene_fit_bounds(&self) -> Option<Rect<Local>> {
+        Some(self.scene_bounds())
+    }
+
     /// Hit-test a point in **node-local** coordinates (i.e. AFTER the
     /// inverse of [`Self::scene_transform`] has been applied to the
     /// scene-local point).

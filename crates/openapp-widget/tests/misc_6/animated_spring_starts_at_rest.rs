@@ -71,7 +71,12 @@ fn a_fresh_spring_through_animated_still_launches_and_settles() {
                 "the default spring settles well within 400 frames"
             );
         }
-        assert!((a.value_signal().peek() - 100.0).abs() < 0.5);
+        runtime.flush_signals();
+        assert_eq!(
+            a.value_signal().peek(),
+            100.0,
+            "a spring at rest is on its target"
+        );
         assert!(!runtime.has_active_animations());
     });
 }

@@ -1232,10 +1232,14 @@ impl Widget for TimePicker {
             UiEvent::Scroll { pos, delta_y, .. } => {
                 // The owner clip is square bounds or their inner-border clip,
                 // so it already implies the former wheel-only outer guard.
-                let applied = self
-                    .segment_at(*pos)
-                    .is_some_and(|field| self.tick_field(field, *delta_y));
+                // A field in a disabled form keeps its time.
+                let applied = !ctx.recipient_disabled()
+                    && self
+                        .segment_at(*pos)
+                        .is_some_and(|field| self.tick_field(field, *delta_y));
                 if applied {
+                    // As after an arrow key, the next digit begins a number.
+                    self.pending.set(None);
                     EventResult::Handled
                 } else {
                     EventResult::Ignored

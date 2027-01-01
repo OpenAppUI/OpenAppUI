@@ -7,6 +7,7 @@ mod behav_cf_lifecycle_real_tick_and_post_complete_hit_test;
 mod behav_g18_custom_widget_ime;
 mod behav_gr3_runtime_editor_mount_reconcile;
 
+mod behav_drag_ends_with_a_lost_release;
 mod behav_h1_u5_2_cursorless_hold;
 mod behav_h1_u5_2_hold_lifecycle;
 mod behav_h2_u5_10_file_drop_through_drop_decl;

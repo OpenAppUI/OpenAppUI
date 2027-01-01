@@ -440,51 +440,48 @@ fn apply(
     action: Action<'_>,
 ) -> DocCaret {
     let selected = anchor.is_some_and(|a| a != caret);
-    let receiving = if matches!(action, Action::Plain(_)) && selected {
-        let start = anchor.expect("selected endpoint").min(caret);
-        s.text(start.block)
-            .map(|text| text.boundary_insertion_style(start.pos, BoundaryInsertionStyle::RightRun))
-    } else {
-        None
+    // Words written over a selection look like the first character they replace.
+    let inserted = match action {
+        Action::Plain(text) | Action::Text(DocTextEdit::Insert(text)) => Some(text),
+        _ => None,
     };
+    let receiving = anchor
+        .filter(|a| inserted.is_some() && *a != caret)
+        .map(|a| a.min(caret))
+        .and_then(|start| {
+            let text = s.text(start.block)?;
+            (start.pos < text.len())
+                .then(|| text.boundary_insertion_style(start.pos, BoundaryInsertionStyle::RightRun))
+        });
     let mut at = if let Some(a) = anchor.filter(|a| *a != caret) {
         delete_range(s, a.min(caret), a.max(caret))
     } else {
         caret
     };
     at = s.clamp(at);
-    let edit = match action {
-        Action::Plain(text) => {
-            for (index, part) in text.split('\n').enumerate() {
-                if index != 0 {
-                    at = split(s, at);
-                }
-                if !part.is_empty() {
-                    at = if let Some(style) = &receiving {
-                        insert_styled(s, at, part, style)
-                    } else {
-                        insert(s, at, part)
-                    };
-                }
+    if let Some(text) = inserted {
+        for (index, part) in text.split('\n').enumerate() {
+            if index != 0 {
+                at = split(s, at);
             }
-            return at;
+            if !part.is_empty() {
+                at = if let Some(style) = &receiving {
+                    insert_styled(s, at, part, style)
+                } else {
+                    insert(s, at, part)
+                };
+            }
         }
+        return at;
+    }
+    let edit = match action {
         Action::Text(edit) => edit,
+        Action::Plain(_) => return at,
         Action::Paste(slice) => return insert_clip(s, at, slice),
         Action::AutoList => return convert_list(s, at),
     };
     match edit {
-        DocTextEdit::Insert(text) => {
-            for (i, part) in text.split('\n').enumerate() {
-                if i != 0 {
-                    at = split(s, at);
-                }
-                if !part.is_empty() {
-                    at = insert(s, at, part);
-                }
-            }
-            at
-        }
+        DocTextEdit::Insert(_) => at,
         DocTextEdit::Split => split(s, at),
         DocTextEdit::DeleteBackward if !selected => backward(s, at),
         DocTextEdit::DeleteForward if !selected => forward(s, at),
@@ -517,6 +514,17 @@ pub(super) fn paste(
         return None;
     }
     apply_edit(model, selection, Action::Paste(slice))
+}
+
+/// Body text over a normalized range, which may begin or end at a structural
+/// block.
+pub(super) fn write_over(
+    model: &mut RichDocModel,
+    start: DocCaret,
+    end: DocCaret,
+    text: &str,
+) -> DocCaret {
+    apply(&mut Body(model), end, Some(start), Action::Plain(text))
 }
 
 fn apply_body(

@@ -406,6 +406,64 @@ pub(crate) fn click_row<K, O>(
     }
 }
 
+/// The order that [`click_row`] takes over rows of which some are not
+/// `enabled`: a range that Shift extends leaves those out, as Select All does.
+pub(crate) enum ClickOrder<K: 'static> {
+    /// Every row of the view.
+    All(Rc<dyn RowKeys<K>>),
+    /// The rows of the range that can be selected.
+    Range(RowOrder<K>),
+}
+
+impl<K: Clone + Eq + Hash + Send + Sync + 'static> From<ClickOrder<K>> for RowOrder<K> {
+    fn from(order: ClickOrder<K>) -> Self {
+        match order {
+            ClickOrder::All(keys) => keys.into(),
+            ClickOrder::Range(rows) => rows,
+        }
+    }
+}
+
+impl<K: Clone + Eq + Hash + Send + Sync + 'static> ClickOrder<K> {
+    pub(crate) fn new(
+        selection: &openapp_signals::SignalBinding<Selection<K>>,
+        key: &K,
+        modifiers: openapp_platform::Modifiers,
+        keys: Rc<dyn RowKeys<K>>,
+        enabled: Option<&dyn Fn(usize) -> bool>,
+    ) -> Self {
+        let range = enabled
+            .filter(|_| modifiers.shift)
+            .and_then(|enabled| enabled_range(&selection.peek(), key, &*keys, enabled));
+        range.map_or(Self::All(keys), Self::Range)
+    }
+}
+
+/// The rows from the selection's anchor to `key`, without the ones that are not
+/// `enabled`. `None` where every row in between can be selected.
+fn enabled_range<K>(
+    selection: &Selection<K>,
+    key: &K,
+    keys: &dyn RowKeys<K>,
+    enabled: &dyn Fn(usize) -> bool,
+) -> Option<RowOrder<K>>
+where
+    K: Clone + Eq + Hash + Send + Sync + 'static,
+{
+    let (from, to) = (keys.position(selection.anchor()?)?, keys.position(key)?);
+    let (low, high) = (from.min(to), from.max(to));
+    // The ends are the anchor and the pressed row.
+    let left_out = |position: usize| position > low && position < high && !enabled(position);
+    (low..=high).any(left_out).then(|| {
+        let rows = (low..=high).map(|position| {
+            (!left_out(position))
+                .then(|| keys.key_at(position))
+                .flatten()
+        });
+        RowOrder(OrderSnapshot::indexed(rows.collect()))
+    })
+}
+
 /// **A press on a row of a list the app draws itself** — the framework's one
 /// click routine for row collections (`click_row`, which ListView,
 /// TableView, Tree and ColumnView answer a press through), open to any list:

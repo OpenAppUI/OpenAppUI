@@ -35,4 +35,7 @@ mod behav_pivot_handle_first;
 mod behav_collection_keys;
 mod behav_document_commands;
 mod behav_scheduler_edit_routes;
+// What fits, held keys, drags and the wheel do to the controls.
+mod behav_framed_canvases;
+mod behav_presses_drags_and_held_keys;
 use openapp_widgets_style_support as style_support;

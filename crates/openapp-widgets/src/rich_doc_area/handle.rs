@@ -566,6 +566,10 @@ impl RichDocAreaHandle {
                 .filter(|(anchor, patch)| *anchor == at && !patch.is_empty())
                 .map(|(_, patch)| (at, patch))
         });
+        let typed_link = pending
+            .as_ref()
+            .and_then(|(_, patch)| patch.link.clone())
+            .filter(Option::is_some);
         let source = if edit
             .inserted_text()
             .is_some_and(|text| !text.contains('\u{2028}'))
@@ -580,6 +584,15 @@ impl RichDocAreaHandle {
             Self::apply_native_text_input(&mut model, state.selection, edit, pending, auto_list)
                 .expect("validated native story selection")
         };
+        // Text after a link is not part of it, so a link that waited for the
+        // typing goes on to the next character.
+        if let Some(link) = typed_link {
+            let patch = PendingStyle {
+                link: Some(link),
+                ..Default::default()
+            };
+            *self.pending_format.borrow_mut() = Some((selection.caret, patch));
+        }
         self.session.set_selection(selection);
         if whole_repaint {
             self.commit();
@@ -1752,9 +1765,9 @@ impl RichDocAreaHandle {
     }
 
     /// Replace `range` with `replacement` (`\n` splits paragraphs) as ONE
-    /// undo step; the caret lands after the inserted text (returned) and the
-    /// selection is cleared — the editors' one write door, in
-    /// the document's position unit.
+    /// undo step. The new text looks like the first character it replaces. The
+    /// caret lands after it (returned) and the selection is cleared — the
+    /// editors' one write door, in the document's position unit.
     ///
     /// Both endpoints must address the document exactly: a block that exists,
     /// a paragraph offset on a UTF-8 boundary within the paragraph, offset 0
@@ -1769,6 +1782,16 @@ impl RichDocAreaHandle {
         &self,
         range: Range<DocCaret>,
         replacement: &str,
+    ) -> Result<DocCaret, TextError> {
+        self.replace_with(range.clone(), |model| {
+            model.replace_range(range.start, range.end, replacement)
+        })
+    }
+
+    fn replace_with(
+        &self,
+        range: Range<DocCaret>,
+        write: impl FnOnce(&mut openapp_text::SharedRichDocEdit<'_>) -> DocCaret,
     ) -> Result<DocCaret, TextError> {
         {
             let m = self.model.borrow_untracked();
@@ -1794,11 +1817,7 @@ impl RichDocAreaHandle {
         }
         self.preedit.cancel(&self.editor_repaint);
         self.record();
-        let at = {
-            let mut m = self.model.borrow_mut();
-            let at = m.delete_range(range.start, range.end);
-            m.insert_multiline(at, replacement)
-        };
+        let at = write(&mut self.model.borrow_mut());
         self.session.set_selected(None);
         self.session.set_body_anchor(None);
         self.session.set_body_caret(Placed::down(at));
@@ -1807,9 +1826,13 @@ impl RichDocAreaHandle {
     }
 
     /// Replace the whole document's text with `text` (one undo step; `\n`
-    /// splits paragraphs) — [`Self::replace`] over the full range.
+    /// splits paragraphs), without the formatting of the text before it.
     pub fn set_text(&self, text: &str) {
-        let _ = self.replace(DocCaret::start()..self.document_end(), text);
+        let (start, end) = (DocCaret::start(), self.document_end());
+        let _ = self.replace_with(start..end, |model| {
+            let at = model.delete_range(start, end);
+            model.insert_multiline(at, text)
+        });
     }
 
     /// Empty the document (one undo step) — `set_text("")`.

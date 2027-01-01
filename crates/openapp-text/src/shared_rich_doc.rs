@@ -1283,6 +1283,11 @@ impl SharedRichDocEdit<'_> {
     pub fn delete_range(&mut self, a: DocCaret, b: DocCaret) -> DocCaret {
         self.storage().delete_range(a, b)
     }
+    /// Write `text` over `[a, b]` in the look of the first character it replaces.
+    #[doc(hidden)]
+    pub fn replace_range(&mut self, a: DocCaret, b: DocCaret, text: &str) -> DocCaret {
+        self.storage().replace_range(a, b, text)
+    }
     /// Managed [`RichDocModel::insert_slice`]; publishes after the borrow ends.
     pub fn insert_slice(&mut self, caret: DocCaret, slice: &DocClipSlice) -> DocCaret {
         self.storage().insert_slice(caret, slice)

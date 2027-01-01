@@ -153,14 +153,16 @@ impl<N: SceneNode> SceneView<N> {
                 nodes
                     .borrow()
                     .iter()
-                    .filter_map(|n| content::node_aabb(n.as_ref()))
+                    .filter_map(|n| {
+                        content::mapped_bounds(n.scene_fit_bounds()?, n.scene_transform())
+                    })
                     .filter(|b| b.size.width > 0. && b.size.height > 0.),
             )
         }));
         let weak = Rc::downgrade(&control);
         let observe = openapp_signals::guarded_root_effect(move || {
             if let Some(c) = weak.upgrade() {
-                c.refresh_auto();
+                c.follow_content();
             }
         });
         Self {
@@ -313,7 +315,7 @@ impl<N: SceneNode> SceneView<N> {
         Self::validate_semantic_ids(&next);
         *self.nodes.borrow_mut() = next;
         if !self.inside_own_paint() {
-            self.control.refresh_auto();
+            self.control.follow_content();
         } else if self.control.mode.peek() != SceneViewMode::Manual {
             if let Some(r) = self.control.repaint.borrow().as_ref() {
                 r.layout();
@@ -573,8 +575,17 @@ impl<N: SceneNode> SceneView<N> {
         )
     }
 
+    /// Tell the control whether a node holds a press.
+    fn note_press(&self) {
+        if self.control.is_live() {
+            let pressed = self.pointer_capture.borrow().is_some();
+            self.control.pressed.set_if_changed(pressed);
+        }
+    }
+
     fn cancel_capture(&self) -> EventResult {
         let captured = self.pointer_capture.borrow_mut().take();
+        self.note_press();
         if let Some((node, _)) = captured {
             node.cancel_pointer_gesture();
             EventResult::Handled
@@ -681,6 +692,7 @@ impl<N: SceneNode> SceneView<N> {
         if removed {
             self.cancel_capture();
         }
+        self.note_press();
         result
     }
 
@@ -910,7 +922,7 @@ impl<N: SceneNode> Widget for SceneView<N> {
         if self.control.is_live() && ctx.scale_factor.is_finite() && ctx.scale_factor > 0. {
             self.control.scale.set_if_changed(ctx.scale_factor);
         }
-        self.control.refresh_auto();
+        self.control.follow_content();
     }
     fn layout_style(&self) -> openapp_widget::LayoutStyle {
         openapp_widget::Sizable::into_layout_style(self)

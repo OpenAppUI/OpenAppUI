@@ -2101,7 +2101,7 @@ impl<T: Number> Widget for NumberField<T> {
 
     fn handle(
         &self,
-        _ctx: &mut EventCtx<'_>,
+        ctx: &mut EventCtx<'_>,
         event: &UiEvent<openapp_geo::space::Committed>,
     ) -> EventResult {
         if self.engine.disabled() {
@@ -2147,7 +2147,7 @@ impl<T: Number> Widget for NumberField<T> {
                 EventResult::Handled
             }
             // A field that does not step on the wheel leaves it to the page.
-            UiEvent::Scroll { delta_y, .. } if self.scroll_to_step => {
+            UiEvent::Scroll { delta_y, .. } if self.scroll_to_step && !ctx.recipient_disabled() => {
                 if *delta_y != 0.0 {
                     self.engine.commit_typed_text();
                 }

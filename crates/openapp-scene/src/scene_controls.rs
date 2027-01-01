@@ -41,6 +41,9 @@ pub(super) struct SceneController {
     pub mode: Signal<SceneViewMode>,
     pub scale: Signal<f32>,
     pub viewing_keys: Cell<bool>,
+    /// Whether a node holds a press. The view stays where it is meanwhile: a
+    /// fit that followed a dragged node would move it from under the pointer.
+    pub pressed: Signal<bool>,
     padding: Cell<f32>,
     content_bounds: Box<dyn Fn() -> Option<Rect<Local>>>,
 }
@@ -57,6 +60,7 @@ impl SceneController {
             mode: Signal::new(SceneViewMode::Manual),
             scale: Signal::new(1.),
             viewing_keys: Cell::new(false),
+            pressed: Signal::new(false),
             padding: Cell::new(16.),
             content_bounds: Box::new(content_bounds),
         }
@@ -105,6 +109,13 @@ impl SceneController {
             return None;
         }
         (self.content_bounds)()
+    }
+    /// [`Self::refresh_auto`] after a change of the content or of the view's box,
+    /// once no node holds a press.
+    pub fn follow_content(&self) {
+        if self.is_live() && !self.pressed.get() {
+            self.refresh_auto();
+        }
     }
     pub fn refresh_auto(&self) -> bool {
         if !self.is_live() {

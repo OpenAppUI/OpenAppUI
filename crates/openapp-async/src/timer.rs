@@ -89,7 +89,11 @@ impl Timer {
     pub fn after(duration: Duration) -> Timer {
         let clock = Clock::capture();
         Timer {
-            deadline: clock.now() + duration,
+            // Past the clock's range is never: thirty years stand for it.
+            deadline: clock
+                .now()
+                .checked_add(duration)
+                .unwrap_or_else(|| clock.now() + Duration::from_secs(30 * 365 * 24 * 60 * 60)),
             clock,
             registration: None,
             completed: false,

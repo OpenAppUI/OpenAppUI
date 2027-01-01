@@ -211,6 +211,42 @@ pub(crate) fn sample(_: &winit::window::Window) -> Option<PointerFacts> {
     None
 }
 
+/// Whether the only word on where the pointer is in `window` is the events the
+/// window gets. A Wayland compositor answers no question about it; it sends an
+/// entry or a move whenever the place in the window changes, whichever of the
+/// two moved.
+pub(crate) fn told_by_events(window: &winit::window::Window) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use winit::raw_window_handle::HasWindowHandle;
+        window.window_handle().is_ok_and(|handle| {
+            crate::linux::window_handle::wayland_surface_from_raw_handle(handle.as_raw()).is_some()
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window;
+        false
+    }
+}
+
+/// Whether `event` ends what is known of the pointer's place in its window.
+/// A change to the window does where the place can be read again; where it is
+/// only told, it holds until the pointer leaves, and a press before the next
+/// move has a place to land.
+pub(crate) fn place_is_stale(event: &winit::event::WindowEvent, told_by_events: bool) -> bool {
+    use winit::event::WindowEvent as W;
+    match event {
+        W::CursorEntered { .. } | W::CursorLeft { .. } => true,
+        W::Moved(_)
+        | W::Resized(_)
+        | W::ScaleFactorChanged { .. }
+        | W::Focused(_)
+        | W::Occluded(_) => !told_by_events,
+        _ => false,
+    }
+}
+
 /// Native button-stream provenance, independent of framework capture routing.
 #[derive(Default)]
 pub(crate) struct NativePointerStream {
@@ -284,6 +320,16 @@ mod tests {
             state,
             button,
         }
+    }
+    #[test]
+    fn a_place_that_is_only_told_outlives_a_change_to_the_window() {
+        let resized = WindowEvent::Resized(winit::dpi::PhysicalSize::new(500, 300));
+        for changed in [&resized, &WindowEvent::Focused(true)] {
+            assert!(place_is_stale(changed, false));
+            assert!(!place_is_stale(changed, true));
+        }
+        let device_id = DeviceId::dummy();
+        assert!(place_is_stale(&WindowEvent::CursorLeft { device_id }, true));
     }
     fn surface() -> PointerFacts {
         PointerFacts {

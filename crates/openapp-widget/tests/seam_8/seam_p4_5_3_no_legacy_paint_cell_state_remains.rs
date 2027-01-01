@@ -246,6 +246,10 @@ const MODULES: &[(&str, &str)] = &[
         include_str!("../../../openapp-widgets/src/rich_doc_area/query_tests.rs"),
     ),
     (
+        "rich_doc_area/typed_text_tests.rs",
+        include_str!("../../../openapp-widgets/src/rich_doc_area/typed_text_tests.rs"),
+    ),
+    (
         "rich_doc_area/session.rs",
         include_str!("../../../openapp-widgets/src/rich_doc_area/session.rs"),
     ),
@@ -1517,7 +1521,7 @@ const MODULES: &[(&str, &str)] = &[
 // PR #230: +3 (announcement, roving_focus, number/input_policy); only RovingFocus's
 // remembered member index is a Cell field (classified PairedOneState like toolbar's).
 // +1 `modal_card.rs` (the card layout the dialogs share; no fields).
-const EXPECTED_MODULE_COUNT: usize = 316;
+const EXPECTED_MODULE_COUNT: usize = 317;
 
 /// Benign classification of an enumerated `Cell`/`RefCell` field.
 ///
@@ -2572,6 +2576,7 @@ const ALLOWLIST: &[(&str, &str, Benign)] = &[
     ("tab_panel.rs", "armed", Benign::PairedOneState), // press-armed tab value read by the payload-snapshot closure at threshold-cross
     ("tab_panel.rs", "pressed_close", Benign::InitFlag), // Where the press began, set on MouseDown and taken on MouseUp to decide whether the release closes a tab; closed_event and the closed Signal carry the repaint. Never paint-read.
     ("tab_panel.rs", "promoted", Benign::PairedOneState), // Cell<bool> tear-gesture latch (S3 415ca1d72): set by the payload-snapshot closure at threshold-cross, cleared on every fresh press, consumed by the MouseUp arm to refuse a click-select after a refused tear drop; the selection Signal is the one-state carrier; never paint-read.
+    ("tab_panel.rs", "pressed_beside", Benign::PairedOneState), // Whether the held press began beside the tabs: set on every press, taken by the release, which then selects through the selection Signal; never read by paint.
     ("tab_panel.rs", "frame", Benign::Cache), // panel frame from the most recent paint — tear-zone geometry, re-derived each paint
     // ── notification_banner ──
     ("notification_banner.rs", "cached_message", Benign::Cache), // Signature-keyed message paragraph cache rebuilt ONLY in paint (nb:337) from message.get()/theme; re-derived from reactive inputs, never event-mutated.

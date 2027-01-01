@@ -277,6 +277,7 @@ impl<M: TreeModel> ColumnView<M> {
                 parent,
                 child,
                 modifiers,
+                self.row_enabled.as_ref(),
             );
             return true;
         }
@@ -1055,12 +1056,24 @@ fn select_column_key<M: TreeModel>(
     parent: M::NodeId,
     key: M::NodeId,
     modifiers: openapp_platform::Modifiers,
+    enabled: Option<&RowEnabled<M::Item>>,
 ) {
     let selection = selection.into();
 
-    let order: Vec<_> = (0..model.child_count(parent))
+    let mut order: Vec<_> = (0..model.child_count(parent))
         .filter_map(|i| model.child(parent, i))
         .collect();
+    if let Some(enabled) = enabled.filter(|_| modifiers.shift) {
+        // The range leaves out the disabled rows.
+        let anchor = selection.peek().anchor().copied();
+        order.retain(|row| {
+            *row == key
+                || Some(*row) == anchor
+                || model
+                    .item_untracked(*row)
+                    .is_some_and(|item| enabled(&item))
+        });
+    }
     crate::row_keys::click_row(selection, key, modifiers, order.as_slice());
     *last_path.borrow_mut() = column_path(model, key).unwrap_or_default();
 }
@@ -1466,6 +1479,7 @@ impl<M: TreeModel> Widget for ColumnBody<M> {
                     self.parent,
                     key,
                     *modifiers,
+                    self.row_enabled.as_ref(),
                 );
                 return EventResult::Handled;
             }
@@ -1536,6 +1550,7 @@ impl<M: TreeModel> Widget for ColumnBody<M> {
                         self.parent,
                         key,
                         openapp_platform::Modifiers::NONE,
+                        None,
                     );
                     self.reveal_key(&key);
                 }

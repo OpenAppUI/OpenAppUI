@@ -417,7 +417,7 @@ pub(crate) fn replace_styled<M: StyledTextModel + 'static>(
             .replace_styled(model, range, before, single_line, bytes)
             .ok();
     }
-    // Plain text inherits the insertion-point run; HTML carries explicit runs.
+    // Plain text looks as if it was typed; HTML carries explicit runs.
     let normalized = if single_line {
         transfer
             .plain
@@ -427,8 +427,12 @@ pub(crate) fn replace_styled<M: StyledTextModel + 'static>(
         openapp_text::transfer::normalize_line_endings(&transfer.plain)
     };
     let text = &normalized[..bytes.min(normalized.len())];
-    let style =
-        model.boundary_insertion_style(range.start, openapp_text::BoundaryInsertionStyle::LeftRun);
+    let mode = if range.start == range.end && range.start.0 > 0 {
+        openapp_text::BoundaryInsertionStyle::Active
+    } else {
+        openapp_text::BoundaryInsertionStyle::RightRun
+    };
+    let style = model.boundary_insertion_style(range.start, mode);
     let opened = model.try_begin_transaction();
     let start = range.start;
     let result = model.replace_recording_caret(range, text, before).ok();

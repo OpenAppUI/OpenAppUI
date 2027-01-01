@@ -11,7 +11,7 @@ mod behav_paint_gradient_convert_coverage;
 #[cfg(all(target_os = "macos", feature = "skia"))]
 #[cfg(feature = "__test-support")]
 mod behav_paint_gradient_degenerate_no_panic;
-#[cfg(all(target_os = "macos", feature = "skia"))]
+#[cfg(all(any(target_os = "macos", target_os = "linux"), feature = "skia"))]
 #[cfg(feature = "__test-support")]
 mod behav_paint_icon_clip_mask_gradient;
 #[cfg(feature = "skia")]

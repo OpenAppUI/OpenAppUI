@@ -23,3 +23,5 @@ mod conversion_invariants;
 mod e2e_p2_pagination_book;
 mod e2e_p2_pagination_session;
 mod edit_history_caret_snapshot_invariants;
+mod pasted_blocks_stand_on_their_own_lines;
+mod pasted_html_reads_as_a_browser_shows_it;

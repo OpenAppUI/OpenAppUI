@@ -884,6 +884,10 @@ fn invoke_recipient(
             // handler has dirtied the next mapping publication.
             // Keyboard/IME handlers can also anchor a popup from committed
             // geometry. Expose the same snapshot without rewriting their payload.
+            let previous_disabled = std::mem::replace(
+                &mut ctx.recipient_disabled,
+                arena.pseudo_state_bits(id) & crate::arena::pseudo::DISABLED != 0,
+            );
             let previous_window_delta = ctx.recipient_window_delta;
             let previous_window_map = ctx.recipient_window_map;
             if let Some(mapping) = mappings.get(&id) {
@@ -922,6 +926,7 @@ fn invoke_recipient(
                     ctx.with_bubbled_from(child, |ctx| apply(widget, ctx, translated))
                 }
             };
+            ctx.recipient_disabled = previous_disabled;
             ctx.recipient_window_delta = previous_window_delta;
             ctx.recipient_window_map = previous_window_map;
             // Restore the prior recipient id (paired with the set above), so a

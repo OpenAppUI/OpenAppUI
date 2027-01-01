@@ -342,7 +342,7 @@ impl RichDocAreaHandle {
             && !inputs.temporary.as_str().is_empty();
         let carried = inputs.temporary.boundary_insertion_style(
             inputs.key.insertion,
-            if leading_region {
+            if leading_region || inputs.key.insertion < inputs.key.replacement_end {
                 openapp_text::BoundaryInsertionStyle::RightRun
             } else {
                 openapp_text::BoundaryInsertionStyle::Active

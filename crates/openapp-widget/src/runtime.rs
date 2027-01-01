@@ -1503,6 +1503,9 @@ pub struct Runtime {
     /// `active_drag_payload` slot (the two carriers track
     /// orthogonal aspects of a single in-flight drag).
     runtime_active_drag: Option<crate::drag::RuntimeActiveDrag>,
+    /// The held press became a drag, so its release is no click, also when the
+    /// drag was cancelled in between.
+    press_became_drag: bool,
     /// Mounted source of a programmatic drag while its payload lives here.
     typed_drag_source: Option<WidgetId>,
 
@@ -3621,6 +3624,7 @@ impl Runtime {
             // / runtime_active_drag is Some at any moment.
             pending_drag: None,
             runtime_active_drag: None,
+            press_became_drag: false,
             typed_drag_source: None,
             // pressed-stuck fix: no keyboard activation in flight.
             pressed_activation_target: None,
@@ -13468,6 +13472,15 @@ impl Runtime {
         // its activation while pinned. `0.0` for every non-sticky chain —
         // the mapping is byte-identical pre-sticky.
         let press_released_outside: bool = match (event, pointer_capture_target) {
+            // The press became a drag: its release ends the drag, and is no
+            // click even over the widget it started on.
+            (
+                UiEvent::MouseUp {
+                    button: MouseButton::Left,
+                    ..
+                },
+                Some(_),
+            ) if self.press_became_drag => true,
             (UiEvent::MouseUp { pos, .. }, Some(captured)) => {
                 // `is_some_and`: absent committed bounds for the captured
                 // target (pre-first-layout race / stale id) yields `false` —
@@ -13526,6 +13539,7 @@ impl Runtime {
                 let target = mouse_down_path
                     .as_ref()
                     .and_then(|path| path.last().copied());
+                self.press_became_drag = false;
                 // RE-PRESS (bug #8). A second MouseDown with NO intervening
                 // MouseUp re-points the press target. Clear ACTIVE on the
                 // PREVIOUSLY-tracked press target before arming the new one —
@@ -13843,6 +13857,7 @@ impl Runtime {
                                     .bounds
                                     .get(pending.widget_id)
                                     .map_or(Size::default(), |rect| rect.size);
+                                self.press_became_drag = true;
                                 self.runtime_active_drag = Some(crate::drag::RuntimeActiveDrag {
                                     source_id: pending.widget_id,
                                     last_cursor: *pos,
@@ -31587,6 +31602,7 @@ mod tests {
             // / runtime_active_drag is Some at any moment.
             pending_drag: None,
             runtime_active_drag: None,
+            press_became_drag: false,
             typed_drag_source: None,
             // pressed-stuck fix: no keyboard activation in flight.
             pressed_activation_target: None,
@@ -31947,6 +31963,7 @@ mod tests {
                 // / runtime_active_drag is Some at any moment.
                 pending_drag: None,
                 runtime_active_drag: None,
+                press_became_drag: false,
             typed_drag_source: None,
                 // pressed-stuck fix: no keyboard activation in flight.
                 pressed_activation_target: None,

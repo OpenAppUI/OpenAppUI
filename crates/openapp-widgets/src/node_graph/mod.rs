@@ -543,6 +543,18 @@ impl SceneNode for CanvasNode {
         }
         Rect::new(0., 0., 0., 0.)
     }
+    /// The nodes, and the ports as they are drawn: an edge runs between two of
+    /// them. What a press may miss them by is on the screen, not in the scene.
+    fn scene_fit_bounds(&self) -> Option<Rect<Local>> {
+        let s = self.state.upgrade()?;
+        let d = s.edit.document();
+        if let Some(n) = s.node(&d, self.id) {
+            return Some(s.node_bounds(n, &d));
+        }
+        let at = s.endpoint(s.port(&d, self.id)?, &d);
+        let half = 10. * crate::typography::content_scale().max(1.);
+        Some(Rect::new(at.x - half, at.y - half, 2. * half, 2. * half))
+    }
     fn scene_hit_test(&self, p: Point<Local>) -> bool {
         let Some(s) = self.state.upgrade() else {
             return false;

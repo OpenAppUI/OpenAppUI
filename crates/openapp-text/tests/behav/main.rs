@@ -33,3 +33,4 @@ mod behav_wrap_hittest_no_cross_newline;
 mod cowriter_font_cache;
 mod cowriter_glyph_paint;
 mod cowriter_indexed_font;
+mod typed_text_looks_like_the_text_it_joins;

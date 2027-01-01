@@ -507,7 +507,14 @@ where
         let Some(key) = self.items.peek().hovered else {
             return false;
         };
-        crate::row_keys::click_row(&self.selected, key, modifiers, self.keys());
+        let rows = crate::row_keys::ClickOrder::new(
+            &self.selected,
+            &key,
+            modifiers,
+            self.keys(),
+            self.enabled_rows().as_deref(),
+        );
+        crate::row_keys::click_row(&self.selected, key, modifiers, rows);
         true
     }
 
@@ -1081,6 +1088,17 @@ where
                 }),
             }) as Box<dyn Widget>
         })
+    }
+
+    /// [`Self::row_is_enabled`] to keep, or `None` where every row is enabled.
+    fn enabled_rows(&self) -> Option<Rc<dyn Fn(usize) -> bool>> {
+        let (model, enabled) = (Rc::clone(&self.model), self.row_enabled.clone()?);
+        Some(Rc::new(move |index| {
+            enabled(&TableRow {
+                index,
+                model: &model,
+            })
+        }))
     }
 
     fn row_is_enabled(&self, row: usize) -> bool {
@@ -2315,7 +2333,12 @@ where
                     EventResult::Ignored
                 }
             }
-            UiEvent::KeyDown { key, modifiers, .. } => {
+            UiEvent::KeyDown {
+                key,
+                modifiers,
+                repeat,
+                ..
+            } => {
                 if ctx.bubbled_from().is_none() && *modifiers == Modifiers::NONE {
                     if let Some(hierarchy) = &self.hierarchy {
                         if matches!(key, Key::ArrowLeft | Key::ArrowRight) {
@@ -2385,7 +2408,9 @@ where
                     if !sortable {
                         return EventResult::Ignored;
                     }
-                    self.sort_by_header(column);
+                    if !*repeat {
+                        self.sort_by_header(column);
+                    }
                     return EventResult::Handled;
                 }
                 let keys = self.keys();
@@ -2404,9 +2429,10 @@ where
                         let Some(current) = self.selected.peek().current().cloned() else {
                             return EventResult::Ignored;
                         };
-                        if keys
-                            .position(&current)
-                            .is_some_and(|i| self.row_is_enabled(i))
+                        if !*repeat
+                            && keys
+                                .position(&current)
+                                .is_some_and(|i| self.row_is_enabled(i))
                         {
                             if matches!(key, Key::Enter) {
                                 self.activated.fire(current);
@@ -2430,11 +2456,19 @@ where
                 };
                 // Shift extends from the anchor; a plain move replaces the selection.
                 let (selection, order) = (self.selected.clone(), keys.clone());
+                let enabled = self.enabled_rows();
                 let held = *modifiers;
                 let cursor = self.cursor.with_publish(move |next| {
                     if let Some(key) = next {
                         if held.shift {
-                            crate::row_keys::click_row(&selection, key, held, order.clone());
+                            let rows = crate::row_keys::ClickOrder::new(
+                                &selection,
+                                &key,
+                                held,
+                                order.clone(),
+                                enabled.as_deref(),
+                            );
+                            crate::row_keys::click_row(&selection, key, held, rows);
                         } else {
                             selection.update_if_changed(|s| s.select_only(key));
                         }
