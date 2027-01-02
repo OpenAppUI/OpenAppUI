@@ -45,11 +45,6 @@ fn mount(editors: Vec<Box<dyn Widget>>) -> Harness {
     h
 }
 
-fn undo(h: &mut Harness) {
-    h.chord(ACCEL, Key::Character("z".into()));
-    h.tick();
-}
-
 /// The caret and the selection of one view, in characters (bytes for code; the
 /// texts below are ASCII).
 type Read = Box<dyn Fn() -> (usize, Option<(usize, usize)>)>;
@@ -216,7 +211,8 @@ fn a_second_views_caret_and_selection_stay_on_their_text() {
                 (8, Some((6, 8))),
                 "{name}: typing before"
             );
-            undo(&mut s.h);
+            s.h.chord(ACCEL, Key::Character("z".into()));
+            s.h.tick();
             assert_eq!((s.text)(), "abcdef", "{name}");
             assert_eq!((s.second.read)(), (6, Some((4, 6))), "{name}: undo");
         }
@@ -285,8 +281,10 @@ fn a_second_document_views_caret_follows_its_paragraph() {
         h.tick();
         assert_eq!(first.text().to_string(), "first\nsXY\necond\nthird");
         assert_eq!(second.selection(), Some(at(2, 1)..at(2, 3)), "a split");
-        undo(&mut h);
-        undo(&mut h);
+        h.chord(ACCEL, Key::Character("z".into()));
+        h.tick();
+        h.chord(ACCEL, Key::Character("z".into()));
+        h.tick();
         assert_eq!(first.text().to_string(), "first\nsecond\nthird");
         assert_eq!(second.selection(), Some(at(1, 2)..at(1, 4)), "undo");
         // Deleting the paragraph leaves the caret where it was, not at the top.
@@ -342,7 +340,8 @@ fn undo_after_an_input_method_commit_restores_the_text_before_it() {
                 h.commit("日本");
                 h.tick();
                 assert_eq!(handle.text().to_string(), "a日本def", $name);
-                undo(&mut h);
+                h.chord(ACCEL, Key::Character("z".into()));
+                h.tick();
                 assert_eq!(handle.text().to_string(), "abcdef", $name);
                 h.chord(ACCEL.with_shift(true), Key::Character("z".into()));
                 assert_eq!(handle.text().to_string(), "a日本def", $name);
@@ -419,12 +418,14 @@ fn several_carets_replace_their_selections_and_survive_undo_and_paste() {
             assert_eq!(handle.text().to_string(), "x twox sixx");
             assert_eq!(carets(), [1, 6, 11]);
 
-            undo(&mut h);
+            h.chord(ACCEL, Key::Character("z".into()));
+            h.tick();
             assert_eq!(handle.text().to_string(), "one two six");
             assert_eq!(carets(), [3, 7, 11], "undo keeps each caret on its text");
             h.type_str("-");
             assert_eq!(handle.text().to_string(), "one- two- six-");
-            undo(&mut h);
+            h.chord(ACCEL, Key::Character("z".into()));
+            h.tick();
             h.chord(ACCEL.with_shift(true), Key::Character("z".into()));
             h.tick();
             assert_eq!(carets(), [4, 9, 14], "redo too");

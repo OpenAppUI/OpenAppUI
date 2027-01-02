@@ -1601,6 +1601,7 @@ const ALLOWLIST: &[(&str, &str, Benign)] = &[
     ("sheet_view.rs", "editor_field", Benign::TextModel), // Canonical TextField/TextArea handle published during editor registration. The same write increments editor_field_version; editing and text remain in GridEditController and the existing native editor.
     ("sheet_view.rs", "field", Benign::TextModel), // SheetEditSession shares that same registered editor handle, not a second buffer. field_version and controller editing signals provide observation/lifetime; handle storage itself is not painted.
     ("sheet_view.rs", "edit_seed", Benign::Cache), // The cell source an Enter/F2 edit started from, written when the edit begins and read only by the commit to skip an unchanged write. Never paint-read; the live text is the edit's buffer Signal.
+    ("sheet_view.rs", "edit_selection", Benign::Handle), // The sheet's own selection binding, shared with the listener that keeps a live edit on its cell. Written when an edit begins, beside edit_seed; the listener moves the selection through the binding's signal, which carries the repaint. Never paint-read.
     ("sheet_view.rs", "source", Benign::Cache), // SheetEditSession's shared handle on that same edit_seed; same commit-only read.
     ("grid_cell_editor.rs", "source", Benign::Cache), // The mounted cell editor's shared handle on the sheet's edit_seed; same commit-only read.
     ("sheet_view.rs", "header_measure_cache", Benign::Cache), // Native header metrics keyed by resolved typography, row extent and locale. Both sheet/chrome readers derive it from those existing inputs; events never use it as an appearance source.
@@ -2344,6 +2345,7 @@ const ALLOWLIST: &[(&str, &str, Benign)] = &[
     // metadata, not one-state paint state. (P4.15.14-a2 classification.)
     ("toolbar.rs", "overflow_resolve_count", Benign::Handle),
     ("toolbar.rs", "remembered_child_widths", Benign::Cache), // RefCell<Vec<f32>> (nw12/ft3) — layout-time cache of each Regular child's last IN-FLOW intrinsic width, refreshed only from authoritative solves and substituted when a drawer-stripped child reads back ~0, so the overflow decision is stable under popup-mount stripping. Written/read only in structural placement, never event-mutated; the decision's repaint is carried by overflow_state and the caller-visible widen itself.
+    ("toolbar.rs", "remembered_type_size", Benign::Cache), // Cell<f32> — the text size that `remembered_child_widths` were measured with. Written and read only in structural placement, where a smaller size drops those widths; never event-mutated or paint-read, and the decision's repaint is carried by overflow_state.
     // Cadence Card C2 + F4 (cb5fa56e4/8412613c9): the CONTAINER-side siblings of
     // `remembered_child_widths` — the same stabiliser pattern, one level up. All
     // four are written/read ONLY inside `structural_placement` (layout), never

@@ -1454,7 +1454,7 @@ fn moved_selection(
     after
 }
 
-/// The selection a live edit moves, rebound by [`SheetView::selection`].
+/// The selection a live edit moves, set when the edit begins.
 type EditSelection = Rc<RefCell<openapp_signals::SignalBinding<Selection2D>>>;
 type ClearContent = Rc<dyn Fn(&Selection2D) -> Vec<CellAddr>>;
 type ResizeBases = (
@@ -2980,10 +2980,7 @@ impl SheetView {
         mut self,
         selection: impl Into<openapp_signals::SignalBinding<Selection2D>>,
     ) -> Self {
-        let selection = selection.into();
-
-        *self.edit_selection.borrow_mut() = selection.clone();
-        self.selection = selection;
+        self.selection = selection.into();
         self
     }
 
@@ -3956,6 +3953,7 @@ impl SheetView {
         self.edit_font_size.set(size);
         *self.edit_seed.borrow_mut() = from_cell.then(|| seed.clone());
         self.edit_buffer.set(seed);
+        *self.edit_selection.borrow_mut() = self.selection.clone();
         self.cell_edit.begin_edit(addr);
         // Seed the overlay anchor EAGERLY (from the last paint's geometry + live
         // scroll), so the runtime's `anchor_grid_editors` — which runs BEFORE this
