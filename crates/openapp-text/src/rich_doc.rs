@@ -99,6 +99,8 @@ pub use fields::{
 };
 pub(crate) use fields::{NativeFieldReferenceError, NativeFieldSource, NativeFieldSourceEntry};
 mod anchors;
+mod follow;
+pub use follow::DocMoves;
 mod regions;
 mod sections;
 use anchors::{
@@ -3132,6 +3134,8 @@ pub struct RichDocModel {
     /// Snapshot via the derived `Clone`; restored by [`Self::restore`].
     table_defaults: DocTableDefaults,
     anchors: AnchorStore,
+    /// What the running managed write moved, while another view is bound.
+    moves: Option<follow::DocMoves>,
     regions: RegionStore,
     notes: NoteStore,
     sections: sections::SectionStore,
@@ -3173,6 +3177,7 @@ impl RichDocModel {
             page_setup: PageSetup::default(),
             table_defaults: DocTableDefaults::default(),
             anchors: AnchorStore::default(),
+            moves: None,
             regions: RegionStore::default(),
             notes: NoteStore::default(),
             sections: sections::SectionStore::default(),
@@ -5931,6 +5936,7 @@ impl RichDocModel {
     /// reshapes once on the next relayout (correctness over reuse; a
     /// finer content-diff restore is a recorded follow-on).
     pub fn restore(&mut self, snapshot: &RichDocModel) {
+        self.keep_restore(&snapshot.blocks);
         self.blocks = snapshot.blocks.clone();
         self.anchors.restore_from(&snapshot.anchors);
         self.regions.restore_from(&snapshot.regions);

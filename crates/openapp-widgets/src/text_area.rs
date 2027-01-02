@@ -2529,10 +2529,21 @@ impl<M: TextModel + 'static> TextArea<M> {
                 if self.actions.gate.admit_non_ime(&self.model).is_err() {
                     return false;
                 }
+                // What each cursor replaces: its selection, or nothing at a
+                // bare caret. In text order, without overlap.
+                let places = crate::editor::caret_edit::cursor_places(&cursors);
+                let bytes: Vec<std::ops::Range<usize>> = {
+                    let model = self.model.borrow_untracked();
+                    let byte = |at| model.caret_pos_to_byte(CaretPos(at)).0;
+                    places
+                        .iter()
+                        .map(|(_, range)| byte(range.start)..byte(range.end))
+                        .collect()
+                };
                 let added = text.len().checked_mul(cursors.len());
-                let current = self.model.borrow_untracked().len().0;
-                // Whole batch before any transaction/cursor movement. The
-                // existing multicursor route inserts at each original point.
+                let removed: usize = bytes.iter().map(|range| range.len()).sum();
+                let current = self.model.borrow_untracked().len().0 - removed;
+                // Whole batch before any transaction/cursor movement.
                 if let Some(limit) = self.actions.gate.max_utf8_bytes.get() {
                     if added
                         .and_then(|n| current.checked_add(n))
@@ -2559,7 +2570,12 @@ impl<M: TextModel + 'static> TextArea<M> {
                 // not others). Uncapped (`max_length == None`) passes the raw text
                 // unchanged, so this branch is byte-identical to before the cap.
                 let text: &str = if let Some(max) = self.max_length {
-                    let current = grapheme_count(&self.plaintext_for_findable());
+                    let plain = self.plaintext_for_findable();
+                    let removed: usize = bytes
+                        .iter()
+                        .map(|range| grapheme_count(&plain[range.clone()]))
+                        .sum();
+                    let current = grapheme_count(&plain).saturating_sub(removed);
                     let per_cursor = max.saturating_sub(current) / cursors.len();
                     if per_cursor == 0 {
                         return false; // no room for even one cluster at each cursor
@@ -2568,25 +2584,6 @@ impl<M: TextModel + 'static> TextArea<M> {
                 } else {
                     text
                 };
-                // **A4-06** — `CursorPos.position` is USV-counted (D1), but
-                // `TextModel::replace` indexes in BYTES. Convert each cursor's
-                // USV position to a MODEL byte offset UP FRONT (against the
-                // pre-edit text, under a short read borrow), pairing each byte
-                // with its USV so `replace_with_caret`'s caret-before stays
-                // USV-typed. Pre-fix this wrapped the raw USV as `BytePos`, so a
-                // non-ASCII cursor indexed a mid-scalar byte → `InvalidByteRange`
-                // (swallowed) while the cursor still advanced.
-                let mut sorted: Vec<(usize, usize)> = {
-                    let model = self.model.borrow_untracked();
-                    cursors
-                        .iter()
-                        .map(|c| (model.caret_pos_to_byte(CaretPos(c.position)).0, c.position))
-                        .collect()
-                };
-                // Reverse-sort by BYTE offset so per-cursor inserts at higher
-                // offsets do not shift the lower offsets we have yet to apply.
-                sorted.sort_by_key(|&(byte, _)| std::cmp::Reverse(byte));
-
                 // Apply every per-cursor insert under ONE model borrow.
                 // For an `EditHistory<openapp_text::GapBuffer>`-backed model, group the N
                 // inserts into a single undo transaction (so multi-cursor
@@ -2595,11 +2592,13 @@ impl<M: TextModel + 'static> TextArea<M> {
                 {
                     let mut model = self.model.borrow_mut();
                     let transaction = model.try_begin_transaction();
-                    for &(byte, usv) in &sorted {
+                    // From the end backward, so an edit does not move the ones
+                    // to come.
+                    for ((index, _), range) in places.iter().zip(&bytes).rev() {
                         let _ = model.replace_recording_caret(
-                            BytePos(byte)..BytePos(byte),
+                            BytePos(range.start)..BytePos(range.end),
                             text,
-                            CaretPos(usv),
+                            CaretPos(cursors[*index].position),
                         );
                     }
                     if transaction {
@@ -2607,21 +2606,13 @@ impl<M: TextModel + 'static> TextArea<M> {
                     }
                 }
 
-                // Advance each cursor by the cumulative shift of its own
-                // insert plus every earlier (lower-or-equal-offset) insert
-                // (§9.3 running-offset rule). Positions are USV, so the shift
-                // is the inserted text's USV (scalar) count — NOT its byte len
-                // (A4-06: a byte shift over USV positions over-advances on
-                // non-ASCII). Written in ONE batched `for_each_cursor` call
-                // (exactly one `cursors`/`primary_index`/`position`
-                // `Signal::set` — the AC #25 STRICT `==1` atomicity gate).
-                let inserted = text.chars().count();
+                // A cursor goes after its own insert, moved by every edit
+                // before it. One batched cursor write.
+                let after =
+                    crate::editor::caret_edit::cursors_after_insert(&places, text.chars().count());
                 if let Some(caret) = self.caret.peek().as_ref() {
-                    caret.for_each_cursor(|idx, old| {
-                        let original = cursors.get(idx).map(|c| c.position).unwrap_or(old.position);
-                        let shift =
-                            cursors.iter().filter(|c| c.position <= original).count() * inserted;
-                        CursorPos::point(original + shift)
+                    caret.for_each_cursor(|index, old| {
+                        after.get(index).map_or(old, |at| CursorPos::point(*at))
                     });
                 }
 
@@ -2713,6 +2704,12 @@ impl<M: TextModel + 'static> TextArea<M> {
             model.byte_to_caret_pos(model.len()).0
         };
         Some(MultiCursorEditSnapshot {
+            secondaries: cursors
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| *index != primary_idx)
+                .map(|(_, cursor)| cursor.position)
+                .collect(),
             usv_len_before,
             primary_before,
             sel_start,
@@ -2732,9 +2729,6 @@ impl<M: TextModel + 'static> TextArea<M> {
         let Some(caret) = caret_guard.as_ref() else {
             return;
         };
-        if caret.cursors_value().len() <= 1 {
-            return;
-        }
         let usv_len_after = {
             let model = self.model.borrow_untracked();
             model.byte_to_caret_pos(model.len()).0
@@ -2772,6 +2766,18 @@ impl<M: TextModel + 'static> TextArea<M> {
                 }
             }
         });
+        // The primary cursor can land where another one still stood, and the
+        // caret keeps one cursor for each position.
+        for position in snap.secondaries {
+            let position = shift_usv_offset(position, at, removed, inserted);
+            if !caret
+                .cursors_value()
+                .iter()
+                .any(|cursor| cursor.position == position)
+            {
+                caret.add_cursor(position, false);
+            }
+        }
     }
 
     fn handle_shortcut(&self, key: &Key, modifiers: Modifiers) -> Option<EventResult> {
@@ -2826,6 +2832,8 @@ impl<M: TextModel + 'static> TextArea<M> {
 /// in. See [`TextArea::multicursor_edit_snapshot`] /
 /// [`TextArea::shift_secondary_cursors`].
 struct MultiCursorEditSnapshot {
+    /// Positions of the other cursors before the edit.
+    secondaries: Vec<usize>,
     /// Model USV length before the edit.
     usv_len_before: usize,
     /// Primary caret USV position before the edit.

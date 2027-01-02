@@ -22,3 +22,6 @@ mod subscriber_fanout;
 mod signal_handle_payload_set;
 // What a listener registers while it runs belongs to its own scope.
 mod listener_owns_what_it_registers;
+
+// A value dropped by the thread teardown at exit may still write signals.
+mod drop_at_exit;

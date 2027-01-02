@@ -1,8 +1,8 @@
 # Desktop application
 
-This application is its own Cargo workspace. Its framework and all required
-patched dependencies are pinned to the same Git commit; it does not inherit
-configuration or use relative paths into an OpenApp checkout. The generated
+This application is its own Cargo workspace. Its framework is
+pinned to one Git commit, which brings every other dependency with it; it does
+not inherit configuration or use relative paths into an OpenApp checkout. The generated
 Rust toolchain matches the pinned framework revision. Access to the
 framework Git repository is required. Commit the generated Cargo.lock after
 the first successful build.

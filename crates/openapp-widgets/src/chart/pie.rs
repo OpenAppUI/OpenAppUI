@@ -36,7 +36,7 @@ use std::rc::Rc;
 
 use openapp_geo::space::{Local, Point, Rect};
 use openapp_geo::Alignment;
-use openapp_paint::{Color, Paint, ParagraphPlacement as _, Path, PathBuilder, TextBox};
+use openapp_paint::{Color, Paint, Paragraph, ParagraphPlacement as _, Path, PathBuilder, TextBox};
 use openapp_style::{ComputedStyle, Theme};
 use openapp_widget::{FillStyle, LocalPaintCtx};
 
@@ -320,9 +320,16 @@ pub(crate) fn slice_name(chart: &Chart, key: &XValue) -> String {
         .unwrap_or_else(|| ticks::format_x(chart, key))
 }
 
+/// The smallest disc that makes room for whole labels, as a share of the
+/// largest one.
+const SMALLEST_DISC: f32 = 0.3;
+
+/// The disc of a pie whose labels are cut, as a share of the largest one.
+const CUT_LABELS_DISC: f32 = 0.6;
+
 /// The label face.
 fn label_size(cascade: &ComputedStyle) -> f32 {
-    cascade.type_scale.caption
+    crate::typography::font_size(cascade, cascade.type_scale.caption, None)
 }
 
 /// Build the model for `ChartKind::Pie` inside `area`.
@@ -402,8 +409,13 @@ pub(crate) fn build(
             .all(|(mid, size)| contains(area, outside_label(centre, *mid, *size, r + pad)))
     };
     let mut outer = half;
-    while outer > half * 0.3 && !fits(outer) {
+    while outer > half * SMALLEST_DISC && !fits(outer) {
         outer *= 0.95;
+    }
+    // Labels that no disc leaves room for are cut by paint (`fitted_label`), so
+    // the disc need not be that small.
+    if !fits(outer) {
+        outer = half * CUT_LABELS_DISC;
     }
     // The rings share the band between the hole and the rim, the surface
     // gap between neighbours.
@@ -647,6 +659,42 @@ fn outside_label(c: Point<Local>, mid: f32, size: openapp_geo::Size, clear: f32)
     at(hi)
 }
 
+/// A label OFF the disc as far as it fits `room`, and its place: whole, or cut
+/// with an ellipsis. `None` when less than a few letters fit.
+fn fitted_label(
+    room: Rect<Local>,
+    size: f32,
+    text_in: impl Fn(f32) -> Rc<openapp_text::LaidOutParagraph>,
+    place: impl Fn(openapp_geo::Size) -> Rect<Local>,
+) -> Option<(Rc<openapp_text::LaidOutParagraph>, Rect<Local>)> {
+    let mut label = text_in(f32::INFINITY);
+    // A narrower label also moves, so each cut shows what is still too wide.
+    for _ in 0..8 {
+        let extent = label.intrinsic_size();
+        let at = place(extent);
+        let past_left = room.origin.x - at.origin.x;
+        let past_right = at.origin.x + at.size.width - (room.origin.x + room.size.width);
+        let past = past_left.max(past_right);
+        if past <= 0.5 {
+            return Some((label, at));
+        }
+        let width = extent.width - past;
+        if width < size * 3.0 {
+            return None;
+        }
+        label = text_in(width);
+    }
+    None
+}
+
+/// Whether two labels touch.
+fn overlap(a: Rect<Local>, b: Rect<Local>) -> bool {
+    a.origin.x < b.origin.x + b.size.width
+        && b.origin.x < a.origin.x + a.size.width
+        && a.origin.y < b.origin.y + b.size.height
+        && b.origin.y < a.origin.y + a.size.height
+}
+
 /// A label's rect ON its slice, centred in the band of a donut's ring at the
 /// slice's middle — when every point of it lies inside the slice by `margin`
 /// (inside the ring, clear of both pulled-in edges); `None` when it does not fit.
@@ -702,6 +750,14 @@ fn inside_label(
         ]
     });
     outline.into_iter().all(inside).then_some(rect)
+}
+
+/// How much of the circle a slice takes.
+fn sweep_of(mark: &Mark) -> f32 {
+    match mark.shape {
+        MarkShape::Wedge { sweep, .. } => sweep,
+        _ => 0.0,
+    }
 }
 
 /// Paint the slices, labels and the donut centre.
@@ -787,7 +843,12 @@ pub(crate) fn paint(
     // (a pie's always), on the ground in the ground's text role. Never across
     // a slice edge.
     let pad = cascade.spacing.sm;
-    for (m, &(_, _, on_fill, _)) in model.marks.marks.iter().zip(&looks) {
+    let mut labels: Vec<_> = model.marks.marks.iter().zip(&looks).collect();
+    // The larger slice first: a label off the disc that would touch one that is
+    // there already is left to the tooltip and the accessible name.
+    labels.sort_by(|(a, _), (b, _)| sweep_of(b).total_cmp(&sweep_of(a)));
+    let mut off_the_disc: Vec<Rect<Local>> = Vec::new();
+    for (m, &(_, _, on_fill, _)) in labels {
         let MarkShape::Wedge {
             center,
             inner,
@@ -810,17 +871,33 @@ pub(crate) fn paint(
             }
             _ => None,
         };
-        let (area, ink) = match on_slice {
-            Some(placed) => placed,
+        let (label, area) = match on_slice {
+            Some((area, ink)) => {
+                let label =
+                    crate::typography::shared_paragraph(cascade, direction, &text, size, ink);
+                (label, area)
+            }
             // An inner ring's label that does not fit its slice is left to
             // the tooltip and the accessible name.
             None if inner_ring => continue,
-            None => (
-                outside_label(center, start + sweep / 2.0, extent, outer + pad),
-                label_ink,
-            ),
+            None => {
+                let text_in = |width: f32| {
+                    crate::typography::fitted_paragraph(
+                        cascade, direction, &text, size, label_ink, width,
+                    )
+                };
+                let mid = start + sweep / 2.0;
+                let place = |size| outside_label(center, mid, size, outer + pad);
+                let Some((label, area)) = fitted_label(model.plot, size, text_in, place) else {
+                    continue;
+                };
+                if off_the_disc.iter().any(|other| overlap(*other, area)) {
+                    continue;
+                }
+                off_the_disc.push(area);
+                (label, area)
+            }
         };
-        let label = crate::typography::shared_paragraph(cascade, direction, &text, size, ink);
         let origin = label.origin_in(area, TextBox::Advance, Alignment::Center);
         ctx.painter.draw_paragraph(&label.recorded(), origin);
     }
@@ -829,7 +906,7 @@ pub(crate) fn paint(
             cascade,
             direction,
             text,
-            cascade.type_scale.title,
+            crate::typography::font_size(cascade, cascade.type_scale.title, None),
             label_ink,
         );
         let hole = Rect::new(center.x - inner, center.y - inner, 2.0 * inner, 2.0 * inner);

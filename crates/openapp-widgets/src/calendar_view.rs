@@ -651,7 +651,7 @@ const MIN_MONTH_W: f32 = GRID_COLS as f32 * MIN_COL_W;
 /// additionally returns the floor for a `NaN` input, so the result is always a
 /// finite readable width.
 fn month_width(resolved: f32) -> f32 {
-    resolved.max(MIN_MONTH_W)
+    resolved.max(crate::typography::for_text_size(MIN_MONTH_W))
 }
 
 /// The connected-tree measure: the size this calendar reports for a proposed
@@ -661,12 +661,12 @@ fn month_width(resolved: f32) -> f32 {
 fn calendar_measure(proposed_width: Option<f32>) -> Size {
     // Mirror `BoxConstraints::loose(budget).constrain(natural)`.
     let resolved = match proposed_width {
-        Some(w) if w.is_finite() => NATURAL_W.min(w.max(0.0)),
-        _ => NATURAL_W,
+        Some(w) if w.is_finite() => crate::typography::for_text_size(NATURAL_W).min(w.max(0.0)),
+        _ => crate::typography::for_text_size(NATURAL_W),
     };
     Size {
         width: month_width(resolved),
-        height: NATURAL_H,
+        height: crate::typography::for_text_size(NATURAL_H),
     }
 }
 
@@ -1004,9 +1004,9 @@ impl Widget for CalendarView {
         crate::flex_helper::floor_min_height(
             crate::flex_helper::floor_min_width(
                 self.layout_style().resolve_spacing(&cascade.spacing),
-                MIN_MONTH_W,
+                crate::typography::for_text_size(MIN_MONTH_W),
             ),
-            NATURAL_H,
+            crate::typography::for_text_size(NATURAL_H),
         )
     }
 

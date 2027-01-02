@@ -92,7 +92,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use openapp_geo::space::Rect;
-use openapp_geo::{Alignment, Size, WidgetId};
+use openapp_geo::{Size, WidgetId};
 use openapp_paint::{ParagraphPlacement as _, TextBox};
 use openapp_platform::{Key, MouseButton};
 
@@ -487,7 +487,7 @@ impl<T: Clone + Eq + 'static> Renderable for DropdownBody<T> {
                 let check_ink_w = check_side * CHECK_MARK_INK_PER_SIDE;
                 let check_reserve = check_ink_w + CHECK_TRAILING_PAD + 6.0;
                 let label_w = (row.size.width - 6.0 - check_reserve).max(0.0);
-                let para = crate::typography::paragraph_with_options(
+                let (para, side) = crate::typography::line_in_band(
                     &crate::typography::picker_text_cascade(
                         &ctx.theme,
                         &self.text_slots,
@@ -498,12 +498,9 @@ impl<T: Clone + Eq + 'static> Renderable for DropdownBody<T> {
                     font_size,
                     fg,
                     label_w,
-                    openapp_text::ParagraphOptions::default()
-                        .with_max_lines(Some(1))
-                        .with_ellipsis(true),
                     ctx.direction,
-                )
-                .with_text_kind(self.text_kind);
+                );
+                let para = para.with_text_kind(self.text_kind);
                 ctx.painter.save();
                 ctx.painter.clip_rect(
                     self.geometry_bounds.to_committed_visual_rect(
@@ -532,18 +529,8 @@ impl<T: Clone + Eq + 'static> Renderable for DropdownBody<T> {
                             self.geometry_bounds.to_local_rect(row),
                             self.geometry_bounds.to_local_rect(band),
                         ));
-                ctx.painter.draw_paragraph(
-                    &para,
-                    para.origin_in(
-                        band,
-                        TextBox::CapBand,
-                        if ctx.direction.is_rtl() {
-                            Alignment::CenterRight
-                        } else {
-                            Alignment::CenterLeft
-                        },
-                    ),
-                );
+                ctx.painter
+                    .draw_paragraph(&para, para.origin_in(band, TextBox::CapBand, side));
                 ctx.painter.restore();
                 // Persistent SELECTED mark: a checkmark flush against the
                 // row's trailing edge (macOS pop-up-button / NSMenu convention),
@@ -1419,7 +1406,7 @@ impl<T: Clone + Eq + 'static> Renderable for Dropdown<T> {
             // truncation twin) so a long selected label never runs beneath
             // the disclosure glyph.
             let label_w = label_rect.size.width;
-            let para = crate::typography::paragraph_with_options(
+            let (para, side) = crate::typography::line_in_band(
                 &crate::typography::picker_text_cascade(
                     &ctx.theme,
                     &crate::typography::local_text_slots(&self.slots),
@@ -1430,24 +1417,11 @@ impl<T: Clone + Eq + 'static> Renderable for Dropdown<T> {
                 trigger_font_size,
                 label_ink,
                 label_w,
-                openapp_text::ParagraphOptions::default()
-                    .with_max_lines(Some(1))
-                    .with_ellipsis(true),
                 ctx.direction,
-            )
-            .with_text_kind(self.text_kind);
-            ctx.painter.draw_paragraph(
-                &para,
-                para.origin_in(
-                    label_rect,
-                    TextBox::CapBand,
-                    if ctx.direction.is_rtl() {
-                        Alignment::CenterRight
-                    } else {
-                        Alignment::CenterLeft
-                    },
-                ),
             );
+            let para = para.with_text_kind(self.text_kind);
+            ctx.painter
+                .draw_paragraph(&para, para.origin_in(label_rect, TextBox::CapBand, side));
         }
 
         // Card `w3-03`: THE secondary ink on the trigger's `surface` ground —

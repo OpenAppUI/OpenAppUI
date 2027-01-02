@@ -331,6 +331,37 @@ pub(crate) fn format(value: f64, locale: &Locale, opts: NumberOptions) -> String
     formatter.format(&decimal).to_string()
 }
 
+/// `text`, a phrase around `number`, with the number as
+/// `locale` writes it.
+///
+/// The words of a unit or a relative time are there for a language, not for
+/// each of its regions, and their formatter writes the number with the marks and
+/// digits of the data it found: `es` for `es-MX`, which has other marks, or `ar`
+/// for `ar-EG`, which has other digits.
+pub(crate) fn with_number_of(text: String, number: &Decimal, locale: &Locale) -> String {
+    let icu_locale = normalized_locale(locale);
+    if icu_locale.id.region.is_none() && icu_locale.id.script.is_none() {
+        return text;
+    }
+    let number = number.clone().with_sign(fixed_decimal::Sign::None);
+    let written = |locale: &Locale| {
+        decimal_formatter_for(locale, true)
+            .format(&number)
+            .to_string()
+    };
+    let own = written(locale);
+    if text.contains(&own) {
+        return text;
+    }
+    for step in crate::format::fallback::fallback_chain(&icu_locale) {
+        let other = written(&Locale::from_bcp47(&step.to_string()));
+        if text.contains(&other) {
+            return text.replacen(&other, &own, 1);
+        }
+    }
+    text
+}
+
 /// **Format an integer exactly** — the same formatter as
 /// [`format`], without the `f64` round trip, so an `i64` / `u64` beyond 2^53
 /// keeps every digit. Grouping per `grouping`; no fraction.

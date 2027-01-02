@@ -44,7 +44,8 @@ use openapp_paint::Paint;
 use openapp_style::{StyleProps, StyleSlots, StyleTarget, Styleable};
 use openapp_widget::{MaybeSignal, PaintCtx, Renderable, Widget};
 
-/// Glyph → 7-segment lighting table. The `u8` carries the seven low bits, one
+/// Glyph → 7-segment lighting table. A decimal mark is drawn as a dot and is
+/// not in it. The `u8` carries the seven low bits, one
 /// per segment in the canonical seven-segment ordering `a,b,c,d,e,f,g`
 /// (bit 0 = `a` … bit 6 = `g`):
 ///
@@ -393,6 +394,20 @@ impl Renderable for LcdDisplay {
 
             // The per-glyph lighting decision — the SEGMENT_MAP lookup. A glyph
             // absent from the table lights nothing (all-dim).
+            // A decimal mark is no segment: it is a dot in the corner of its cell,
+            // which shows no unlit segments, so it does not read as a blank.
+            if matches!(glyph, '.' | ',' | '\u{66b}') {
+                let side = thickness * 1.5;
+                let dot = openapp_geo::space::Rect::new(
+                    cell.origin.x,
+                    cell.origin.y + cell.size.height - side,
+                    side,
+                    side,
+                );
+                let lit = Paint::Solid(lit_color);
+                ctx.painter.fill_rrect(dot, side * 0.5, &lit);
+                continue;
+            }
             let mask = segment_mask(glyph);
             let rects = Self::segment_rects(cell, thickness);
             for (seg, rect) in rects.iter().enumerate() {

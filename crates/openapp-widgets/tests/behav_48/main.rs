@@ -39,3 +39,6 @@ mod behav_scheduler_edit_routes;
 mod behav_framed_canvases;
 mod behav_presses_drags_and_held_keys;
 use openapp_widgets_style_support as style_support;
+// Right-to-left windows, long words, large system text and small ranges.
+#[cfg(feature = "__test-support")]
+mod behav_unusual_text_and_sizes;

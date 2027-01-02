@@ -452,8 +452,10 @@ impl<M: DocumentModel> Document<M> {
     /// in [`Self::state_signal`] while recovery goes on in the background.
     pub fn auto_recovery(&self, period: std::time::Duration) -> crate::IntervalHandle {
         let weak = Rc::downgrade(&self.0);
+        // The snapshots belong to the document. The window that opened it can
+        // close or be minimized while another one edits it.
         self.0.scope.run(|| {
-            crate::interval(period, move || {
+            openapp_widget::__private::app_interval(period, move || {
                 if let Some(owner) = weak.upgrade() {
                     let doc = Document(owner);
                     if doc.is_dirty() && doc.state_signal().peek().phase == DocumentPhase::Idle {

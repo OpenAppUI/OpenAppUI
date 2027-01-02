@@ -627,16 +627,26 @@ impl StyledString {
             return Ok(BytePos(end));
         }
         let insert_style = self.typed_style(start..end);
+        // An input method finishes by replacing the whole marked text and then
+        // committing. That edit undoes to the text from before the composition,
+        // not to the provisional text it overwrites.
+        let session = if self.composition == Some(start..end) {
+            self.pre_composition.take()
+        } else {
+            None
+        };
         let caret_before = recorded_caret
             .map(|caret| CaretPos(caret.0.min(self.text.chars().count())))
             .unwrap_or_else(|| self.byte_to_caret_pos(BytePos(start)));
         // D4 / A4-08: consult the shared policy. A single-grapheme insertion
         // coalesces into the live typing run (no per-keystroke clone); a
         // structural edit opens a new capped step.
-        let typing = self.is_typing_insert(start, end, with);
+        let typing = session.is_none() && self.is_typing_insert(start, end, with);
         let decision = self.begin_edit(typing, self.byte_to_caret_pos(BytePos(start)));
         let pre_snap = match decision {
-            StepDecision::NewStep => Some(self.snapshot(caret_before, caret_before)),
+            StepDecision::NewStep => {
+                Some(session.unwrap_or_else(|| self.snapshot(caret_before, caret_before)))
+            }
             StepDecision::Coalesce => None,
         };
         self.text.replace_range(start..end, with);

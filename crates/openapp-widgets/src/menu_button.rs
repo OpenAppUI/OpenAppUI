@@ -569,8 +569,16 @@ impl MenuButton {
                     height: 0.0,
                 })
                 .width,
-            height: crate::field_chrome::trigger_row(theme, &self.slots),
+            height: self.stamp_trigger_row(theme),
         }
+    }
+
+    /// The height of the trigger with the user's text size, kept for the paint
+    /// and the pointer.
+    fn stamp_trigger_row(&self, cascade: &openapp_style::ComputedStyle) -> f32 {
+        let row = crate::field_chrome::trigger_row(cascade, &self.slots);
+        self.trigger_row.set(row);
+        row
     }
 
     /// The built-in surface-pill chrome (the earlier paint, verbatim): a
@@ -858,7 +866,8 @@ impl Renderable for MenuButton {
                 &self.geometry_bounds,
                 self.geometry_bounds.is_bound(),
                 trigger_rect,
-                ctx.snap_stroke_rect(trigger_rect),
+                // Half a pixel in, so the line is the last pixel of the trigger.
+                ctx.snap_stroke_rect(trigger_rect.inset(0.5)),
             );
             ctx.painter.stroke_rect(
                 border_rect,

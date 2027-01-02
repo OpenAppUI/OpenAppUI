@@ -166,6 +166,16 @@ pub trait TextModel {
         None
     }
 
+    /// The replacements the last undo or redo made, in the order it made them:
+    /// the replaced byte range and the inserted length. Read it right after
+    /// [`try_undo`](Self::try_undo) (`undone`) or [`try_redo`](Self::try_redo).
+    /// Empty for a model that keeps no list.
+    #[doc(hidden)]
+    fn restored_splices(&self, undone: bool) -> Vec<(Range<usize>, usize)> {
+        let _ = undone;
+        Vec::new()
+    }
+
     /// Widget-funnel transaction open — see [`try_undo`](Self::try_undo)
     /// for why this lives here. Returns `true` when the model HAS a
     /// history and a transaction was opened (the caller must balance with

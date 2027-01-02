@@ -1,8 +1,9 @@
 //! Shared finite-domain arithmetic for Slider, RangeSlider and Dial.
 //!
 //! It is also the ONE home of a ranged control's displayed value and
-//! its numeric accessibility — [`readout`] (the value through the one format
-//! door, rounded in the formatter in f64, never by a scaled f32 multiply),
+//! its numeric accessibility — [`NumericDomain::readout`] (the value through
+//! the one format door, rounded in the formatter in f64, never by a scaled f32
+//! multiply),
 //! [`format_locale`] (an explicit locale, else the app's format locale live)
 //! and [`numeric_ax`] (value / min / max / step, read by Slider, RangeSlider,
 //! Dial and NumberField).
@@ -122,6 +123,44 @@ impl NumericDomain {
             .max(f64::from(self.max) - f64::from(self.max.next_down()));
         delta.clamp(quantum, f64::from(f32::MAX)) as f32
     }
+
+    /// The smallest and the largest value.
+    pub fn ends(self) -> [f32; 2] {
+        [self.min, self.max]
+    }
+
+    /// A value of this domain as the user reads it: the locale's digits,
+    /// decimal mark and grouping, with no zeros at the end. It has two decimals
+    /// at most, and more where the range is shorter than 1 or the step is finer
+    /// than 0.01, so that two stops of the control do not read the same.
+    ///
+    /// The formatter rounds the `f64` value, so every finite `f32` reads as a
+    /// number, `f32::MAX` too.
+    pub fn readout(self, value: f32, locale: &crate::Locale) -> String {
+        use openapp_i18n::format::{number::NumberOptions, Value};
+        let options = NumberOptions::frac(0, self.decimals());
+        openapp_i18n::format::value(&Value::number(f64::from(value), options), locale)
+    }
+
+    /// The most decimals a value of this domain shows.
+    fn decimals(self) -> u8 {
+        const MOST: u8 = 12;
+        let span = f64::from(self.max) - f64::from(self.min);
+        // One more for each power of ten that the range is below 1. The bounds
+        // are `f32`: 0.1 is a little more than a tenth.
+        let of_range = if span > 0.0 {
+            2.0 + (1e-3 - span.log10()).floor().max(0.0)
+        } else {
+            2.0
+        };
+        let step = f64::from(self.step);
+        let of_step = (0..=MOST).find(|decimals| {
+            let steps = step * 10f64.powi(i32::from(*decimals));
+            steps >= 0.5 && (steps - steps.round()).abs() < steps * 1e-6
+        });
+        // A cast from `f64` stays in the range of the integer.
+        (of_range as u8).max(of_step.unwrap_or(0)).min(MOST)
+    }
 }
 /// The locale a value formats in: the widget's explicit `.locale(..)` (static —
 /// it does not track the format locale), else the app's FORMAT locale, read
@@ -153,21 +192,6 @@ pub(crate) fn cell_value_display(
         CellValue::Bool(true) => crate::bundled_i18n::tr!("sheet-true").to_string(),
         CellValue::Bool(false) => crate::bundled_i18n::tr!("sheet-false").to_string(),
     }
-}
-
-/// A ranged control's value as the user reads it: up to two fraction digits
-/// (none padded), the locale's digits, decimal mark and grouping — through
-/// the one door. The rounding happens IN the formatter on the `f64` value, so
-/// every finite `f32` reads as a number (`f32::MAX` does not overflow to
-/// "inf" the way a scaled `(v * 100.0).round()` in `f32` did).
-pub(crate) fn readout(value: f32, locale: &crate::Locale) -> String {
-    openapp_i18n::format::value(
-        &openapp_i18n::format::Value::number(
-            f64::from(value),
-            openapp_i18n::format::number::NumberOptions::frac(0, 2),
-        ),
-        locale,
-    )
 }
 
 /// The navigable numeric carrier a ranged or numeric control publishes beside

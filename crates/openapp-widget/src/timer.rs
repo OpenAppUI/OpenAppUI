@@ -438,6 +438,11 @@ impl LateBind for TimerBind {
     type Reg = TimerRegistry;
     /// `(registry, id)` — the live registry entry to unregister on `Drop`.
     type Live = (TimerRegistry, u64);
+    const REHOMES: bool = true;
+
+    fn is_in(live: &Self::Live, reg: &Self::Reg) -> bool {
+        Rc::ptr_eq(&live.0, reg)
+    }
 
     fn try_with_queue<R>(f: impl FnOnce(&mut PendingQueue<Self>) -> R) -> Option<R> {
         // The thread-local is named only in the non-generic fn below
@@ -486,15 +491,22 @@ fn arm_in_registry(
     inner: &Rc<TimerInner>,
     registry: Option<TimerRegistry>,
 ) -> Rc<RefCell<Binding<TimerBind>>> {
+    late_bind::arm_or_queue::<TimerBind>(registry, register_into(inner))
+}
+
+/// The registration of `inner`, holding it weakly.
+fn register_into(
+    inner: &Rc<TimerInner>,
+) -> impl Fn(&TimerRegistry) -> Option<(TimerRegistry, u64)> + 'static {
     let weak = Rc::downgrade(inner);
-    late_bind::arm_or_queue::<TimerBind>(registry, move |registry| {
+    move |registry| {
         let inner = weak.upgrade()?;
         let entry: Box<dyn TimerTickable> = Box::new(TimerEntry {
             inner: Rc::downgrade(&inner),
         });
         let id = registry.borrow_mut().register(entry);
         Some((Rc::clone(registry), id))
-    })
+    }
 }
 
 /// Drain every queued pre-registry timer into `registry`, arming it and
@@ -513,6 +525,12 @@ fn arm_in_registry(
 /// indefinitely and would never be ticked by `advance_intervals_at`.
 pub(crate) fn drain_pending_into(registry: &TimerRegistry) {
     late_bind::drain_pending_into::<TimerBind>(registry);
+}
+
+/// Keep every timer made outside all windows running when the window that
+/// took it closes: `next` takes it, or the next window to open.
+pub(crate) fn rehome(closing: &TimerRegistry, next: Option<&TimerRegistry>) {
+    late_bind::rehome::<TimerBind>(closing, next);
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -614,7 +632,20 @@ impl Drop for IntervalHandle {
 /// A delay beyond the platform clock's range stays dormant until reconfigured.
 pub fn interval(period: Duration, action: impl FnMut() + 'static) -> IntervalHandle {
     let mut action = action;
-    repeating(period, move |_| Box::new(move |_: Instant| action()))
+    repeating(period, arm_or_queue, move |_| {
+        Box::new(move |_: Instant| action())
+    })
+}
+
+/// [`interval`] for work that belongs to the app and not to the window whose
+/// handler happens to start it, such as the recovery snapshots of a document:
+/// it goes on in another window when that one closes or is hidden.
+pub(crate) fn app_interval(period: Duration, action: impl FnMut() + 'static) -> IntervalHandle {
+    let mut action = action;
+    let arm = |inner: &Rc<TimerInner>| {
+        late_bind::arm_outside::<TimerBind>(current_timer_registry(), register_into(inner))
+    };
+    repeating(period, arm, move |_| Box::new(move |_: Instant| action()))
 }
 
 /// A repeating interval whose `action` returns whether it should keep
@@ -629,7 +660,7 @@ pub(crate) fn interval_while(
     action: impl FnMut() -> bool + 'static,
 ) -> IntervalHandle {
     let mut action = action;
-    repeating(period, move |me| {
+    repeating(period, arm_or_queue, move |me| {
         Box::new(move |_: Instant| {
             if !action() {
                 // The entry is mid-tick (the registry holds an upgraded
@@ -645,9 +676,10 @@ pub(crate) fn interval_while(
 
 /// The one repeating-interval constructor behind [`interval`] and
 /// [`interval_while`]: `make_action` receives a `Weak` to the entry it drives
-/// (never a strong `Rc` — the handle stays the sole owner).
+/// (never a strong `Rc` — the handle stays the sole owner), and `arm` registers it.
 fn repeating(
     period: Duration,
+    arm: impl FnOnce(&Rc<TimerInner>) -> Rc<RefCell<Binding<TimerBind>>>,
     make_action: impl FnOnce(Weak<TimerInner>) -> Box<dyn FnMut(Instant) + 'static>,
 ) -> IntervalHandle {
     let period = floor_period(period);
@@ -659,7 +691,7 @@ fn repeating(
         // Repeating: each fire re-anchors `next_fire = now + period` (J3).
         repeating: Cell::new(true),
     });
-    let binding = arm_or_queue(&inner);
+    let binding = arm(&inner);
     IntervalHandle { inner, binding }
 }
 

@@ -593,7 +593,7 @@ pub fn rich_doc_area_shared(model: openapp_text::SharedRichDocModel) -> RichDocA
                     &cell_selection,
                 );
             }
-            session.external_change();
+            session.external_change(&change.moves);
             cell_selection.set_if_changed(Selection2D::default());
             gestures::retire(&gesture);
             if last_write_unrecorded(&source) {

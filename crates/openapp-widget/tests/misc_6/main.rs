@@ -24,6 +24,7 @@ mod child_stderr;
 mod debounce_no_initial_echo;
 mod findable_token_reader;
 mod menu_policy_conflict_loud;
+mod outside_timers_outlive_a_window;
 mod persist_flush_on_quit;
 mod persist_keeps_unread_value;
 mod persist_late_bind_scope;

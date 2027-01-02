@@ -586,7 +586,7 @@ impl<I: Clone + Send + 'static> CommandPalette<I> {
         // `chromeless`: the body paints the row's surface, divider and focus
         // ring. Before, it was a 0×0 headless proxy that held focus while the
         // body drew a lookalike — focus sat on a widget with no rect.
-        builder.build().height(SEARCH_ROW_HEIGHT)
+        builder.build().height(search_row_height())
     }
 
     /// Capture the finished builder declaration, retaining the template's live
@@ -1165,8 +1165,13 @@ fn palette_anchor_x(
         left
     }
 }
-/// Search-input row height in logical pixels.
+/// Search-input row height in logical pixels, at the stock text size.
 const SEARCH_ROW_HEIGHT: f32 = 36.0;
+
+/// The height of the search row with the user's text size.
+fn search_row_height() -> f32 {
+    crate::typography::for_text_size(SEARCH_ROW_HEIGHT)
+}
 
 /// A result row's pitch under `cascade`: the band type the rows
 /// paint at ([`crate::menu_chrome::menu_band_font_size`]) × the density.
@@ -1220,7 +1225,7 @@ fn palette_regions<S>(
 ) -> (Rect<S>, Rect<S>) {
     palette_insets(spacing).content_rect(bounds).split_edge(
         openapp_geo::RectEdge::Top,
-        SEARCH_ROW_HEIGHT,
+        search_row_height(),
         openapp_style::defaults::palette_section_gap(spacing),
     )
 }
@@ -1245,7 +1250,7 @@ impl<I: Clone + Send + 'static> PaletteBody<I> {
         palette_insets(spacing)
             .expand(Size {
                 width: 0.0,
-                height: SEARCH_ROW_HEIGHT
+                height: search_row_height()
                     + openapp_style::defaults::palette_section_gap(spacing)
                     + visible_rows as f32 * result_row_pitch(cascade),
             })
@@ -2702,7 +2707,7 @@ mod direct_region_contract {
         let (s, r) = palette_regions(b, &stock);
         assert_eq!(s.origin.x, 29.0);
         assert_eq!(s.origin.y, 31.0);
-        assert_eq!(s.size.height, SEARCH_ROW_HEIGHT);
+        assert_eq!(s.size.height, search_row_height());
         assert_eq!(
             r.origin.y,
             s.origin.y + s.size.height + openapp_style::defaults::palette_section_gap(&stock)

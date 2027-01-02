@@ -20,7 +20,8 @@ use std::num::NonZeroU64;
 
 use openapp::{App, Point, Preferences, Size, WidgetApp, WindowConfig, WindowId};
 use openapp_platform::window::{
-    empty_window_handle_for_test_support, set_window_frame_for_test_support,
+    empty_window_handle_for_test_support, set_maximized_frame_for_test_support,
+    set_window_frame_for_test_support,
 };
 use openapp_test_worker::on_main;
 
@@ -206,5 +207,67 @@ fn a_secondary_window_restores_its_own_frame_and_an_opted_out_one_saves_nothing(
         resets
             .reset_selected(&["openapp_platform::window::test_frames"])
             .expect("reset test frames");
+    });
+}
+
+/// A maximized, full-screen or minimized window does not show the frame it
+/// goes back to, so its close keeps the frame saved before.
+#[test]
+fn a_window_closed_while_maximized_keeps_its_last_normal_frame() {
+    on_main(|| {
+        let store = Store::seed(
+            "maximized",
+            "window-geometry.main",
+            [31.0, 47.0, 512.0, 384.0],
+        );
+        let mut app = WidgetApp::new(|| WidgetApp::root(openapp::text("Editor")))
+            .with_app_id(&store.id)
+            .expect("a valid application id");
+        let screen = Size {
+            width: 1920.0,
+            height: 1080.0,
+        };
+        set_maximized_frame_for_test_support(WindowId::MAIN, Point::new(0.0, 0.0), screen);
+        let handle = empty_window_handle_for_test_support(WindowId::MAIN);
+        app.window_created(WindowId::MAIN, &base(), &handle);
+        assert!(app.on_window_close(WindowId::MAIN));
+        let mut config = base();
+        App::configure_window(&app, WindowId::MAIN, &mut config);
+        assert_eq!(
+            (config.position, config.size),
+            (
+                Some(Point::new(31.0, 47.0)),
+                Size {
+                    width: 512.0,
+                    height: 384.0
+                }
+            )
+        );
+        drop(app);
+        let mut resets = openapp_test_worker::reset_registry::Registry::new();
+        openapp_test_worker::reset_registry::declare(
+            &mut resets,
+            openapp_platform::__test_resets(),
+        )
+        .expect("register reset owners");
+        resets
+            .reset_selected(&["openapp_platform::window::test_frames"])
+            .expect("reset test frames");
+    });
+}
+
+/// The user cannot resize the window, so a size saved by an older version of
+/// the app would stay for good. The place it was left in still comes back.
+#[test]
+fn a_window_of_fixed_size_takes_back_its_place_and_not_its_size() {
+    on_main(|| {
+        let store = Store::seed("fixed", "window-geometry.main", [31.0, 47.0, 120.0, 90.0]);
+        let app = WidgetApp::new(|| WidgetApp::root(openapp::text("Settings")))
+            .with_app_id(&store.id)
+            .expect("a valid application id");
+        let mut config = base().resizable(false);
+        App::configure_window(&app, WindowId::MAIN, &mut config);
+        assert_eq!(config.size, base().size, "the app's size wins");
+        assert_eq!(config.position, Some(Point::new(31.0, 47.0)));
     });
 }

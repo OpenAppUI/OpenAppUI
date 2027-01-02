@@ -40,4 +40,5 @@ mod shared_text_owner_contract;
 mod shared_rich_doc_owner;
 mod shared_text_views;
 
+mod editor_sessions;
 mod shared_editor_windows;

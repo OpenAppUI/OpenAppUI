@@ -530,6 +530,21 @@ impl<M: TextModel> TextModel for EditHistory<M> {
         UndoableTextModel::redo(self)
     }
 
+    fn restored_splices(&self, undone: bool) -> Vec<(Range<usize>, usize)> {
+        // Undo and redo leave their inverse on the other stack.
+        let splice = |edit: &Edit| {
+            let start = edit.range.start;
+            (start..start + edit.old_text.len(), edit.range.len())
+        };
+        if undone {
+            let edits = self.redo_stack.last().map(|txn| txn.edits.iter().rev());
+            edits.into_iter().flatten().map(splice).collect()
+        } else {
+            let edits = self.undo_stack.last().map(|txn| txn.edits.iter());
+            edits.into_iter().flatten().map(splice).collect()
+        }
+    }
+
     fn try_begin_transaction(&mut self) -> bool {
         UndoableTextModel::begin_transaction(self);
         true

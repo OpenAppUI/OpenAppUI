@@ -11,10 +11,11 @@ use openapp::{
     drain_main_thread_queue, install_spawner, tokio_spawner, BytePos, Document, DocumentCodec,
     DocumentError, DocumentIoError, DocumentIoErrorKind, DocumentPhase, DocumentRecords,
     DocumentRecoveryId, DocumentRecoveryStore, DocumentStorage, DocumentWriteOutcome,
-    NativeDocumentStorage, TextDocument, WindowId,
+    NativeDocumentStorage, TextDocument, WindowConfig, WindowId,
 };
+use openapp_platform::App;
 use openapp_signals::{SignalRuntime, SignalScope};
-use openapp_widget::Runtime;
+use openapp_widget::{Runtime, WidgetApp};
 
 fn pump(mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -146,5 +147,53 @@ fn a_save_asked_for_during_a_snapshot_happens_after_it() {
         document.write_recovery().unwrap();
         pump(|| idle(&document));
         assert!(document.is_dirty());
+    });
+}
+
+/// The snapshots belong to the document, not to the window whose New or Open
+/// command made it: they go on when that window closes or is minimized.
+#[test]
+fn snapshots_go_on_when_the_window_that_opened_the_document_is_gone() {
+    openapp_test_worker::on_main(|| {
+        let folder = tempfile::tempdir().unwrap();
+        let (document, snapshot) = edited(folder.path(), &Arc::new(Disk::default()));
+        let mut app = WidgetApp::new(|| WidgetApp::root(openapp::text("Editor")));
+        let editor = App::create_window(&mut app, WindowConfig::default());
+        let period = Duration::from_secs(10);
+        let _timer = app
+            .runtime_mut(WindowId::MAIN)
+            .unwrap()
+            .scope_run(|| document.auto_recovery(period));
+        let start = Instant::now();
+        let snapshot_after = |app: &mut WidgetApp, periods: u32| {
+            let _ = app
+                .runtime_mut(editor)
+                .unwrap()
+                .advance_intervals_at(start + period * periods);
+            pump(|| idle(&document));
+            snapshot.exists()
+        };
+        assert!(
+            !snapshot_after(&mut app, 2),
+            "the first window runs the timer"
+        );
+        App::on_window_minimized(&mut app, WindowId::MAIN, true);
+        assert!(
+            snapshot_after(&mut app, 4),
+            "the window the user sees goes on with the snapshots"
+        );
+        App::on_window_minimized(&mut app, WindowId::MAIN, false);
+        App::on_window_minimized(&mut app, editor, true);
+        App::on_window_minimized(&mut app, editor, false);
+        std::fs::remove_file(&snapshot).unwrap();
+        assert!(
+            !snapshot_after(&mut app, 6),
+            "the first window took it back"
+        );
+        assert!(App::on_window_close(&mut app, WindowId::MAIN));
+        assert!(
+            snapshot_after(&mut app, 8),
+            "a document whose first window closed still gets its snapshots"
+        );
     });
 }

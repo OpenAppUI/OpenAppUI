@@ -125,13 +125,36 @@ fn stock_content_padding() -> Rc<Cell<f32>> {
 /// — plus a content-padding (`defaults::dialog_padding`) gap above it — as an action BAND below
 /// the snug content, so a fit panel with actions does not overlap them onto the
 /// content.
-pub(crate) const ACTION_ROW_HEIGHT: f32 = 32.0;
+const ACTION_ROW_HEIGHT: f32 = 32.0;
+
+/// [`ACTION_ROW_HEIGHT`] with the user's text size.
+pub(crate) fn action_row_height() -> f32 {
+    crate::typography::for_text_size(ACTION_ROW_HEIGHT)
+}
 
 /// The floor of an action button's slot width (the pre-measure fixed slot).
 pub(crate) const ACTION_MIN_WIDTH: f32 = 80.0;
 
 /// The gap between two action buttons in a ModalDialog action row.
 const ACTION_SPACING: f32 = 8.0;
+
+/// The width that no action button is wider than, so that the row of `actions`
+/// fits in `room`. A long label gives way first, and its button cuts it.
+fn widest_action(actions: &[f32], room: f32) -> f32 {
+    let gaps = actions.len().saturating_sub(1) as f32 * ACTION_SPACING;
+    let mut widths: Vec<f32> = actions.to_vec();
+    widths.sort_by(f32::total_cmp);
+    let mut left = (room - gaps).max(0.0);
+    // The short ones keep their width, and the others share the rest.
+    for (shorter, width) in widths.iter().enumerate() {
+        let share = left / (widths.len() - shorter) as f32;
+        if *width > share {
+            return share;
+        }
+        left -= width;
+    }
+    f32::INFINITY
+}
 
 // Card `padding-defaults`: the gap between the title header and the content
 // below it (retired `TITLE_GAP`, an off-ramp 10, snapped to `lg`) is
@@ -1151,7 +1174,7 @@ impl ModalDialog {
     /// `0` when there are no actions.
     fn fit_action_band(&self, padding: f32) -> f32 {
         if self.has_actions() {
-            ACTION_ROW_HEIGHT + padding
+            action_row_height() + padding
         } else {
             0.0
         }
@@ -1235,7 +1258,7 @@ pub(crate) fn cap_greedy(target: Size, greedy: (bool, bool), window: Size) -> Si
 pub(crate) fn wrapped_fit_target(content: Size, padding: f32) -> Size {
     Size {
         width: content.width + 2.0 * padding,
-        height: content.height + 2.0 * padding + ACTION_ROW_HEIGHT + padding,
+        height: content.height + 2.0 * padding + action_row_height() + padding,
     }
 }
 
@@ -1665,10 +1688,14 @@ impl Widget for ModalDialog {
             ));
         }
         if !self.actions.ids().is_empty() {
-            let action_h = ACTION_ROW_HEIGHT;
+            let action_h = action_row_height();
             let action_y = inner.origin.y + inner.size.height - action_h;
             let action_spacing = ACTION_SPACING;
-            let widths = self.action_widths(solved_children);
+            let mut widths = self.action_widths(solved_children);
+            let widest = widest_action(&widths, inner.size.width);
+            widths
+                .iter_mut()
+                .for_each(|width| *width = width.min(widest));
             let total_w: f32 = widths.iter().sum::<f32>()
                 + ((self.actions.ids().len() - 1) as f32) * action_spacing;
             let mut x = inner.origin.x + inner.size.width - total_w;

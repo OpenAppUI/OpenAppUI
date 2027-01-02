@@ -10,6 +10,7 @@ mod behav_missing_catalog_root_is_an_error;
 // Where `tr!` finds its catalogs without an override.
 mod behav_tr_root_discovery;
 // Framework build scripts pin their own catalog directory.
+mod conf_every_number_has_the_digits_of_its_locale;
 mod conf_framework_build_scripts_pin_their_catalog;
 mod cov_fluent_translator_paths;
 mod cov_gap_closure;

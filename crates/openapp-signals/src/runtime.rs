@@ -3247,6 +3247,16 @@ pub(crate) fn runtime_is_alive() -> bool {
         .unwrap_or(false)
 }
 
+/// Crate-private: returns true once the thread-local runtime is being, or has
+/// been, destroyed. Unlike [`runtime_is_alive`], a runtime that is merely
+/// borrowed does not count. A write made from a `Drop` at that point has no
+/// cell to reach and no reader left, so the writers return instead of ending
+/// the process with a panic inside a destructor.
+#[cfg_attr(debug_assertions, inline(never))]
+pub(crate) fn runtime_is_destroyed() -> bool {
+    RUNTIME.try_with(|_| ()).is_err()
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

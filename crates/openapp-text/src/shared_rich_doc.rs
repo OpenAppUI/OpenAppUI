@@ -203,7 +203,7 @@ impl SharedRichDocModel {
     /// pays one document copy per changing write.
     pub fn try_borrow_mut(&self) -> Result<SharedRichDocEdit<'_>, std::cell::BorrowMutError> {
         self.drain_preview_cancel();
-        let model = self.inner.model.try_borrow_mut()?;
+        let mut model = self.inner.model.try_borrow_mut()?;
         let before = model.version();
         // A plain-connection write keeps the pre-edit document for the
         // document history, copied at the guard's first mutating access and
@@ -213,6 +213,9 @@ impl SharedRichDocModel {
         let capture = (self.origin == 0 && self.inner.preview_owner.get().is_none())
             .then(|| self.inner.external_capture.borrow().clone())
             .flatten();
+        // Another view's caret follows this write; a lone view needs nothing.
+        let others = self.inner.next_origin.get() > if self.origin == 0 { 1 } else { 2 };
+        model.start_moves(others);
         Ok(SharedRichDocEdit {
             model: Some(model),
             owner: self,
@@ -382,11 +385,11 @@ impl SharedRichDocModel {
         self.inner.changes.get_or_init(Event::new).clone()
     }
     fn publish(&self) {
-        self.publish_recorded(false);
+        self.publish_recorded(false, crate::DocMoves::default());
     }
     /// Publish a write; `recorded` says whether a plain-connection write was
     /// recorded by the document history's capture.
-    fn publish_recorded(&self, recorded: bool) {
+    fn publish_recorded(&self, recorded: bool, moves: crate::DocMoves) {
         self.inner.last_origin.set(self.origin);
         self.inner.last_recorded.set(recorded);
         let revision = self.revision();
@@ -411,6 +414,8 @@ impl SharedRichDocModel {
                 revision,
                 origin: self.origin,
                 kind: TextChangeKind::Reset,
+                splices: Vec::new(),
+                moves,
             });
         }
     }
@@ -460,6 +465,11 @@ impl Deref for SharedRichDocEdit<'_> {
 impl Drop for SharedRichDocEdit<'_> {
     fn drop(&mut self) {
         let changed = self.model.as_deref().expect("live document edit").version() != self.before;
+        let moves = self
+            .model
+            .as_deref_mut()
+            .expect("live document edit")
+            .take_moves();
         drop(self.model.take());
         if changed {
             // Recorded before publication, so the history holds the step by
@@ -473,7 +483,7 @@ impl Drop for SharedRichDocEdit<'_> {
                 .take()
                 .zip(self.pre_edit.take())
                 .is_some_and(|(capture, before)| capture(&before));
-            self.owner.publish_recorded(recorded);
+            self.owner.publish_recorded(recorded, moves);
         }
         self.owner.drain_preview_cancel();
     }

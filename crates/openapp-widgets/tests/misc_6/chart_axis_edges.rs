@@ -14,6 +14,9 @@
 //! - an area whose zero is past the axis' end hangs from that end;
 //! - each axis of a 100% stack adds up to its own 100%;
 //! - an axis title keeps clear of a legend beside the chart;
+//! - a large value keeps its place on the axis;
+//! - long names of categories and slices do not lie on each other, and those of
+//!   slices follow the text size;
 //! - bubble sizes do not read in the value axis' format.
 
 use openapp_civil::CalendarDate;
@@ -643,5 +646,107 @@ fn an_axis_title_keeps_clear_of_a_legend_beside_the_chart() {
         }
         assert!(beside, "the title is drawn beside the plot");
         assert!(!under, "and none of it in the legend's column");
+    });
+}
+
+/// Every painted text box of a chart that `mount_it` shows with `text_scale`.
+fn text_boxes(
+    chart: impl FnOnce() -> Chart + 'static,
+    text_scale: f32,
+) -> Vec<openapp_geo::space::Rect<openapp_geo::space::Window>> {
+    let size = openapp_geo::Size {
+        width: 420.0,
+        height: 260.0,
+    };
+    let mut rig = mount_sized(chart, size, false, false);
+    let mut prefs = openapp_style::AccessibilityPreferences::default();
+    prefs.text_scale = text_scale;
+    rig.h.env().set_accessibility_prefs(prefs);
+    rig.tick(4);
+    let window = rig.h.app().primary_window();
+    let rt = rig.h.app_mut().runtime_mut(window).expect("runtime");
+    rt.layout(size);
+    assert!(rt.mark_root_paint_dirty_window_scoped());
+    let mut painter = super::native_paint_recorder::NativePaintRecorder::new();
+    rt.paint(&mut painter);
+    painter.paragraph_rectangles
+}
+
+/// No two of `boxes` are on each other, and none is past the sides of the chart.
+#[track_caller]
+fn apart(what: &str, boxes: &[openapp_geo::space::Rect<openapp_geo::space::Window>]) {
+    assert!(!boxes.is_empty(), "{what}: the chart paints its text");
+    for (i, a) in boxes.iter().enumerate() {
+        let right = a.origin.x + a.size.width;
+        assert!(a.origin.x >= -1.0 && right <= 421.0, "{what}: {a:?} is cut");
+        for b in &boxes[i + 1..] {
+            let across = right.min(b.origin.x + b.size.width) - a.origin.x.max(b.origin.x);
+            let down = (a.origin.y + a.size.height).min(b.origin.y + b.size.height)
+                - a.origin.y.max(b.origin.y);
+            // The space above and below the letters is in the box too.
+            assert!(across < 1.0 || down < 4.0, "{what}: {a:?} is on {b:?}");
+        }
+    }
+}
+
+const LONG_WORD: &str = "Donaudampfschifffahrtsgesellschaftskapitänsmütze";
+
+#[test]
+fn a_value_axis_holds_large_values_that_are_close_together() {
+    super::common::on_main(|| {
+        for lowest in [1e9, 12_345_678_901_234.0, 1_790_000_000_000.0] {
+            let values = vec![lowest, lowest + 65.0, lowest + 30.0];
+            let rig = mount(move || line_chart(values).locale(en()), false, false);
+            let Scale::Linear { min, max } = rig.model().y else {
+                panic!("a linear axis")
+            };
+            assert!(
+                min <= lowest && max >= lowest + 65.0,
+                "the axis {min}..{max} leaves out a part of {lowest}..+65"
+            );
+        }
+    });
+}
+
+#[test]
+fn long_category_names_do_not_lie_on_each_other() {
+    super::common::on_main(|| {
+        let rows = || (0..6).map(|i| (format!("{LONG_WORD} {i}"), f64::from(i) + 1.0));
+        let bars = move || Chart::from(bar_chart(rows().collect::<Vec<_>>()).locale(en()));
+        apart("bars", &text_boxes(bars, 1.0));
+    });
+}
+
+#[test]
+fn long_slice_names_do_not_lie_on_each_other_and_are_cut_inside_the_chart() {
+    super::common::on_main(|| {
+        let pie = || {
+            let rows = (0..6).map(|i| (format!("{LONG_WORD} {i}"), f64::from(i) + 1.0));
+            let pie = openapp_widgets::pie_chart(rows.collect::<Vec<_>>()).locale(en());
+            Chart::from(pie.legend(openapp_widgets::LegendPlacement::Hidden))
+        };
+        let boxes = text_boxes(pie, 1.0);
+        apart("pie", &boxes);
+        assert!(boxes.len() >= 2, "the larger slices keep their names");
+    });
+}
+
+#[test]
+fn the_names_of_slices_and_the_centre_of_a_donut_follow_the_text_size() {
+    super::common::on_main(|| {
+        let donut = || {
+            let pie = openapp_widgets::pie_chart(vec![("a", 1.0), ("b", 1.0)]).locale(en());
+            let pie = pie.donut(0.6).center("62");
+            Chart::from(pie.legend(openapp_widgets::LegendPlacement::Hidden))
+        };
+        let heights = |scale| -> Vec<f32> {
+            let boxes = text_boxes(donut, scale);
+            boxes.iter().map(|r| r.size.height).collect()
+        };
+        let (usual, large) = (heights(1.0), heights(2.0));
+        assert_eq!(usual.len(), 3, "two names and the centre");
+        for (usual, large) in usual.iter().zip(&large) {
+            assert!(large > &(usual * 1.7), "{usual} px, and {large} px at 2x");
+        }
     });
 }

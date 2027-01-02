@@ -68,7 +68,7 @@ use openapp_widget::{
 
 use crate::bundled_i18n::tr;
 use crate::button::button;
-use crate::dialog::{wrapped_fit_target, ModalDialog, ACTION_ROW_HEIGHT};
+use crate::dialog::{action_row_height, wrapped_fit_target, ModalDialog};
 use crate::modal_card::{solved_size, ModalCard};
 use crate::spacer::Spacer;
 use crate::text::Text;
@@ -577,7 +577,7 @@ impl Widget for AboutDialog {
                     inner_x,
                     inner_y,
                     inner_w,
-                    (inner.size.height - ACTION_ROW_HEIGHT).max(0.0),
+                    (inner.size.height - action_row_height()).max(0.0),
                 ),
             ));
         }
@@ -587,11 +587,11 @@ impl Widget for AboutDialog {
             let slot = openapp_geo::space::Rect::<openapp_geo::space::Local> {
                 origin: openapp_geo::space::Point::<openapp_geo::space::Local>::new(
                     inner.origin.x + inner.size.width - ok_w,
-                    inner.origin.y + inner.size.height - ACTION_ROW_HEIGHT,
+                    inner.origin.y + inner.size.height - action_row_height(),
                 ),
                 size: Size {
                     width: ok_w,
-                    height: ACTION_ROW_HEIGHT,
+                    height: action_row_height(),
                 },
             };
             children.push(StructuralChildPlacement::visual(

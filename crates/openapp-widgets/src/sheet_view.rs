@@ -1391,19 +1391,30 @@ pub struct SheetCellPresentation {
 pub type SheetTextFit = dyn Fn(&mut dyn FnMut(&str) -> bool) -> Option<String>;
 
 /// Keep the live edit on its cell when the application inserts, removes or moves
-/// rows or columns under it. Removing the edited cell discards the edit.
+/// rows or columns under it, and the selection that the edit started from with
+/// it, so a commit moves on from the edited cell. Removing the edited cell
+/// discards the edit.
 fn follow_structure(
     model: &SparseGridModel<CellContent>,
     controller: &GridEditController,
+    selection: &EditSelection,
 ) -> Rc<dyn Fn(&openapp_model::GridStructure)> {
     let controller = controller.clone();
+    let selection = Rc::clone(selection);
     let listener: Rc<dyn Fn(&openapp_model::GridStructure)> = Rc::new(move |change| {
         let Some(from) = controller.editing_cell().peek() else {
             return;
         };
         match change.address(from) {
             Some(to) if to == from => {}
-            Some(to) => controller.begin_edit(to),
+            Some(to) => {
+                controller.begin_edit(to);
+                let selection = selection.borrow().clone();
+                let before = selection.peek();
+                if before.active() == from {
+                    selection.set(moved_selection(&before, to, |at| change.address(at)));
+                }
+            }
             None => controller.cancel_edit(),
         }
     });
@@ -1411,6 +1422,40 @@ fn follow_structure(
     listener
 }
 
+/// `before` with its active cell at `to`. One block of cells moves with its
+/// corners; anything else becomes the one cell.
+fn moved_selection(
+    before: &Selection2D,
+    to: CellAddr,
+    map: impl Fn(CellAddr) -> Option<CellAddr>,
+) -> Selection2D {
+    let mut after = before.clone();
+    after.click(to);
+    if let [rect] = before.rects()
+        && let (Some(r1), Some(c1)) = (rect.r1, rect.c1)
+        && let (Some(first), Some(last)) = (
+            map(CellAddr::new(rect.r0, rect.c0)),
+            map(CellAddr::new(r1, c1)),
+        )
+        && first != last
+    {
+        let block = CellRect::new(
+            first.row.min(last.row),
+            first.col.min(last.col),
+            first.row.max(last.row),
+            first.col.max(last.col),
+        );
+        if block.contains(to.row, to.col) {
+            after.click(first);
+            after.extend_to(last);
+            after.set_active_cell(to);
+        }
+    }
+    after
+}
+
+/// The selection a live edit moves, set when the edit begins.
+type EditSelection = Rc<RefCell<openapp_signals::SignalBinding<Selection2D>>>;
 type ClearContent = Rc<dyn Fn(&Selection2D) -> Vec<CellAddr>>;
 type ResizeBases = (
     std::collections::HashMap<u32, Option<f32>>,
@@ -2052,6 +2097,7 @@ pub struct SheetView {
     /// Keeps the live edit on its cell while rows and columns move under it.
     /// The model holds this listener weakly, so the sheet owns it.
     _edit_structure: Rc<dyn Fn(&openapp_model::GridStructure)>,
+    edit_selection: EditSelection,
     /// The last-painted editing-cell screen rect (`V02-B2`), or `None` when no
     /// edit is live. Written each paint (frozen-aware, force-pinned so a
     /// scroll-out mid-edit still yields a rect); the
@@ -2544,7 +2590,10 @@ impl SheetView {
         // packs the live `editing_cell` `(row, col)` into an opaque `u64` (the
         // GridEditControl carries `u64`, not the foreign `CellAddr` — AP#2).
         let cell_edit = Rc::new(GridEditController::default());
-        let edit_structure = follow_structure(&model, &cell_edit);
+        let selection: openapp_signals::SignalBinding<Selection2D> =
+            Signal::new(Selection2D::default()).into();
+        let edit_selection = Rc::new(RefCell::new(selection.clone()));
+        let edit_structure = follow_structure(&model, &cell_edit, &edit_selection);
         let editing_cell = cell_edit.editing_cell();
         let edit_token = derived(move || editing_cell.get().map(pack_edit_token));
         // Home the scope-swept auto-scroll timer canceller in the reactive scope
@@ -2635,7 +2684,7 @@ impl SheetView {
             formatter: None,
             locale: None,
             frozen: Frozen::default(),
-            selection: Signal::new(Selection2D::default()).into(),
+            selection,
             selection_mode: SelectionMode::MultipleWithModifier,
             cell_enabled: None,
             col_drag: Cell::new(None),
@@ -2658,6 +2707,7 @@ impl SheetView {
             edit_buffer: Signal::new(String::new()),
             edit_seed: EditSource::default(),
             _edit_structure: edit_structure,
+            edit_selection,
             edit_anchor: Rc::new(Cell::new(None)),
             edit_token,
             last_pointer: Rc::new(Cell::new(SpacePoint::new(0.0, 0.0))),
@@ -2930,9 +2980,7 @@ impl SheetView {
         mut self,
         selection: impl Into<openapp_signals::SignalBinding<Selection2D>>,
     ) -> Self {
-        let selection = selection.into();
-
-        self.selection = selection;
+        self.selection = selection.into();
         self
     }
 
@@ -3905,6 +3953,7 @@ impl SheetView {
         self.edit_font_size.set(size);
         *self.edit_seed.borrow_mut() = from_cell.then(|| seed.clone());
         self.edit_buffer.set(seed);
+        *self.edit_selection.borrow_mut() = self.selection.clone();
         self.cell_edit.begin_edit(addr);
         // Seed the overlay anchor EAGERLY (from the last paint's geometry + live
         // scroll), so the runtime's `anchor_grid_editors` — which runs BEFORE this

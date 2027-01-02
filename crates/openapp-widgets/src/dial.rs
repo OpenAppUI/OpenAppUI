@@ -925,10 +925,11 @@ impl Widget for Dial {
         // The human-readable value string (the same numeric value the visual
         // paints), with its bounds so VoiceOver announces the position.
         let locale = crate::numeric_domain::format_locale(&self.locale);
+        let domain = crate::numeric_domain::NumericDomain::new(self.min, self.max, self.step);
         let value_str = crate::collection_a11y::ranged_readout(
-            crate::numeric_domain::readout(current, &locale),
-            crate::numeric_domain::readout(self.min, &locale),
-            crate::numeric_domain::readout(self.max, &locale),
+            domain.readout(current, &locale),
+            domain.readout(self.min, &locale),
+            domain.readout(self.max, &locale),
         );
         // The navigable numeric range — the band-aid-immune carrier. A publish
         // that omits `AxNumeric` makes VoiceOver announce opaque text, not a

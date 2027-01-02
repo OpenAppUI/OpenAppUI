@@ -685,6 +685,11 @@ impl LateBind for AnimationBind {
     type Reg = AnimationRegistry;
     /// `(registry, id)` — the live registry entry to unregister on `Drop`.
     type Live = (AnimationRegistry, u64);
+    const REHOMES: bool = true;
+
+    fn is_in(live: &Self::Live, reg: &Self::Reg) -> bool {
+        Rc::ptr_eq(&live.0, reg)
+    }
 
     fn try_with_queue<R>(f: impl FnOnce(&mut PendingQueue<Self>) -> R) -> Option<R> {
         // The thread-local is named only in the non-generic fn below
@@ -759,6 +764,12 @@ fn arm_or_queue<T: Lerp>(
 /// conditional.
 pub(crate) fn drain_pending_into(registry: &AnimationRegistry) {
     late_bind::drain_pending_into::<AnimationBind>(registry);
+}
+
+/// Keep every animation made outside all windows running when the window that
+/// took it closes: `next` takes it, or the next window to open.
+pub(crate) fn rehome(closing: &AnimationRegistry, next: Option<&AnimationRegistry>) {
+    late_bind::rehome::<AnimationBind>(closing, next);
 }
 
 // ─────────────────────────────────────────────────────────────────────

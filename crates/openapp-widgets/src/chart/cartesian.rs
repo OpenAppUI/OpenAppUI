@@ -3086,12 +3086,19 @@ fn paint_labels(
             toward_plot,
         );
     }
-    // The x ticks, centred under their tick and kept inside the chart.
+    // The x ticks, centred under their tick and kept inside the chart. That
+    // moves a long first or last label towards its neighbour, so the one that
+    // no longer has room is left out.
     let below = plot.origin.y + plot.size.height + LABEL_OFFSET;
+    let mut before: Option<(f32, f32)> = None;
     for t in &model.x_ticks {
         let width = crate::typography::label_size(ctx.theme, &t.label, inks.label_face).width;
         let width = width.min(right - left);
         let x = (t.position - width * 0.5).clamp(left, (right - width).max(left));
+        if before.is_some_and(|(from, to)| x < to && x + width > from) {
+            continue;
+        }
+        before = Some((x, x + width));
         draw_label(
             ctx,
             &t.label,

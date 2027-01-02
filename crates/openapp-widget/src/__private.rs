@@ -6,6 +6,15 @@
 //! `tests/misc_13/conf_foreign_crates_off_the_umbrella.rs`), it is
 //! `#[doc(hidden)]`, and its shape may change in any release.
 
+/// An [`interval`](crate::interval) that belongs to the app: it outlives the
+/// window it was started in and runs while any window is visible.
+pub fn app_interval(
+    period: std::time::Duration,
+    action: impl FnMut() + 'static,
+) -> crate::IntervalHandle {
+    crate::timer::app_interval(period, action)
+}
+
 // ── api-plumbing-drop: the find-bar presenter handles ────────────────────
 //
 // `FindBarOverlay` is the contract the per-window runtime drives and

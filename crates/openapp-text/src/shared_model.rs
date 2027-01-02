@@ -28,6 +28,88 @@ pub enum TextChangeKind {
     /// Multiple/opaque changes or history restoration require a fresh snapshot.
     Reset,
 }
+/// One text replacement in both units an editor keeps its caret in, so another
+/// view of the same text can keep its caret on its own text.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaretSplice {
+    /// Replaced range and inserted length in bytes.
+    pub bytes: (Range<usize>, usize),
+    /// Replaced range and inserted length in characters.
+    pub chars: (Range<usize>, usize),
+}
+impl CaretSplice {
+    fn new(model: &impl TextModel, range: Range<usize>, text: &str) -> Self {
+        let start = model.byte_to_caret_pos(BytePos(range.start)).0;
+        let removed = model
+            .text_slice(BytePos(range.start)..BytePos(range.end))
+            .chars()
+            .count();
+        Self {
+            chars: (start..start + removed, text.chars().count()),
+            bytes: (range, text.len()),
+        }
+    }
+    /// The one replacement that turns `old` into `new`, or `None` when they
+    /// are equal.
+    pub(crate) fn between(old: &str, new: &str) -> Option<Self> {
+        if old == new {
+            return None;
+        }
+        let same = |a: &mut dyn Iterator<Item = (char, char)>| -> usize {
+            a.take_while(|(a, b)| a == b)
+                .map(|(a, _)| a.len_utf8())
+                .sum()
+        };
+        let start = same(&mut old.chars().zip(new.chars()));
+        let (old_rest, new_rest) = (&old[start..], &new[start..]);
+        let end = same(&mut old_rest.chars().rev().zip(new_rest.chars().rev()));
+        let removed = &old_rest[..old_rest.len() - end];
+        let inserted = &new_rest[..new_rest.len() - end];
+        let first = old[..start].chars().count();
+        Some(Self {
+            bytes: (start..start + removed.len(), inserted.len()),
+            chars: (
+                first..first + removed.chars().count(),
+                inserted.chars().count(),
+            ),
+        })
+    }
+}
+/// Where a position is after `range` was replaced by `inserted` units. One past
+/// the replacement keeps its text, and one inside it keeps its distance from
+/// the start. `follows` picks the side of text inserted exactly at it.
+pub(crate) fn offset_through_splice(
+    at: usize,
+    follows: bool,
+    range: &Range<usize>,
+    inserted: usize,
+) -> usize {
+    if at < range.start || (at == range.start && !(range.is_empty() && follows)) {
+        at
+    } else if at >= range.end {
+        at - range.end + range.start + inserted
+    } else {
+        at.min(range.start + inserted)
+    }
+}
+/// Where a caret and its selection anchor are after another connection replaced
+/// `range` by `inserted` units. Text inserted exactly at a caret or a selection
+/// edge stays outside it.
+#[doc(hidden)]
+pub fn caret_through_splice(
+    caret: usize,
+    anchor: Option<usize>,
+    range: &Range<usize>,
+    inserted: usize,
+) -> (usize, Option<usize>) {
+    let first = anchor.is_some_and(|anchor| caret < anchor);
+    let after = offset_through_splice(caret, first, range, inserted);
+    let anchor = anchor
+        .map(|anchor| offset_through_splice(anchor, anchor < caret, range, inserted))
+        .filter(|anchor| *anchor != after);
+    (after, anchor)
+}
 /// One model-owned publication occurrence, delivered through [`Event`] during the normal effect phase.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -38,6 +120,12 @@ pub struct TextChange {
     pub origin: u64,
     /// Cache invalidation shape.
     pub kind: TextChangeKind,
+    /// The replacements this change made, in order, for another view's caret.
+    #[doc(hidden)]
+    pub splices: Vec<CaretSplice>,
+    /// The same for a rich document, whose carets live in paragraphs.
+    #[doc(hidden)]
+    pub moves: crate::DocMoves,
 }
 struct Inner<M> {
     document_owner: Rc<()>,
@@ -135,7 +223,12 @@ impl<M: TextModel> SharedTextModel<M> {
             owner: self,
             pending: None,
             text_changed: false,
+            splices: Vec::new(),
         }
+    }
+    /// Whether a view besides this connection may hold a caret in the text.
+    fn has_other_views(&self) -> bool {
+        self.inner.next_origin.get() > if self.origin == 0 { 1 } else { 2 }
     }
     /// Run a group of supported mutations with one publication after the borrow ends.
     pub fn edit<R>(&self, f: impl FnOnce(&mut SharedTextEdit<'_, M>) -> R) -> R {
@@ -147,8 +240,12 @@ impl<M: TextModel> SharedTextModel<M> {
     }
     /// Replace the entire storage value while retaining this owner's observers.
     pub fn replace_model(&self, model: M) {
+        let splice = self
+            .has_other_views()
+            .then(|| CaretSplice::between(&self.borrow_untracked().full_text(), &model.full_text()))
+            .flatten();
         *self.inner.model.borrow_mut() = model;
-        self.publish(TextChangeKind::Reset, true);
+        self.publish(TextChangeKind::Reset, true, splice.into_iter().collect());
     }
     /// Perform an opaque storage-specific edit. It conservatively publishes Reset
     /// even when native versions repeat; ordinary edits should use borrow_mut.
@@ -158,9 +255,12 @@ impl<M: TextModel> SharedTextModel<M> {
     /// If the model is already borrowed (see [`Self::borrow_mut`]).
     pub fn edit_storage<R>(&self, f: impl FnOnce(&mut M) -> R) -> R {
         let mut edit = self.borrow_mut();
+        let before = edit.text_before_restore();
         edit.pending = Some(TextChangeKind::Reset);
         edit.text_changed = true;
-        f(edit.model.as_deref_mut().expect("live mutation guard"))
+        let result = f(edit.model.as_deref_mut().expect("live mutation guard"));
+        edit.record_restore(before.as_deref());
+        result
     }
     /// A weak reader for subscriptions that must not retain their own publisher.
     #[doc(hidden)]
@@ -333,7 +433,7 @@ impl<M: TextModel> SharedTextModel<M> {
                 .map_or(TextChangeKind::Reset, |change| change.kind.clone()),
         )
     }
-    fn publish(&self, kind: TextChangeKind, text_changed: bool) {
+    fn publish(&self, kind: TextChangeKind, text_changed: bool, splices: Vec<CaretSplice>) {
         let revision = self.inner.revision.get().wrapping_add(1);
         self.inner.revision.set(revision);
         self.inner.foreign.publish(self.origin, revision);
@@ -359,6 +459,8 @@ impl<M: TextModel> SharedTextModel<M> {
             revision,
             origin: self.origin,
             kind,
+            splices,
+            moves: crate::DocMoves::default(),
         };
         *self.inner.last_change.borrow_mut() = Some(change.clone());
         if let Some(changes) = self.inner.changes.get() {
@@ -374,6 +476,7 @@ pub struct SharedTextEdit<'a, M: TextModel> {
     owner: &'a SharedTextModel<M>,
     pending: Option<TextChangeKind>,
     text_changed: bool,
+    splices: Vec<CaretSplice>,
 }
 impl<M: TextModel> Deref for SharedTextEdit<'_, M> {
     type Target = M;
@@ -385,7 +488,8 @@ impl<M: TextModel> Drop for SharedTextEdit<'_, M> {
     fn drop(&mut self) {
         drop(self.model.take());
         if let Some(change) = self.pending.take() {
-            self.owner.publish(change, self.text_changed);
+            let splices = std::mem::take(&mut self.splices);
+            self.owner.publish(change, self.text_changed, splices);
         }
     }
 }
@@ -430,6 +534,25 @@ impl<M: TextModel> SharedTextEdit<'_, M> {
             .get(range.start.0..range.end.0)
             .is_some_and(|old| old != text)
     }
+    /// A replacement about to run, when a view other than the writer may have a
+    /// caret to move. `None` for a range the model is going to refuse.
+    fn caret_splice(&self, range: &Range<usize>, text: &str) -> Option<CaretSplice> {
+        let model = self.deref();
+        (self.owner.has_other_views() && model.full_text().get(range.clone()).is_some())
+            .then(|| CaretSplice::new(model, range.clone(), text))
+    }
+    /// The text before an operation that reports no range of its own.
+    fn text_before_restore(&self) -> Option<String> {
+        self.owner
+            .has_other_views()
+            .then(|| self.full_text().into_owned())
+    }
+    fn record_restore(&mut self, before: Option<&str>) {
+        if let Some(before) = before {
+            let splice = CaretSplice::between(before, &self.full_text());
+            self.splices.extend(splice);
+        }
+    }
     fn storage(&mut self) -> &mut M {
         self.model.as_deref_mut().expect("live mutation guard")
     }
@@ -471,8 +594,10 @@ impl<M: TextModel> TextModel for SharedTextEdit<'_, M> {
     }
     fn replace(&mut self, range: Range<BytePos>, text: &str) -> Result<BytePos, TextError> {
         let changed = self.text_splice_changed(&range, text);
+        let splice = self.caret_splice(&(range.start.0..range.end.0), text);
         let result = self.storage().replace(range.clone(), text);
         if result.is_ok() {
+            self.splices.extend(splice);
             self.text_changed |= changed;
             self.record(TextChangeKind::Splice {
                 range: range.start.0..range.end.0,
@@ -488,10 +613,12 @@ impl<M: TextModel> TextModel for SharedTextEdit<'_, M> {
         caret: CaretPos,
     ) -> Result<BytePos, TextError> {
         let changed = self.text_splice_changed(&range, text);
+        let splice = self.caret_splice(&(range.start.0..range.end.0), text);
         let result = self
             .storage()
             .replace_recording_caret(range.clone(), text, caret);
         if result.is_ok() {
+            self.splices.extend(splice);
             self.text_changed |= changed;
             self.record(TextChangeKind::Splice {
                 range: range.start.0..range.end.0,
@@ -509,7 +636,18 @@ impl<M: TextModel> TextModel for SharedTextEdit<'_, M> {
             *self.owner.inner.committed_before_composition.borrow_mut() =
                 Some(self.full_text().into_owned());
         }
+        let before = self.text_before_restore();
+        let marked = before.as_ref().map(|before| {
+            crate::composition_range::replacement(
+                self.composition_range(),
+                range.clone(),
+                before.len(),
+                |byte| before.is_char_boundary(byte),
+            )
+        });
+        let splice = marked.and_then(|marked| self.caret_splice(&marked, text));
         self.storage().set_composition(range, text);
+        self.splices.extend(splice);
         self.record(TextChangeKind::Composition);
     }
     fn commit_composition(&mut self) {
@@ -530,8 +668,10 @@ impl<M: TextModel> TextModel for SharedTextEdit<'_, M> {
     }
     fn abort_composition(&mut self) {
         let active = self.composition_range().is_some();
+        let before = active.then(|| self.text_before_restore()).flatten();
         self.storage().abort_composition();
         if active {
+            self.record_restore(before.as_deref());
             self.text_changed |= self
                 .owner
                 .inner
@@ -554,10 +694,15 @@ impl<M: TextModel> TextModel for SharedTextEdit<'_, M> {
     fn try_commit_transaction(&mut self) -> bool {
         self.storage().try_commit_transaction()
     }
+    fn restored_splices(&self, undone: bool) -> Vec<(Range<usize>, usize)> {
+        self.deref().restored_splices(undone)
+    }
     fn try_undo(&mut self) -> Option<CaretPos> {
         let before = self.observed_text_before_history();
+        let old = self.text_before_restore();
         let result = self.storage().try_undo();
         if result.is_some() {
+            self.record_restore(old.as_deref());
             self.text_changed |= before
                 .as_ref()
                 .is_none_or(|before| before.as_ref() != self.full_text().as_ref());
@@ -567,8 +712,10 @@ impl<M: TextModel> TextModel for SharedTextEdit<'_, M> {
     }
     fn try_redo(&mut self) -> Option<CaretPos> {
         let before = self.observed_text_before_history();
+        let old = self.text_before_restore();
         let result = self.storage().try_redo();
         if result.is_some() {
+            self.record_restore(old.as_deref());
             self.text_changed |= before
                 .as_ref()
                 .is_none_or(|before| before.as_ref() != self.full_text().as_ref());
@@ -593,7 +740,9 @@ impl<M: StyledTextModel> StyledTextModel for SharedTextEdit<'_, M> {
     }
     fn replace_styled(&mut self, range: Range<BytePos>, text: &str, style: Self::Style) -> BytePos {
         let changed = self.text_splice_changed(&range, text);
+        let splice = self.caret_splice(&(range.start.0..range.end.0), text);
         let result = self.storage().replace_styled(range.clone(), text, style);
+        self.splices.extend(splice);
         self.text_changed |= changed;
         self.record(TextChangeKind::Splice {
             range: range.start.0..range.end.0,
