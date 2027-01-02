@@ -3,6 +3,7 @@
 //! The containing model owns this store and its history snapshots. Text edits
 //! update it at their primitive splice/split/merge boundaries; no query-time
 //! text diff or independent publication/history owner is involved.
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
@@ -217,7 +218,7 @@ impl AnchorTextOwner {
 }
 
 /// Exact transient edit facts, never a persistent journal or another revision.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum AnchorChange<'a> {
     Splice {
         owner: AnchorTextOwner,
@@ -235,7 +236,7 @@ pub(super) enum AnchorChange<'a> {
         old_left_len: BytePos,
     },
     CollapseParagraph {
-        removed: &'a [BlockId],
+        removed: Cow<'a, [BlockId]>,
         into: DocAddress,
     },
     RemoveBlock(BlockId),
@@ -247,6 +248,41 @@ pub(super) enum AnchorChange<'a> {
         table: BlockId,
         col: ColId,
     },
+}
+
+impl AnchorChange<'_> {
+    pub(super) fn to_owned_change(&self) -> AnchorChange<'static> {
+        match self.clone() {
+            Self::CollapseParagraph { removed, into } => AnchorChange::CollapseParagraph {
+                removed: Cow::Owned(removed.into_owned()),
+                into,
+            },
+            Self::Splice {
+                owner,
+                removed,
+                inserted_bytes,
+            } => AnchorChange::Splice {
+                owner,
+                removed,
+                inserted_bytes,
+            },
+            Self::SplitParagraph { left, right, at } => {
+                AnchorChange::SplitParagraph { left, right, at }
+            }
+            Self::MergeParagraph {
+                left,
+                right,
+                old_left_len,
+            } => AnchorChange::MergeParagraph {
+                left,
+                right,
+                old_left_len,
+            },
+            Self::RemoveBlock(id) => AnchorChange::RemoveBlock(id),
+            Self::RemoveRow { table, row } => AnchorChange::RemoveRow { table, row },
+            Self::RemoveCol { table, col } => AnchorChange::RemoveCol { table, col },
+        }
+    }
 }
 
 fn position(address: DocAddress) -> BytePos {
@@ -521,6 +557,7 @@ impl RichDocModel {
                 _ => false,
             }
         });
+        self.keep_move(&change);
         self.anchors.apply(change);
     }
 }
@@ -661,7 +698,7 @@ impl RichDocModel {
         }
         let into = story.address(self, at);
         self.transform_anchors(AnchorChange::CollapseParagraph {
-            removed: &removed,
+            removed: Cow::Borrowed(&removed),
             into,
         });
     }

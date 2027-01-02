@@ -554,7 +554,25 @@ impl DocEditSession {
             s.grid_table = s.grid_table.filter(|id| Self::table(m, *id).is_some());
         });
     }
-    pub(super) fn external_change(&self) {
+    /// Another connection edited the document: keep the caret and selection on
+    /// their own text, then repair what no longer resolves.
+    pub(super) fn external_change(&self, moves: &openapp_text::DocMoves) {
+        self.change(|m, s| {
+            let order = |at| match at {
+                DocAddress::Document { block, pos, .. } => {
+                    m.blocks().position(|b| b.id() == block).map(|b| (b, pos))
+                }
+                _ => None,
+            };
+            let selection = s.edit.selection;
+            let anchor = selection
+                .anchor
+                .map(|anchor| (anchor, order(anchor) < order(selection.caret)));
+            let (caret, anchor) = moves.follow(m, selection.caret, anchor);
+            s.edit.selection.caret = caret;
+            s.edit.selection.anchor = anchor.filter(|anchor| *anchor != caret);
+            s.edit.body_return = moves.follow(m, s.edit.body_return, None).0;
+        });
         self.reconcile();
         self.exit_cell(false);
         self.set_selected(None);

@@ -249,6 +249,8 @@ pub use doc_page_layout::{
 };
 pub use doc_transaction::{DocTransactionError, DocTransactionOutcome};
 pub use line_layout::{visible_lines, HighlightSpan, LineIndex, LineShapeCache};
+#[doc(hidden)]
+pub use rich_doc::DocMoves;
 pub use rich_doc::{
     AnchorError, AnchorGravity, AnchorId, AnchorState, BlockId, BookmarkError, CellCaret,
     CellParagraph, CharacterStyleBinding, CharacterStyleId, ColId, DocAddress, DocAmbientDefaults,
@@ -318,6 +320,9 @@ pub use model::{RangedTextAx, TextModel, UndoableTextModel};
 mod publication;
 mod shared_model;
 pub use publication::{TextObservations, TextPublication, TextRevision, TextView};
+pub(crate) use shared_model::offset_through_splice;
+#[doc(hidden)]
+pub use shared_model::{caret_through_splice, CaretSplice};
 pub use shared_model::{SharedTextEdit, SharedTextModel, TextChange, TextChangeKind};
 
 // p6-01 (Phase 6) re-export — the `StyledTextModel` rich-text trait root +

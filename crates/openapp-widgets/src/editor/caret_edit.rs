@@ -38,7 +38,7 @@ use openapp_geo::Platform;
 use openapp_platform::{Key, Modifiers, UiEvent};
 use openapp_text::{
     next_boundary, next_word_boundary, prev_boundary, prev_word_boundary, Affinity, BytePos, Caret,
-    CaretPos, LaidOutParagraph, TextModel,
+    CaretPos, CursorPos, LaidOutParagraph, TextModel,
 };
 
 #[cfg(test)]
@@ -95,21 +95,89 @@ pub(crate) fn restore_text_history<M: TextModel + 'static>(
     caret: Option<&Caret>,
     direction: HistoryDirection,
 ) -> bool {
-    let restored = {
+    let (restored, cursors, splices) = {
         let mut model = model.borrow_mut();
         model.abort_composition();
-        match direction {
-            HistoryDirection::Undo => model.try_undo(),
-            HistoryDirection::Redo => model.try_redo(),
-        }
+        let cursors = caret.map_or_else(Vec::new, |caret| cursor_bytes(&*model, caret));
+        let undone = matches!(direction, HistoryDirection::Undo);
+        let restored = if undone {
+            model.try_undo()
+        } else {
+            model.try_redo()
+        };
+        let several = restored.is_some() && cursors.len() > 1;
+        let splices = several.then(|| model.restored_splices(undone));
+        (restored, cursors, splices.unwrap_or_default())
     };
     let Some(position) = restored else {
         return false;
     };
-    if let Some(caret) = caret {
+    let Some(caret) = caret else {
+        return true;
+    };
+    if cursors.len() > 1 {
+        restore_cursors(
+            &*model.borrow_untracked(),
+            caret,
+            position,
+            &cursors,
+            &splices,
+        );
+    } else {
         caret.set_position(position);
     }
     true
+}
+
+/// Byte offsets of every cursor and its anchor, or nothing for a lone cursor.
+fn cursor_bytes(model: &impl TextModel, caret: &Caret) -> Vec<(usize, Option<usize>)> {
+    let (cursors, _) = caret.peek_snapshot();
+    if cursors.len() < 2 {
+        return Vec::new();
+    }
+    let byte = |at| model.caret_pos_to_byte(CaretPos(at)).0;
+    cursors
+        .iter()
+        .map(|cursor| (byte(cursor.position), cursor.anchor.map(byte)))
+        .collect()
+}
+
+/// Keep every cursor on its text after undo or redo. The checkpoint in the
+/// history is the primary cursor's, except after an edit at every cursor, where
+/// it is that of whichever cursor was edited first.
+fn restore_cursors(
+    model: &impl TextModel,
+    caret: &Caret,
+    checkpoint: CaretPos,
+    cursors: &[(usize, Option<usize>)],
+    splices: &[(Range<usize>, usize)],
+) {
+    let primary = caret.primary_index_value();
+    let moved = |at: usize| {
+        let at = splices.iter().fold(at, |at, (range, inserted)| {
+            openapp_text::position_through_splice(
+                at,
+                range.start,
+                range.len(),
+                *inserted,
+                openapp_text::AnchorGravity::After,
+            )
+        });
+        model.byte_to_caret_pos(BytePos(at.min(model.len().0))).0
+    };
+    caret.for_each_cursor(|index, old| {
+        let Some(&(position, anchor)) = cursors.get(index) else {
+            return old;
+        };
+        if index == primary && splices.len() < 2 {
+            return CursorPos::point(checkpoint.0);
+        }
+        let position = moved(position);
+        match anchor.map(moved).filter(|anchor| *anchor != position) {
+            Some(anchor) => CursorPos::range(anchor, position),
+            None => CursorPos::point(position),
+        }
+    });
 }
 
 /// Cancel a transient composition before a programmatic mutation interprets bytes.
@@ -142,12 +210,28 @@ pub(crate) fn programmatic_replace<M: TextModel + 'static>(
         },
         Caret::peek_position,
     );
+    let chars = {
+        let model = model.borrow_untracked();
+        let at = |byte: usize| model.byte_to_caret_pos(BytePos(byte.min(model.len().0))).0;
+        at(range.start)..at(range.end)
+    };
     let result = model.borrow_mut().replace_recording_caret(
         BytePos(range.start)..BytePos(range.end),
         text,
         before,
     );
     if result.is_ok() {
+        if let Some(caret) = caret.peek() {
+            // The edit's own caret goes after what it inserts there, as the
+            // returned position says.
+            let inserted = text.chars().count();
+            move_cursors(&caret, |position, anchor| {
+                if anchor.is_none() && position == chars.start && chars.is_empty() {
+                    return (position + inserted, None);
+                }
+                openapp_text::caret_through_splice(position, anchor, &chars, inserted)
+            });
+        }
         publish();
     }
     result.map(|byte| byte.0)
@@ -542,8 +626,20 @@ pub(crate) fn move_caret<M: TextModel>(
     let cur = target.caret.peek_placement();
     let cur_byte = model.caret_pos_to_byte(CaretPos(cur.usv));
     let len = model.len();
+    // The selection that a plain move ends. A single-line field has no row to
+    // move to, so there an Up or Down leaves the selection to its host.
+    let vertical_key = matches!(dir, NavDir::Up | NavDir::Down);
+    let ended = target
+        .caret
+        .peek_selection()
+        .filter(|range| !range.is_empty() && !mods.shift)
+        .filter(|_| !(vertical_key && target.single_line))
+        .map(|range| {
+            model.caret_pos_to_byte(CaretPos(range.start))
+                ..model.caret_pos_to_byte(CaretPos(range.end))
+        });
 
-    if !matches!(dir, NavDir::Up | NavDir::Down) {
+    if !vertical_key {
         target.paragraph_cache.vertical_goal.set(None);
     }
     // w5-141b1 — the affinity by rule: a FORWARD step stands after the
@@ -559,7 +655,12 @@ pub(crate) fn move_caret<M: TextModel>(
             } else {
                 Affinity::Downstream
             };
-            horizontal(&*model, target, cur_byte, len, dir, gran).map(|b| (b, affinity))
+            match (&ended, gran, dir) {
+                // One step out of a selection only goes to that end of it.
+                (Some(range), HMove::Grapheme, NavDir::Left) => Some((range.start, affinity)),
+                (Some(range), HMove::Grapheme, _) => Some((range.end, affinity)),
+                _ => horizontal(&*model, target, cur_byte, len, dir, gran).map(|b| (b, affinity)),
+            }
         }
         NavDir::Home => {
             line_or_doc_start(&*model, target, cur_byte).map(|b| (b, Affinity::Downstream))
@@ -575,20 +676,9 @@ pub(crate) fn move_caret<M: TextModel>(
         return false;
     };
     let affinity = placed_at(target, new_byte, affinity);
-    // w5-141b1: "nothing moved" is the PLACEMENT — one offset, the other
-    // place, is a move.
-    if new_byte == cur_byte && affinity == cur.affinity {
-        // No movement. A plain move is a pure no-op. A Shift move that does not
-        // move the active end ALSO leaves the selection unchanged — but if a
-        // selection is currently active and this is a PLAIN move, the collapse
-        // below would still need to run; handled by the `cur == new` guard only
-        // when there is genuinely nothing to do. Native parity: a plain move
-        // with an active selection collapses TO the appropriate edge — but the
-        // C5 nav already reports the boundary byte as the new position, so an
-        // at-boundary plain move with an active selection still needs to clear
-        // the anchor. Defer that subtlety to a follow-on (selection-aware plain
-        // nav is out of the C7 drag/shift scope); the no-op early-return matches
-        // the pre-C7 behavior the neighbor witnesses pin.
+    // "Nothing moved" is the placement: one offset, the other place, is a move,
+    // and so is the end of a selection.
+    if new_byte == cur_byte && affinity == cur.affinity && ended.is_none() {
         return false;
     }
     let new_pos = model.byte_to_caret_pos(new_byte);
@@ -1768,8 +1858,9 @@ mod a4_23_no_whole_text_copy_per_nav {
     }
 }
 
-/// Keep a view's independent caret state valid after another connection edits
-/// the model. Local edits retain the caller's precise caret/selection handling.
+/// Keep a view's carets and selections on their own text after another
+/// connection edits the model. Local edits retain the caller's precise
+/// caret/selection handling.
 pub(crate) fn observe_shared_text<M: TextModel + 'static>(
     model: &openapp_text::SharedTextModel<M>,
     binding: openapp_signals::Signal<Option<Caret>>,
@@ -1791,26 +1882,79 @@ pub(crate) fn observe_shared_text<M: TextModel + 'static>(
             return;
         };
         let model = owner.borrow_untracked();
-        if model.composition_range().is_some() {
-            return;
-        }
         let len = model.byte_to_caret_pos(model.len()).0;
         drop(model);
-        if caret
-            .cursors_value()
-            .iter()
-            .any(|c| c.position > len || c.anchor.is_some_and(|a| a > len))
-        {
-            caret.for_each_cursor(|_, mut c| {
-                c.position = c.position.min(len);
-                c.anchor = c.anchor.map(|a| a.min(len));
-                if c.anchor == Some(c.position) {
-                    c.anchor = None;
-                }
-                c
-            });
-        }
+        move_cursors(&caret, |position, anchor| {
+            let (position, anchor) =
+                change
+                    .splices
+                    .iter()
+                    .fold((position, anchor), |(position, anchor), splice| {
+                        let (range, inserted) = &splice.chars;
+                        openapp_text::caret_through_splice(position, anchor, range, *inserted)
+                    });
+            (position.min(len), anchor.map(|anchor| anchor.min(len)))
+        });
     })
+}
+
+/// What typing replaces at each cursor: the index of the cursor and its
+/// selection, in characters. In text order; a selection that runs into the next
+/// cursor's gives up the shared part.
+pub(crate) fn cursor_places(cursors: &[CursorPos]) -> Vec<(usize, Range<usize>)> {
+    let mut places: Vec<(usize, Range<usize>)> = cursors
+        .iter()
+        .map(|cursor| {
+            let anchor = cursor.anchor.unwrap_or(cursor.position);
+            anchor.min(cursor.position)..anchor.max(cursor.position)
+        })
+        .enumerate()
+        .collect();
+    places.sort_by_key(|(_, range)| (range.start, range.end));
+    let mut end = 0;
+    for (_, range) in &mut places {
+        range.start = range.start.max(end);
+        range.end = range.end.max(range.start);
+        end = range.end;
+    }
+    places
+}
+
+/// Where each cursor, by its index, stands once every place of
+/// [`cursor_places`] holds `inserted` characters instead.
+pub(crate) fn cursors_after_insert(
+    places: &[(usize, Range<usize>)],
+    inserted: usize,
+) -> Vec<usize> {
+    let mut after = vec![0; places.len()];
+    let (mut added, mut removed) = (0, 0);
+    for (index, range) in places {
+        added += inserted;
+        after[*index] = range.start + added - removed;
+        removed += range.len();
+    }
+    after
+}
+
+/// Map every cursor of `caret`, leaving an unmoved caret untouched and never
+/// leaving an empty selection behind: a Backspace would only clear it.
+fn move_cursors(caret: &Caret, map: impl Fn(usize, Option<usize>) -> (usize, Option<usize>)) {
+    let moved = |c: &openapp_text::CursorPos| {
+        let anchor = c.anchor.filter(|anchor| *anchor != c.position);
+        let (position, anchor) = map(c.position, anchor);
+        (position, anchor.filter(|anchor| *anchor != position))
+    };
+    if caret
+        .peek_snapshot()
+        .0
+        .iter()
+        .any(|c| moved(c) != (c.position, c.anchor))
+    {
+        caret.for_each_cursor(|_, mut c| {
+            (c.position, c.anchor) = moved(&c);
+            c
+        });
+    }
 }
 
 /// What a single-line field reports for a navigation key it handled: a key

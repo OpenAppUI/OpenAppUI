@@ -2968,7 +2968,7 @@ A `TextArea` edits several lines. It takes most of the `TextField` builders, but
 - `.min_rows(n)` sets the minimum height in lines. The default is 0: the area fills its parent.
 - `.max_rows(Some(n))` sets the maximum height. Above it, the area scrolls inside. The default is `None`.
 - `.soft_wrap(bool)` wraps long lines. The default is `true`.
-- `.multi_cursor(bool)` turns on several carets. The default is `false`.
+- `.multi_cursor(bool)` turns on several carets. The default is `false`. Typed text goes in at every caret, over its selection. A deletion, a paste and the arrow keys act only on the caret of the last click without the modifier key.
 - `.alt_enter_newline(bool)` makes `Alt+Enter` insert a newline.
 - `.wants_tab(bool)` selects what a plain `Tab` does (see "Tab and keyboard focus").
 
@@ -7372,7 +7372,8 @@ The sheet paints only the visible cells. Value cells are paint output, not widge
 | Accel-click | add a separate block |
 | Header click | select a column or a row; Shift extends |
 | `Accel+A` | select all cells |
-| Arrow keys, Tab, Home | move the active cell |
+| Arrow keys, Home | move the active cell |
+| Tab, Shift+Tab | move the active cell inside a selected block; with one cell selected, move the focus to the next or the previous widget |
 | Page Up, Page Down | move one page; with Alt, one page sideways |
 | Delete, Backspace | empty the cells that `clear_content(..)` returns |
 | A printable key | start an edit with that character |

@@ -423,14 +423,31 @@ pub fn code_area_shared<M: TextModel + 'static>(
     let composition = preedit.clone();
     let editor_repaint = Rc::new(RefCell::new(None));
     let external_repaint = Rc::clone(&editor_repaint);
+    let caret: Signal<Placed<usize>> = Signal::new(Placed::down(0));
+    let anchor: Signal<Option<usize>> = Signal::new(None);
+    let (moved_caret, moved_anchor) = (caret.downgrade(), anchor.downgrade());
     let model_changes = model.changes().subscribe(move |change| {
         edit_spell.invalidate();
-        if change.origin != origin {
-            composition.cancel_if_stale(&external_repaint);
+        if change.origin == origin {
+            return;
+        }
+        composition.cancel_if_stale(&external_repaint);
+        // Another view's edit: keep this caret and selection on their text.
+        let (Some(caret), Some(anchor)) = (moved_caret.upgrade(), moved_anchor.upgrade()) else {
+            return;
+        };
+        let was = (caret.peek().at, anchor.peek());
+        let now = change.splices.iter().fold(was, |(caret, anchor), splice| {
+            let (range, inserted) = &splice.bytes;
+            openapp_text::caret_through_splice(caret, anchor, range, *inserted)
+        });
+        if now.0 != was.0 {
+            caret.set(Placed::down(now.0));
+        }
+        if now.1 != was.1 {
+            anchor.set(now.1);
         }
     });
-    let caret = Signal::new(Placed::down(0));
-    let anchor = Signal::new(None);
     let observation = CodeAreaObservation::new(caret.clone(), anchor.clone());
     CodeArea {
         observation,

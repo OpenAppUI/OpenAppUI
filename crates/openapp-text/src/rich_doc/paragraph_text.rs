@@ -29,6 +29,11 @@ impl ParagraphText {
         text
     }
 
+    /// Whether both hold equal text; a shared allocation answers at once.
+    pub(super) fn same_text(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0) || self.as_str() == other.as_str()
+    }
+
     /// Whether `self` and `other` hold the same allocation.
     #[cfg(test)]
     pub(crate) fn shares_with(&self, other: &Self) -> bool {

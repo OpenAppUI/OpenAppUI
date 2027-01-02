@@ -15425,7 +15425,7 @@ openapp::TextChange: impl clone::Clone for openapp::TextChange
 openapp::TextChange: impl cmp::Eq for openapp::TextChange
 openapp::TextChange: impl cmp::PartialEq for openapp::TextChange
 openapp::TextChange: impl fmt::Debug for openapp::TextChange
-openapp::TextChange: struct { } [non_exhaustive] (canonical openapp_text::shared_model::TextChange)
+openapp::TextChange: struct { .. } [private fields] [non_exhaustive] (canonical openapp_text::shared_model::TextChange)
 openapp::TextChange::kind: field openapp::TextChangeKind
 openapp::TextChange::origin: field u64
 openapp::TextChange::revision: field u64
