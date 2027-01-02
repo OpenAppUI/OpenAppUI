@@ -1059,6 +1059,9 @@ impl<T: 'static> Signal<T> {
         T: Clone,
     {
         assert_main_thread();
+        if crate::runtime::runtime_is_destroyed() {
+            return;
+        }
         // P4.7.3: capture the caller (see `Signal::set`) so the mirrored
         // `signal::set` event also attributes to the application call-site,
         // NOT the `signal.rs` macro expansion site.
@@ -1224,6 +1227,9 @@ impl<T: 'static + ::core::fmt::Debug> Signal<T> {
     #[track_caller]
     pub fn set(&self, value: T) {
         assert_main_thread();
+        if crate::runtime::runtime_is_destroyed() {
+            return;
+        }
         // P4.7.3 (PLAN §8.5 #56): capture the CALLER's source location via
         // `#[track_caller]` + `Location::caller()` so the Signal Backtrace
         // attributes the write to the APPLICATION code that called `.set()`
@@ -1321,6 +1327,9 @@ impl<T: 'static> SignalSetFallback<T> for Signal<T> {
     #[track_caller]
     fn set(&self, value: T) {
         assert_main_thread();
+        if crate::runtime::runtime_is_destroyed() {
+            return;
+        }
         let caller = ::core::panic::Location::caller();
         // Emit the `signal::set` event (signal key + caller site) WITHOUT
         // the value payload. Gated by the macro's own `is_active()`
@@ -1739,6 +1748,9 @@ impl<T: Clone + PartialEq + 'static> Signal<T> {
         // explicit guard keeps the contract robust regardless of the body
         // shape (spec_2 thread-affinity gate).
         assert_main_thread();
+        if crate::runtime::runtime_is_destroyed() {
+            return false;
+        }
         if self.peek() == value {
             return false;
         }
@@ -1759,6 +1771,9 @@ impl<T: Clone + PartialEq + 'static> Signal<T> {
         // Thread-affinity guard as the FIRST executable statement (see
         // `set_if_changed` — ARCH §4.3 / §13.4, spec_2 thread-affinity gate).
         assert_main_thread();
+        if crate::runtime::runtime_is_destroyed() {
+            return false;
+        }
         let before = self.peek();
         let mut next = before.clone();
         update(&mut next);

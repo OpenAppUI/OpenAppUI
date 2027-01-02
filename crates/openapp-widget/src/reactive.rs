@@ -4411,7 +4411,7 @@ where
                         // caller's scope (re-entered through `try_run`), or, for a
                         // call made outside every scope, in the never-disposed
                         // default scope: an app-lifetime binding.
-                        install_persist_bridge(&sig, Rc::clone(app_id), key_owned, stored);
+                        install_persist_bridge(&sig, Rc::clone(app_id), key_owned.clone(), stored);
                     };
                     match &owner {
                         // A retired calling scope cancels the binding.

@@ -1231,7 +1231,7 @@ impl WindowHandle {
         // drive the SAVE arm headlessly. A live window above ALWAYS wins, so
         // production behavior is unchanged.
         #[cfg(any(test, feature = "__test-support"))]
-        if let Some(size) = TEST_WINDOW_FRAMES.with(|m| m.borrow().get(&self.id).map(|(_, s)| *s)) {
+        if let Some(size) = TEST_WINDOW_FRAMES.with(|m| m.borrow().get(&self.id).map(|f| f.1)) {
             return size;
         }
         Size::default()
@@ -1278,11 +1278,26 @@ impl WindowHandle {
         // (no live winit window under cargo test, Q29). A live window above
         // ALWAYS wins, so production behavior is unchanged.
         #[cfg(any(test, feature = "__test-support"))]
-        if let Some(origin) = TEST_WINDOW_FRAMES.with(|m| m.borrow().get(&self.id).map(|(o, _)| *o))
-        {
+        if let Some(origin) = TEST_WINDOW_FRAMES.with(|m| m.borrow().get(&self.id).map(|f| f.0)) {
             return Some(origin);
         }
         None
+    }
+
+    /// Whether the window shows its own frame now: it is open and neither
+    /// maximized, in full screen nor minimized.
+    #[doc(hidden)]
+    pub fn shows_normal_frame(&self) -> bool {
+        if let Some(rt) = self.runtime.upgrade()
+            && let Some(w) = rt.borrow().windows.get(&self.id)
+        {
+            return !w.is_maximized() && w.fullscreen().is_none() && w.is_minimized() != Some(true);
+        }
+        #[cfg(any(test, feature = "__test-support"))]
+        if let Some(normal) = TEST_WINDOW_FRAMES.with(|m| m.borrow().get(&self.id).map(|f| f.2)) {
+            return normal;
+        }
+        false
     }
 
     /// Live native position mutation for pumped window integration tests.
@@ -2127,7 +2142,7 @@ thread_local! {
     /// `cfg(any(test, feature = "__test-support"))`, so it does not exist in
     /// a production build.
     #[cfg(any(test, feature = "__test-support"))]
-    pub(crate) static TEST_WINDOW_FRAMES: RefCell<HashMap<WindowId, (Point, Size)>> =
+    pub(crate) static TEST_WINDOW_FRAMES: RefCell<HashMap<WindowId, (Point, Size, bool)>> =
         RefCell::new(HashMap::new());
 }
 
@@ -2228,7 +2243,17 @@ pub(crate) fn install_open_dispatcher(dispatcher: OpenDispatcher) {
 #[doc(hidden)]
 pub fn set_window_frame_for_test_support(id: WindowId, origin: Point, size: Size) {
     TEST_WINDOW_FRAMES.with(|m| {
-        m.borrow_mut().insert(id, (origin, size));
+        m.borrow_mut().insert(id, (origin, size, true));
+    });
+}
+
+/// The same for a window that is maximized, in full screen or minimized, so
+/// that `origin` and `size` are not the frame it goes back to.
+#[cfg(any(test, feature = "__test-support"))]
+#[doc(hidden)]
+pub fn set_maximized_frame_for_test_support(id: WindowId, origin: Point, size: Size) {
+    TEST_WINDOW_FRAMES.with(|m| {
+        m.borrow_mut().insert(id, (origin, size, false));
     });
 }
 
@@ -2975,6 +3000,7 @@ fn w606_registered_window_slots_restore_actual_values() {
                         width: 17.0,
                         height: 19.0,
                     },
+                    true,
                 ),
             );
         });

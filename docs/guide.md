@@ -598,6 +598,8 @@ An app with an app id saves the frame of a window when the window closes and res
 - A window that opens after startup saves its frame only when its `WindowConfig` has a `frame_key(..)`. Window ids change from one session to the next, so a key is the only stable name.
 - `remember_frame(false)` turns off the save and the restore for one window.
 - Two open windows with the same key share one saved frame. The window that closes last wins.
+- A window with `resizable(false)` comes back at its saved position, with the size that its config gives.
+- A window that closes while it is maximized, in full screen or minimized keeps the frame that was saved before.
 
 The app saves the frames in its preferences store, in the data folder of the app id:
 
@@ -1966,7 +1968,7 @@ let field = search_field(query);
 let result = text!("Searching for: {}", settled.get());
 ```
 
-You can make a timer in the window body, in an event listener or in an effect. A timer made outside a window waits and starts with the first window. After a timer fires, the framework runs a flush, so its writes show in the same frame.
+You can make a timer in the window body, in an event listener or in an effect. A timer made outside a window waits and starts with the first window. When that window closes, the timer goes on in another window. After a timer fires, the framework runs a flush, so its writes show in the same frame.
 
 Timers do not fire while the window is hidden or covered, or while the system sleeps. After that, they continue from the time of the resume. If a timer action panics, the framework removes that timer, runs the other timers and then raises the panic again.
 
@@ -19109,8 +19111,9 @@ A header can carry a credential, and a redirect can lead to another host. The ru
 
 - A request with no headers, or only `content-type`, `accept` and `accept-language`, follows redirects up to its limit.
 - A request with any other header follows no redirect. The 3xx response comes back with its `Location` header, and your code decides what to do.
+- A `307` or `308` answer to a `POST`, `PUT`, `PATCH` or `DELETE` is not followed, because the client does not send a body or a change a second time by itself. That response also comes back with its `Location` header.
 
-`RequestJsonExt::json` adds only `content-type`, so a JSON request still follows redirects. A request with `authorization` or `x-api-key` does not. To follow such a redirect, do these steps:
+`RequestJsonExt::json` adds only `content-type`, so a JSON request still follows the other redirects. A request with `authorization` or `x-api-key` does not. To follow such a redirect, do these steps:
 
 1. Read the `Location` header.
 2. Check the host.
@@ -19745,7 +19748,7 @@ The `ui-testing` feature of the `openapp` crate adds the module `openapp::testin
 
 ```toml
 [dev-dependencies]
-openapp = { git = "https://github.com/OpenAppUI/OpenAppUI", tag = "v0.2.5", features = ["ui-testing"] }
+openapp = { version = "0.2.5", features = ["ui-testing"] }
 ```
 
 A test finds a control by its role and its accessible name, as a screen reader does. So a test that passes also shows that each control it uses has a role and a name. Do these steps in a test:
@@ -19875,7 +19878,7 @@ Turn on `ui-testing` only in the dev-dependency of your app, so that the release
 
 ```toml
 [dev-dependencies]
-openapp = { git = "https://github.com/OpenAppUI/OpenAppUI", tag = "v0.2.5", features = ["ui-testing"] }
+openapp = { version = "0.2.5", features = ["ui-testing"] }
 ```
 
 *Accessibility* describes the test API.
@@ -20044,7 +20047,6 @@ Code hot patching changes the Rust code of a running app. The `hot-patch` featur
 
 - The app is its own workspace. Its `Cargo.toml` has a `[workspace]` table.
 - The UI code is in the binary target, for example in a module that `src/main.rs` declares. `dx` does not patch a library target of the same package.
-- The workspace root carries the same `[patch.crates-io]` table as every app. *Introduction and requirements* gives it.
 - The app forwards the feature as `hot-patch = ["openapp/hot-patch"]`.
 - The dev profile compiles the app package incrementally, because `dx` compiles it again for each patch.
 

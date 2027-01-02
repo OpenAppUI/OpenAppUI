@@ -442,6 +442,11 @@ impl ReadObserver {
 }
 impl Drop for ReadObserver {
     fn drop(&mut self) {
+        // A widget or a handle held by an effect can be released by the
+        // runtime's own destructor at exit; there is no graph to clean then.
+        if !crate::runtime::runtime_is_alive() {
+            return;
+        }
         self.suspend();
         with_runtime(|rt| rt.graph().borrow_mut().observers.remove(self.id));
     }

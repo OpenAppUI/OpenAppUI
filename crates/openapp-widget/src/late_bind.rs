@@ -52,7 +52,7 @@
 //! drain, and the stale queue slot is reclaimed by that same `mem::take`.
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// One adopter of the late-bind discipline — implemented once per ambient
 /// registry (`TimerRegistry`, `AnimationRegistry`, the app-id `Rc<str>`).
@@ -65,6 +65,17 @@ pub(crate) trait LateBind: Sized + 'static {
     ///
     /// [`teardown`]: LateBind::teardown
     type Live: 'static;
+
+    /// Whether a registration that was queued outlives the registry it was
+    /// armed against. A window's registries end with the window, but a timer or
+    /// an animation made outside every window lives as long as its handle, so
+    /// [`rehome`] moves it on. `false` for a registry the app never closes.
+    const REHOMES: bool = false;
+
+    /// Whether `live` is registered with `reg`.
+    fn is_in(_live: &Self::Live, _reg: &Self::Reg) -> bool {
+        false
+    }
 
     /// Run `f` with mutable access to this adopter's per-thread pending queue.
     /// The adopter declares the `thread_local! { … PendingQueue<Self> … }` and
@@ -113,7 +124,7 @@ pub(crate) enum Binding<B: LateBind> {
 /// holds no strong reference to any registered item.
 /// The boxed, `T`-erased arm closure — see [`PendingEntry`]. Factored to a
 /// type alias so the queue's element type stays legible (clippy::type_complexity).
-type ArmFn<B> = Box<dyn FnOnce(&<B as LateBind>::Reg) -> Option<<B as LateBind>::Live>>;
+type ArmFn<B> = Box<dyn Fn(&<B as LateBind>::Reg) -> Option<<B as LateBind>::Live>>;
 
 struct PendingEntry<B: LateBind> {
     pending_id: u64,
@@ -121,10 +132,19 @@ struct PendingEntry<B: LateBind> {
     binding: Rc<RefCell<Binding<B>>>,
 }
 
+/// A registration that was queued and is armed now. [`rehome`] arms it again
+/// when the registry that took it closes. The binding is `Weak`, so a dropped
+/// handle leaves a dead entry that the next drain prunes.
+struct AdoptedEntry<B: LateBind> {
+    arm: ArmFn<B>,
+    binding: Weak<RefCell<Binding<B>>>,
+}
+
 /// The per-adopter pending queue. The adopter stores `RefCell<PendingQueue<B>>`
 /// in a `thread_local!` and hands it to this module via [`LateBind::with_queue`].
 pub(crate) struct PendingQueue<B: LateBind> {
     entries: Vec<PendingEntry<B>>,
+    adopted: Vec<AdoptedEntry<B>>,
     next_id: u64,
 }
 
@@ -133,8 +153,21 @@ impl<B: LateBind> PendingQueue<B> {
     pub(crate) const fn new() -> Self {
         Self {
             entries: Vec::new(),
+            adopted: Vec::new(),
             next_id: 0,
         }
+    }
+
+    /// Queue `arm` for the next drain and point `binding` at its slot.
+    fn push(&mut self, arm: ArmFn<B>, binding: Rc<RefCell<Binding<B>>>) {
+        let pending_id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        *binding.borrow_mut() = Binding::Pending { pending_id };
+        self.entries.push(PendingEntry {
+            pending_id,
+            arm,
+            binding,
+        });
     }
 
     /// Number of queued (not-yet-drained) registrations — the no-leak witness
@@ -158,7 +191,7 @@ impl<B: LateBind> PendingQueue<B> {
 /// panicking.
 pub(crate) fn arm_or_queue<B: LateBind>(
     reg: Option<B::Reg>,
-    arm: impl FnOnce(&B::Reg) -> Option<B::Live> + 'static,
+    arm: impl Fn(&B::Reg) -> Option<B::Live> + 'static,
 ) -> Rc<RefCell<Binding<B>>> {
     match reg {
         Some(reg) => {
@@ -170,17 +203,7 @@ pub(crate) fn arm_or_queue<B: LateBind>(
         }
         None => {
             let binding = Rc::new(RefCell::new(Binding::Done));
-            let pending_id = B::with_queue(|q| {
-                let id = q.next_id;
-                q.next_id = q.next_id.wrapping_add(1);
-                q.entries.push(PendingEntry {
-                    pending_id: id,
-                    arm: Box::new(arm),
-                    binding: Rc::clone(&binding),
-                });
-                id
-            });
-            *binding.borrow_mut() = Binding::Pending { pending_id };
+            B::with_queue(|q| q.push(Box::new(arm), Rc::clone(&binding)));
             binding
         }
     }
@@ -205,8 +228,61 @@ pub(crate) fn drain_pending_into<B: LateBind>(reg: &B::Reg) {
         // iteration.
         if let Some(live) = (entry.arm)(reg) {
             *entry.binding.borrow_mut() = Binding::Live(live);
+            if B::REHOMES {
+                B::with_queue(|q| {
+                    q.adopted.retain(|kept| kept.binding.strong_count() > 0);
+                    q.adopted.push(AdoptedEntry {
+                        arm: entry.arm,
+                        binding: Rc::downgrade(&entry.binding),
+                    });
+                });
+            }
         }
     }
+}
+
+/// Arm `arm` as a registration made outside every registry, whatever registry
+/// the call is made in: `reg` runs it now, and [`rehome`] moves it on.
+pub(crate) fn arm_outside<B: LateBind>(
+    reg: Option<B::Reg>,
+    arm: impl Fn(&B::Reg) -> Option<B::Live> + 'static,
+) -> Rc<RefCell<Binding<B>>> {
+    let binding = arm_or_queue(None, arm);
+    if let Some(reg) = reg {
+        drain_pending_into::<B>(&reg);
+    }
+    binding
+}
+
+/// Move every registration that [`drain_pending_into`] armed against `closing`
+/// to `next`, or back into the queue when no registry is left. Its handle was
+/// made outside every registry, so it must not stop with the one that happened
+/// to take it. A registration made inside `closing` ends with it.
+pub(crate) fn rehome<B: LateBind>(closing: &B::Reg, next: Option<&B::Reg>) {
+    let adopted = B::with_queue(|q| std::mem::take(&mut q.adopted));
+    let mut kept = Vec::with_capacity(adopted.len());
+    for entry in adopted {
+        let Some(binding) = entry.binding.upgrade() else {
+            continue;
+        };
+        let here = matches!(&*binding.borrow(), Binding::Live(live) if B::is_in(live, closing));
+        if here {
+            let prior = std::mem::replace(&mut *binding.borrow_mut(), Binding::Done);
+            if let Binding::Live(live) = prior {
+                B::teardown(live);
+            }
+            let Some(next) = next else {
+                B::with_queue(|q| q.push(entry.arm, binding));
+                continue;
+            };
+            let Some(live) = (entry.arm)(next) else {
+                continue;
+            };
+            *binding.borrow_mut() = Binding::Live(live);
+        }
+        kept.push(entry);
+    }
+    B::with_queue(|q| q.adopted.append(&mut kept));
 }
 
 /// Teardown for a handle's `Drop`: `Live` -> `B::teardown`; `Pending` -> remove

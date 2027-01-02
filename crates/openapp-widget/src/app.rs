@@ -1652,6 +1652,12 @@ impl WidgetApp {
     /// and on the window having a `key` (api-frame-key), so a non-persisting
     /// app, an opted-out window and an unkeyed secondary window never reach here.
     fn save_window_geometry(app_id: &str, key: &str, window: WindowId, handle: &WindowHandle) {
+        // The screen-filling frame of a maximized window, or the parked one of a
+        // minimized window, is not where the next start should open it. Keep the
+        // last frame saved from a normal window.
+        if !handle.shows_normal_frame() {
+            return;
+        }
         #[cfg(target_os = "linux")]
         if handle.outer_position().is_none() && handle.wayland_surface().is_some() {
             let size = handle.size();
@@ -1749,7 +1755,13 @@ impl WidgetApp {
                     "width" => size.width as f64,
                     "height" => size.height as f64,
                 );
-                let mut config = base.size(size);
+                // A window the user cannot resize has the size the app gives it
+                // now; an older saved size could not be undone by hand.
+                let mut config = if base.resizable {
+                    base.size(size)
+                } else {
+                    base
+                };
                 config.position = origin;
                 config
             }
@@ -2629,6 +2641,19 @@ impl WidgetApp {
     }
 }
 
+impl WidgetApp {
+    /// A hidden window runs no timers. Hand the ones made outside every window
+    /// to a window the user can see, if there is one.
+    fn rehome_work_of_hidden_windows(&self) {
+        let Some(shown) = self.runtimes.values().find(|rt| !rt.is_occluded()) else {
+            return;
+        };
+        for hidden in self.runtimes.values().filter(|rt| rt.is_occluded()) {
+            hidden.rehome_outside_work(Some(shown));
+        }
+    }
+}
+
 impl App for WidgetApp {
     fn quit_window_ids(&self) -> Vec<WindowId> {
         self.runtimes.keys().copied().collect()
@@ -2646,7 +2671,14 @@ impl App for WidgetApp {
         self.quit_policy.clone()
     }
     fn take_final_teardown(&mut self) -> Option<Box<dyn FnOnce()>> {
-        self.final_teardown.take()
+        let teardown = self.final_teardown.take()?;
+        // No window closes after this hook, so nothing else would write what it
+        // stored in a persisted signal.
+        Some(Box::new(move || {
+            teardown();
+            SignalRuntime::flush();
+            crate::reactive::flush_pending_persists();
+        }))
     }
 
     fn primary_window(&self) -> WindowId {
@@ -2683,6 +2715,7 @@ impl App for WidgetApp {
                 SignalRuntime::mark_pending_paint_for(window.raw().get());
             }
         }
+        self.rehome_work_of_hidden_windows();
     }
 
     fn on_window_minimized(&mut self, window: WindowId, minimized: bool) {
@@ -2695,6 +2728,7 @@ impl App for WidgetApp {
                 SignalRuntime::mark_pending_paint_for(window.raw().get());
             }
         }
+        self.rehome_work_of_hidden_windows();
     }
 
     fn on_event(&mut self, window: WindowId, event: &UiEvent) -> EventResult {
@@ -4108,7 +4142,11 @@ impl App for WidgetApp {
         self.window_visibility.remove(&window);
         #[cfg(feature = "devtools-bridge")]
         crate::devtools_bridge::forget_window_publication(window);
-        if self.runtimes.remove(&window).is_some() {
+        if let Some(closed) = self.runtimes.remove(&window) {
+            // A timer or an animation made outside every window goes on in a
+            // window that stays open.
+            let next = self.runtimes.values().find(|rt| !rt.is_occluded());
+            closed.rehome_outside_work(next.or_else(|| self.runtimes.values().next()));
             // Also drop any pending body for this window.
             self.pending_bodies.remove(&window);
         }

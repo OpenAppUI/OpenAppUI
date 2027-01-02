@@ -113,3 +113,27 @@ fn a_change_to_an_app_lifetime_binding_reaches_disk_at_quit() {
         );
     });
 }
+
+/// `on_final_teardown` runs after every window has closed, so no later close
+/// writes what it stored.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[test]
+fn a_change_made_in_the_final_teardown_reaches_disk() {
+    on_main(|| {
+        let scratch = Scratch::new("teardown");
+        let s = Signal::new("running".to_string());
+        persist_signal("unit", &s);
+        set_current_app_id(&scratch.0).expect("a valid application id");
+        let last = s.clone();
+        let mut app = WidgetApp::new(|| WidgetApp::root(InertBody))
+            .on_final_teardown(move || last.set("quit cleanly".to_string()));
+        SignalRuntime::flush();
+        quit(&mut app);
+        App::take_final_teardown(&mut app).expect("the registered teardown")();
+        assert_eq!(
+            scratch.stored("unit"),
+            Some("quit cleanly".to_string()),
+            "a persisted change made in the final teardown must reach disk"
+        );
+    });
+}

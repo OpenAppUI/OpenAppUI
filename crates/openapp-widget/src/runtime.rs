@@ -1550,6 +1550,9 @@ pub struct Runtime {
     /// bare "group". `None` (headless tests / untitled windows) keeps
     /// the pre-existing unnamed root.
     ax_window_label: Option<String>,
+    /// The window name in the last full accessibility tree. Only that tree
+    /// carries the window's own node, so a new title asks for another one.
+    ax_published_label: RefCell<Option<String>>,
     // Last field: its guard remains live through the runtime's teardown and field drops.
     #[cfg(any(test, feature = "__test-support"))]
     _reset_lifetime: openapp_trace::__test_reset::Lifetime,
@@ -3638,6 +3641,7 @@ impl Runtime {
             // `MockAccessKitAdapter` via the same setter.
             adapter_handle: None,
             ax_window_label: None,
+            ax_published_label: RefCell::new(None),
             #[cfg(any(test, feature = "__test-support"))]
             _reset_lifetime: openapp_trace::__test_reset::Lifetime::enter(
                 "openapp_widget::runtime::lifetime",
@@ -10947,6 +10951,13 @@ impl Runtime {
     /// Clone the bridge before invoking application/native code, releasing its cell.
     fn window_sink(&self) -> Rc<dyn crate::WindowSink> {
         self.window_sink.borrow().clone()
+    }
+
+    /// Hand the timers and animations that were made outside every window to
+    /// `next`, or to the next window that opens, as this window closes.
+    pub(crate) fn rehome_outside_work(&self, next: Option<&Runtime>) {
+        crate::timer::rehome(&self.intervals, next.map(|next| &next.intervals));
+        crate::animation::rehome(&self.animations, next.map(|next| &next.animations));
     }
 
     /// **G110 — bind this window's OS title to a `MaybeSignal<String>`.**
@@ -23883,14 +23894,26 @@ impl Runtime {
         // Name the synthesized window root (NodeId(0)) so VoiceOver's
         // empty-space fallback announces the window by title instead of a
         // bare "group".
-        if let Some(label) = &self.ax_window_label {
+        let label = self.ax_window_name();
+        if let Some(label) = &label {
             for (id, node) in update.nodes.iter_mut() {
                 if *id == accesskit::NodeId(0) {
                     node.set_label(label.clone());
                 }
             }
         }
+        *self.ax_published_label.borrow_mut() = label;
         update
+    }
+
+    /// The name a screen reader reads for this window: the title it shows now,
+    /// else the one it was created with.
+    fn ax_window_name(&self) -> Option<String> {
+        self.last_title
+            .borrow()
+            .clone()
+            .filter(|title| !title.is_empty())
+            .or_else(|| self.ax_window_label.clone())
     }
 
     /// Retain an AT request's displayed byte endpoints across the existing
@@ -24672,6 +24695,7 @@ impl Runtime {
                             })
                         })
                 };
+                let retitled = *self.ax_published_label.borrow() != self.ax_window_name();
                 // G75: an incremental frame BUILDS the per-frame tree —
                 // count the build (the pre-G75 no-adapter harness default
                 // took THIS path implicitly, wasting a build per keystroke;
@@ -24683,7 +24707,7 @@ impl Runtime {
                 if let Some(probe) = self.frame_probe.borrow_mut().as_mut() {
                     probe.ax_builds += 1;
                 }
-                if has_first_time_ax || has_topline_drop {
+                if has_first_time_ax || has_topline_drop || retitled {
                     self.seed_full_ax_publication();
                 }
                 let ax_update = self.publish_ax();
@@ -24710,7 +24734,7 @@ impl Runtime {
                     // cheap incremental path. AP#18: reverting self arm
                     // re-REDs
                     // `first_publish_of_fresh_popup_reaches_active_consumer_coherently`.
-                    if has_first_time_ax || has_topline_drop {
+                    if has_first_time_ax || has_topline_drop || retitled {
                         handle.update_if_active(self.publish_full_ax_tree());
                     } else {
                         handle.update_if_active(ax_update);
@@ -31615,6 +31639,7 @@ mod tests {
             // the AccessKit publish path).
             adapter_handle: None,
             ax_window_label: None,
+            ax_published_label: RefCell::new(None),
 
             _reset_lifetime: openapp_trace::__test_reset::Lifetime::enter(
                 "openapp_widget::runtime::lifetime",
@@ -31976,6 +32001,7 @@ mod tests {
                 // not exercised here).
                 adapter_handle: None,
                 ax_window_label: None,
+            ax_published_label: RefCell::new(None),
 
                 _reset_lifetime: openapp_trace::__test_reset::Lifetime::enter("openapp_widget::runtime::lifetime", "a widget runtime is still live; drop the fixture before resetting process state"),
             };
