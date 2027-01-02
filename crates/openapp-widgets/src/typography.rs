@@ -434,6 +434,41 @@ pub(crate) fn fitted_paragraph(
     shared_paragraph(cascade, direction, &elided, size, color)
 }
 
+/// `stock`, a length for one line of text at the stock text size, with the
+/// system reading scale: larger text needs more room, and smaller text keeps
+/// the stock room.
+pub(crate) fn for_text_size(stock: f32) -> f32 {
+    stock * content_scale().max(1.0)
+}
+
+/// `text` on one line in `width`, cut with an ellipsis if it is too long, and
+/// where it goes in a band of that width: at the side it is read from. A cut
+/// line already fills the band, so there it is placed from the left.
+pub(crate) fn line_in_band(
+    cascade: &ComputedStyle,
+    text: &str,
+    size: f32,
+    color: openapp_paint::Color,
+    width: f32,
+    direction: openapp_geo::LayoutDirection,
+) -> (openapp_text::LaidOutParagraph, openapp_geo::Alignment) {
+    let laid_out = |width| {
+        let one_line = openapp_text::ParagraphOptions::default()
+            .with_max_lines(Some(1))
+            .with_ellipsis(true);
+        paragraph_with_options(cascade, text, size, color, width, one_line, direction)
+    };
+    let whole = laid_out(f32::INFINITY);
+    // Half a pixel too wide is rounding, not a long text.
+    if openapp_paint::Paragraph::intrinsic_size(&whole).width > width + 0.5 {
+        (laid_out(width), openapp_geo::Alignment::CenterLeft)
+    } else if direction.is_rtl() {
+        (whole, openapp_geo::Alignment::CenterRight)
+    } else {
+        (whole, openapp_geo::Alignment::CenterLeft)
+    }
+}
+
 /// Labels kept by [`shared_label`].
 const SHARED_LABELS: usize = 512;
 

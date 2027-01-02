@@ -99,7 +99,7 @@ pub(crate) fn percent_readout(fraction: f32) -> String {
 /// Slider, Dial or RangeSlider WITH its bounds (a ranged control speaks its
 /// bounds), through the ONE catalog message `ranged-readout`. Every
 /// argument arrives already formatted for the format locale
-/// (`numeric_domain::readout`: its digits, its precision); a RangeSlider's
+/// (`numeric_domain::NumericDomain::readout`: its digits, its precision); a RangeSlider's
 /// value is [`ranged_span_readout`].
 pub(crate) fn ranged_readout(value: String, min: String, max: String) -> String {
     ax_readout(crate::bundled_i18n::tr!(

@@ -1068,13 +1068,14 @@ impl Widget for RangeSlider {
         // announces the selected range; the `AxNumeric` carries the navigable
         // domain bounds.
         let locale = crate::numeric_domain::format_locale(&self.locale);
+        let domain = crate::numeric_domain::NumericDomain::new(self.min, self.max, self.step);
         let value_str = crate::collection_a11y::ranged_readout(
             crate::collection_a11y::ranged_span_readout(
-                crate::numeric_domain::readout(lo, &locale),
-                crate::numeric_domain::readout(hi, &locale),
+                domain.readout(lo, &locale),
+                domain.readout(hi, &locale),
             ),
-            crate::numeric_domain::readout(self.min, &locale),
-            crate::numeric_domain::readout(self.max, &locale),
+            domain.readout(self.min, &locale),
+            domain.readout(self.max, &locale),
         );
         let numeric = crate::numeric_domain::numeric_ax(
             lo as f64,

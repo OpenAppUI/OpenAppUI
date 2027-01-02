@@ -234,6 +234,9 @@ pub struct Toolbar {
     ///
     /// `RefCell` because the update is a `&self` structural-placement read.
     remembered_child_widths: RefCell<Vec<f32>>,
+    /// The size of the text that [`Self::remembered_child_widths`] were
+    /// measured with.
+    remembered_type_size: std::cell::Cell<f32>,
     /// **C2 — CONTAINER-width STABILISER (the sibling of
     /// [`Self::remembered_child_widths`], one level up).** The last-known
     /// GENUINE solved main-axis width of the toolbar's OWN box, i.e. the last
@@ -557,6 +560,7 @@ impl Toolbar {
             geometry_bounds: openapp_widget::GeometryBounds::default(),
             collapse_priority: CollapsePriority::default(),
             remembered_child_widths: RefCell::new(Vec::new()),
+            remembered_type_size: std::cell::Cell::new(0.0),
             remembered_available_width: RefCell::new(0.0),
             remembered_solved_to_bare_content: RefCell::new(false),
             remembered_own_height: RefCell::new(0.0),
@@ -2295,7 +2299,7 @@ impl Widget for Toolbar {
     fn structural_placement(
         &self,
         direction: openapp_geo::LayoutDirection,
-        _cascade: &openapp_style::ComputedStyle,
+        cascade: &openapp_style::ComputedStyle,
         own_solved_size: Size,
         solved_children: &[openapp_widget::SolvedChild],
     ) -> Option<openapp_widget::StructuralPlacement> {
@@ -2318,6 +2322,7 @@ impl Widget for Toolbar {
         // DISTRIBUTE (the overflow decision), PLACE (the rects, then the stamp
         // and the pin), in that order: each step reads what the one before it
         // wrote.
+        self.forget_widths_of_larger_type(cascade);
         let real_widths = self.stabilised_child_widths(&solved_of);
         let own_box = self.stabilised_own_box(own_solved_size, &solved_of);
         let real_heights = self.solved_child_heights(&solved_of);
@@ -2384,6 +2389,18 @@ struct StabilisedBox {
 
 // Card `w3-28a` — the steps `structural_placement` runs, in order.
 impl Toolbar {
+    /// Forgets the widths when the text got smaller. An item in the More menu
+    /// is not measured in the bar, so its remembered width would stay the one
+    /// of the larger text. With no width it goes back to the bar, which
+    /// measures it and then decides again. Larger text gives no item more room,
+    /// so an item in the menu stays there.
+    fn forget_widths_of_larger_type(&self, theme: &openapp_style::ComputedStyle) {
+        let size = crate::typography::scaled_content_size(theme.font_size);
+        if size < self.remembered_type_size.replace(size) {
+            self.remembered_child_widths.borrow_mut().fill(0.0);
+        }
+    }
+
     /// The children's REAL widths, by kind: Regular → its solved width;
     /// Separator/FlexibleSpace keep their concrete/sentinel widths (the
     /// SAME `real_widths` shape the swap-active `__lay_out_children` arm

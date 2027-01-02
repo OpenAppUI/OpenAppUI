@@ -20,7 +20,7 @@ use icu_experimental::relativetime::{
 
 use openapp_geo::Locale;
 
-use crate::format::number::to_decimal_bounded;
+use crate::format::number::{to_decimal_bounded, with_number_of};
 
 /// The time unit a relative offset is expressed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -246,7 +246,8 @@ pub(crate) fn format(
         return format!("{value}");
     };
     let formatter = formatter_for(locale, opts.style, unit, opts.numeric);
-    formatter.format(decimal).to_string()
+    let text = formatter.format(decimal.clone()).to_string();
+    with_number_of(text, &decimal, locale)
 }
 
 /// The `RelativeTimeUnit` totality witness, moved here from the conformance

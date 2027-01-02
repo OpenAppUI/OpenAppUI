@@ -682,10 +682,13 @@ pub(crate) fn nice_domain(min: f64, max: f64, length: f32, vertical: bool) -> (f
 }
 
 /// `v / step`, a whole number when it is one but for the rounding of the
-/// division (`0.07 / 0.01` is `7.000000000000001`).
+/// division (`0.07 / 0.01` is `7.000000000000001`). That rounding grows with
+/// `v`, and stays below a share of one step that no one sees: a large value a
+/// few steps past a whole number is not on it.
 fn steps(v: f64, step: f64) -> f64 {
+    const UNSEEN: f64 = 1e-3;
     let q = v / step;
-    if (q - q.round()).abs() <= 1e-9 * q.abs().max(1.0) {
+    if (q - q.round()).abs() <= (1e-9 * q.abs().max(1.0)).min(UNSEEN) {
         q.round()
     } else {
         q

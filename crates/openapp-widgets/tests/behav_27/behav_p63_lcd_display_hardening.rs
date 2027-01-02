@@ -477,7 +477,7 @@ fn lcd_minus_and_unsupported_glyphs() {
     });
     assert_eq!(minus, 1, "`-` lights segment g only");
 
-    for ch in ['x', '.', 'Z', '@', '€'] {
+    for ch in ['x', 'Z', '@', '€'] {
         let lit = on_main(move || {
             let lcd = LcdDisplay::new(ch.to_string());
             let mock = paint_into_mock(

@@ -59,6 +59,11 @@ use crate::button::button;
 /// centered vertically within it.
 const FOOTER_HEIGHT: f32 = 32.0;
 
+/// [`FOOTER_HEIGHT`] with the user's text size.
+fn footer_height() -> f32 {
+    crate::typography::for_text_size(FOOTER_HEIGHT)
+}
+
 // Card `padding-defaults`: the horizontal gap between adjacent footer chrome
 // buttons (retired `FOOTER_GAP`, 8) is `defaults::wizard_footer_gap`, stamped
 // from the covering cascade into `Wizard::footer_gap`.
@@ -597,29 +602,21 @@ impl Renderable for Wizard {
         }
         let row = self.header_row(&ctx.theme);
         // The band `structural_placement` carves: below the footer's claim.
-        let upper = (bounds.size.height - FOOTER_HEIGHT.min(bounds.size.height)).max(0.0);
+        let upper = (bounds.size.height - footer_height().min(bounds.size.height)).max(0.0);
         let band = openapp_geo::space::Rect::<openapp_geo::space::Committed>::new(
             bounds.origin.x,
             bounds.origin.y,
             bounds.size.width,
             row.pitch.min(upper),
         );
-        let para = crate::typography::paragraph_with_options(
+        let (para, align) = crate::typography::line_in_band(
             &ctx.theme,
             &title,
             row.font,
             ctx.app_theme().on_background,
             band.size.width,
-            openapp_text::ParagraphOptions::default()
-                .with_max_lines(Some(1))
-                .with_ellipsis(true),
             ctx.direction,
         );
-        let align = if ctx.direction.is_rtl() {
-            openapp_geo::Alignment::CenterRight
-        } else {
-            openapp_geo::Alignment::CenterLeft
-        };
         ctx.painter.save();
         ctx.painter.clip_rect(band);
         ctx.painter.draw_paragraph(
@@ -721,7 +718,7 @@ impl Widget for Wizard {
                     FloorNode::overlay(self.pages.ids().iter().copied()),
                     FloorNode::band(
                         FlexDirection::Column,
-                        FOOTER_HEIGHT,
+                        footer_height(),
                         FloorNode::sequence(
                             FlexDirection::Row,
                             self.footer_gap.get(),
@@ -786,7 +783,8 @@ impl Widget for Wizard {
         // w7-01b1 — the footer keeps its band at the bottom (the chrome stays
         // usable in a short box), then the step header on top of the rest (the
         // title row's pitch, squeezed first); the page takes the band between.
-        let (footer, upper) = bounds.split_edge(openapp_geo::RectEdge::Bottom, FOOTER_HEIGHT, 0.0);
+        let (footer, upper) =
+            bounds.split_edge(openapp_geo::RectEdge::Bottom, footer_height(), 0.0);
         let (header, content) = upper.split_edge(
             openapp_geo::RectEdge::Top,
             self.header_row(cascade).pitch,

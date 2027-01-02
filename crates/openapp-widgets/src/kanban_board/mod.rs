@@ -848,7 +848,10 @@ impl Widget for KanbanSurface {
                             })
                         })
                     })
-                    .font_weight(openapp_style::FontWeight::Bold),
+                    .font_weight(openapp_style::FontWeight::Bold)
+                    // A longer one would lie on the title of the next column.
+                    .max_lines(2)
+                    .truncation(crate::TruncationMode::Ellipsis),
                 ),
                 Node::Empty(_) => Box::new(
                     crate::container()

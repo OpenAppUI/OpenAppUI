@@ -336,26 +336,25 @@ impl Slider {
     fn readout_reserve(&self, theme: &openapp_style::ComputedStyle) -> f32 {
         Self::readout_for(
             self.show_value,
-            self.min,
-            self.max,
+            crate::numeric_domain::NumericDomain::new(self.min, self.max, self.step),
             theme,
             &crate::numeric_domain::format_locale(&self.locale),
         )
     }
     fn readout_for(
         show_value: bool,
-        min: f32,
-        max: f32,
+        domain: crate::numeric_domain::NumericDomain,
         theme: &openapp_style::ComputedStyle,
         locale: &crate::Locale,
     ) -> f32 {
         if show_value {
-            [min, max]
+            domain
+                .ends()
                 .into_iter()
                 .map(|v| {
                     crate::typography::label_size(
                         theme,
-                        &crate::numeric_domain::readout(v, locale),
+                        &domain.readout(v, locale),
                         theme.font_size,
                     )
                     .width
@@ -890,10 +889,8 @@ impl Slider {
             readout_reserve,
             ..
         } = *track;
-        let label = crate::numeric_domain::readout(
-            current,
-            &crate::numeric_domain::format_locale(&self.locale),
-        );
+        let domain = crate::numeric_domain::NumericDomain::new(self.min, self.max, self.step);
+        let label = domain.readout(current, &crate::numeric_domain::format_locale(&self.locale));
         let paragraph = crate::typography::paragraph(
             computed,
             ctx.direction,
@@ -1085,8 +1082,8 @@ impl Widget for Slider {
         let slots = self.slots.clone();
         #[cfg(any(test, feature = "__test-support"))]
         let evaluations = Rc::clone(&self.geometry_evaluations);
-        let (show_value, min, max, orientation) =
-            (self.show_value, self.min, self.max, self.orientation);
+        let (show_value, orientation) = (self.show_value, self.orientation);
+        let domain = crate::numeric_domain::NumericDomain::new(self.min, self.max, self.step);
         let locale = self.locale.clone();
         Some(
             openapp_widget::GeometryMount::bounds(&self.geometry_bounds).and(
@@ -1118,8 +1115,7 @@ impl Widget for Slider {
                             );
                             let readout = Self::readout_for(
                                 show_value,
-                                min,
-                                max,
+                                domain,
                                 &computed,
                                 &crate::numeric_domain::format_locale(&locale),
                             );
@@ -1282,6 +1278,16 @@ impl Widget for Slider {
     ) -> Option<Box<dyn Fn(openapp_widget::MeasureInput) -> openapp_widget::Measured>> {
         let theme = ctx.theme();
         let padding = crate::range_style::padding(theme, &self.slots);
+        // The value is drawn in the user's text size. A slider without one keeps
+        // the height of its theme.
+        let written = openapp_style::resolve_style_slots_for_layout(
+            theme,
+            &self.slots,
+            &openapp_style::StyleSlots::default(),
+            openapp_style::AccessibilityPreferences::signal().get(),
+            openapp_style::PseudoStates::default(),
+        );
+        let theme = if self.show_value { &written } else { theme };
         let font_size = theme.font_size;
         let line_height = theme.line_height;
         let readout = self.readout_reserve(theme);
@@ -1354,10 +1360,11 @@ impl Widget for Slider {
         // position). The string is a human-readable rendering of the same
         // numeric value the visual paints.
         let locale = crate::numeric_domain::format_locale(&self.locale);
+        let domain = crate::numeric_domain::NumericDomain::new(self.min, self.max, self.step);
         let value_str = crate::collection_a11y::ranged_readout(
-            crate::numeric_domain::readout(current, &locale),
-            crate::numeric_domain::readout(self.min, &locale),
-            crate::numeric_domain::readout(self.max, &locale),
+            domain.readout(current, &locale),
+            domain.readout(self.min, &locale),
+            domain.readout(self.max, &locale),
         );
         // P4.9.3 / ax-num-5 — publish the navigable numeric range in
         // ADDITION to the human-readable `value` string above, so VoiceOver

@@ -176,7 +176,8 @@ pub(crate) fn try_format(
 ) -> Option<String> {
     let decimal = to_decimal_bounded(value, opts.min_fraction_digits, opts.max_fraction_digits)?;
     let formatter = unit_formatter_for(locale, unit, opts.width)?;
-    Some(formatter.format_fixed_decimal(&decimal).to_string())
+    let text = formatter.format_fixed_decimal(&decimal).to_string();
+    Some(number::with_number_of(text, &decimal, locale))
 }
 
 /// Format `value` with a CLDR measurement unit — the **convenience** path.
